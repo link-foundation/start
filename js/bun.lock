@@ -6,7 +6,7 @@
       "name": "start-command",
       "dependencies": {
         "@link-foundation/sensitive-data-sanitizer": "^2.2.1",
-        "command-stream": "^3.0.0",
+        "command-stream": "^3.0.1",
         "lino-objects-codec": "^1.2.0",
       },
       "devDependencies": {
@@ -203,7 +203,7 @@
 
     "cliui": ["cliui@9.0.1", "", { "dependencies": { "string-width": "^7.2.0", "strip-ansi": "^7.1.0", "wrap-ansi": "^9.0.0" } }, "sha512-k7ndgKhwoQveBL+/1tqGJYNz097I7WOvwbmmU2AR5+magtbjPWQTS1C5vzGkBC8Ym8UWRzfKUzUUqFLypY4Q+w=="],
 
-    "command-stream": ["command-stream@3.0.0", "", { "dependencies": { "acorn": "8.19.0", "cross-spawn": "7.0.6", "execa": "10.2.1", "meta-language": "^0.46.0" }, "optionalDependencies": { "node-pty": "^1.1.0" }, "peerDependencies": { "@resvg/resvg-js": "^2.6.2", "@xterm/headless": "^6.0.0", "gifenc": "^1.0.3" }, "optionalPeers": ["@resvg/resvg-js", "@xterm/headless", "gifenc"], "bin": { "$fy": "src/fy-cli.mjs", "command-stream": "src/cli.mjs" } }, "sha512-+hJQ+RivjbU/TTawUqUMrfw5NNW7Ol4ZJz0IIRkkc2AB82gsrs1pSuwGETwYGy2+TIHhd2AOvzQy5sjLoIvHUQ=="],
+    "command-stream": ["command-stream@3.0.1", "", { "dependencies": { "acorn": "8.19.0", "cross-spawn": "^7.1.2", "execa": "10.2.1", "meta-language": "^0.46.0" }, "optionalDependencies": { "node-pty": "^1.1.0" }, "peerDependencies": { "@resvg/resvg-js": "^2.6.2", "@xterm/headless": "^6.0.0", "gifenc": "^1.0.3" }, "optionalPeers": ["@resvg/resvg-js", "@xterm/headless", "gifenc"], "bin": { "$fy": "src/fy-cli.mjs", "command-stream": "src/cli.mjs" } }, "sha512-a4fZXx+mrCMWqTH0n1eH+/INo7Tkte7ldNdSH/vC1kwE/3C5QooXkDhn5B6XW1H9uvUfO0AQbLtv6N65G7gz5w=="],
 
     "commander": ["commander@14.0.3", "", {}, "sha512-H+y0Jo/T1RZ9qPP4Eh1pkcQcLRglraJaSLoyOtHxu6AapkjWVCy2Sit1QQ4x3Dng8qDlSsZEet7g5Pq06MvTgw=="],
 
@@ -466,6 +466,8 @@
     "yoctocolors": ["yoctocolors@2.2.0", "", {}, "sha512-xYqdZFUK/VYazNl/oCDYN+3WloWQwMfZxBoiNt6qNyk+xfOdi598muWE42rNZFp1kNOiqW936q5RhUdnpqElSg=="],
 
     "@eslint-community/eslint-utils/eslint-visitor-keys": ["eslint-visitor-keys@3.4.3", "", {}, "sha512-wpc+LXeiyiisxPlEkUzU6svyS1frIO3Mgxj1fdy7Pm8Ygzguax2N3Fa/D/ag1WqbOprdI+uY6wMUl8/a2G+iag=="],
+
+    "@link-foundation/sensitive-data-sanitizer/command-stream": ["command-stream@3.0.0", "", { "dependencies": { "acorn": "8.19.0", "cross-spawn": "7.0.6", "execa": "10.2.1", "meta-language": "^0.46.0" }, "optionalDependencies": { "node-pty": "^1.1.0" }, "peerDependencies": { "@resvg/resvg-js": "^2.6.2", "@xterm/headless": "^6.0.0", "gifenc": "^1.0.3" }, "optionalPeers": ["@resvg/resvg-js", "@xterm/headless", "gifenc"], "bin": { "$fy": "src/fy-cli.mjs", "command-stream": "src/cli.mjs" } }, "sha512-+hJQ+RivjbU/TTawUqUMrfw5NNW7Ol4ZJz0IIRkkc2AB82gsrs1pSuwGETwYGy2+TIHhd2AOvzQy5sjLoIvHUQ=="],
 
     "@link-foundation/sensitive-data-sanitizer/lino-objects-codec": ["lino-objects-codec@0.9.6", "", { "dependencies": { "links-notation": "^0.31.3" } }, "sha512-KyZX1jkGQlmyN/8lwuUBhmZFXW0c7SR43qJaAzTiMG+rMhxXBMq4fpr7nIlCe5HiuP1eKCZ+k+5ax19KbPzrAA=="],
 

@@ -1,3 +1,3 @@
 {
-  "npm:cross-spawn": "cross-spawn 8 removes the callable CommonJS API used by command-stream. https://github.com/link-foundation/command-stream/issues/242"
+  "npm:cross-spawn": "The published sanitizer pins command-stream 3.0.0, which uses the callable CommonJS API removed in cross-spawn 8. Keep the patched 7.x release while the sanitizer adopts the upstream fix. https://github.com/link-foundation/sensitive-data-sanitizer/issues/257"
 }

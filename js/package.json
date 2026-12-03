@@ -69,7 +69,7 @@
   },
   "dependencies": {
     "@link-foundation/sensitive-data-sanitizer": "^2.2.1",
-    "command-stream": "^3.0.0",
+    "command-stream": "^3.0.1",
     "lino-objects-codec": "^1.2.0"
   },
   "overrides": {
