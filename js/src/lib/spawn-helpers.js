@@ -187,7 +187,7 @@ async function runWithBunSpawn(options) {
 
     // Call completion callback
     if (onComplete) {
-      onComplete(exitCode, endTime, logContent, durationMs);
+      await onComplete(exitCode, endTime, logContent, durationMs);
     }
 
     return exitCode;
@@ -226,7 +226,7 @@ async function runWithBunSpawn(options) {
 
     // Call error callback
     if (onError) {
-      onError(errorMessage, endTime, durationMs);
+      await onError(errorMessage, endTime, durationMs);
     }
 
     return 1;
@@ -298,7 +298,7 @@ function runWithNodeSpawn(options) {
   // The 'close' event fires after all stdio streams have been closed, ensuring
   // all stdout/stderr data has been received. The 'exit' event can fire before
   // buffered data is received, causing output loss on macOS (Issue #57).
-  child.on('close', (code, signal) => {
+  child.on('close', async (code, signal) => {
     // A signal death reports `code === null`: never record it as exit 0.
     const exitCode = resolveChildExitCode(code, signal);
     const durationMs = Date.now() - startTimeMs;
@@ -335,12 +335,12 @@ function runWithNodeSpawn(options) {
 
     // Call completion callback
     if (onComplete) {
-      onComplete(exitCode, endTime, logContent, durationMs);
+      await onComplete(exitCode, endTime, logContent, durationMs);
     }
   });
 
   // Handle spawn errors
-  child.on('error', (err) => {
+  child.on('error', async (err) => {
     const durationMs = Date.now() - startTimeMs;
     const endTime = new Date().toISOString().replace('T', ' ').substring(0, 23);
     const errorMessage = `Error executing command: ${err.message}`;
@@ -375,7 +375,7 @@ function runWithNodeSpawn(options) {
 
     // Call error callback
     if (onError) {
-      onError(errorMessage, endTime, durationMs);
+      await onError(errorMessage, endTime, durationMs);
     }
   });
 

@@ -431,11 +431,13 @@ fn upload_child() {
     match kind.as_str() {
         "automatic" => {
             let source = std::env::var("SANITIZER_SOURCE_LOG").unwrap();
-            assert!(start_command::failure_handler::upload_log(&source).is_some());
-        }
-        "invalid" => {
-            let source = std::env::var("SANITIZER_SOURCE_LOG").unwrap();
-            assert!(start_command::failure_handler::upload_log(&source).is_none());
+            start_command::failure_handler::handle_failure(
+                &start_command::failure_handler::Config::default(),
+                "fail",
+                "fail",
+                1,
+                &source,
+            );
         }
         "installer" => start_command::log_sanitizer::ensure_sanitizer_available().unwrap(),
         _ => unreachable!(),
@@ -444,71 +446,67 @@ fn upload_child() {
 
 #[cfg(unix)]
 #[test]
-fn automatic_upload_uses_a_private_sanitized_copy() {
-    use std::os::unix::fs::PermissionsExt;
-    use std::process::Command;
+fn automatic_upload_streams_an_oversized_log_without_scratch() {
+    use std::{io::Write, os::unix::fs::PermissionsExt, process::Command};
     let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let bin = root.join("node_modules/test-tool");
+    fs::create_dir_all(&bin).unwrap();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../experiments/issue-269/fake-gh.cjs");
+    for (path, body) in [
+        (bin.join("fail"), "#!/bin/sh\nexit 1\n".to_owned()),
+        (root.join("npm"), "#!/bin/sh\nif [ \"$1\" = root ]; then echo /nonexistent/lib; else echo https://github.com/octocat/test; fi\n".to_owned()),
+        (root.join("gh"), format!("#!/bin/sh\nexec node '{}' \"$@\"\n", fixture.display())),
+    ] {
+        fs::write(&path, body).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let path = format!(
-        "{}:{}",
-        dir.path().display(),
+        "{}:{}:{}",
+        bin.display(),
+        root.display(),
         std::env::var("PATH").unwrap_or_default()
     );
     let Some(env) = test_env(&[("PATH", &path)]) else {
         return;
     };
-    let source = dir.path().join("source.log");
-    let line = "Command: gate='/tmp/hive-mind-disk-baseline-0ce9e170' http://172.18.0.2:8080/v1";
-    let input = format!("{} gh{}{}", line, "p_", "x".repeat(36));
-    fs::write(&source, &input).unwrap();
-    let uploader = dir.path().join("gh-upload-log");
-    fs::write(&uploader, "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$CAPTURE_ARGS\"\ncat \"$1\" > \"$CAPTURE_LOG\"\nls -ld \"$1\" | cut -c1-10 > \"$CAPTURE_MODE\"\necho https://gist.github.com/test/id\n").unwrap();
-    fs::set_permissions(&uploader, fs::Permissions::from_mode(0o755)).unwrap();
-    for kind in ["automatic", "invalid"] {
-        let _ = fs::remove_file(dir.path().join("args"));
-        let output = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "upload_child", "--nocapture"])
-            .env_clear()
-            .envs(env.iter().cloned())
-            .env("SANITIZER_UPLOAD_KIND", kind)
-            .env(
-                "SANITIZER_SOURCE_LOG",
-                if kind == "invalid" {
-                    dir.path().join("missing")
-                } else {
-                    source.clone()
-                },
-            )
-            .env("CAPTURE_ARGS", dir.path().join("args"))
-            .env("CAPTURE_LOG", dir.path().join("uploaded"))
-            .env("CAPTURE_MODE", dir.path().join("mode"))
-            .env("GH_UPLOAD_PUBLIC", "true")
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stdout)
-        );
-        if kind == "invalid" {
-            assert!(String::from_utf8_lossy(&output.stdout)
-                .contains("Warning: Log sanitization failed (ERR_SOURCE); upload blocked."));
-            assert!(!dir.path().join("args").exists());
-            continue;
-        }
-        let args = fs::read_to_string(dir.path().join("args")).unwrap();
-        let args: Vec<_> = args.lines().collect();
-        assert_eq!(args[1], "--private");
-        assert_eq!(
-            fs::read_to_string(dir.path().join("uploaded")).unwrap(),
-            format!("{} [REDACTED]", line)
-        );
-        assert_ne!(args[0], source.to_str().unwrap());
-        assert!(!std::path::Path::new(args[0]).exists());
-        assert_eq!(
-            fs::read_to_string(dir.path().join("mode")).unwrap().trim(),
-            "-rw-------"
-        );
+    let source = root.join("source.log");
+    let mut log = fs::File::create(&source).unwrap();
+    writeln!(log, "before").unwrap();
+    let block = vec![b'x'; 65_536];
+    for _ in 0..128 {
+        log.write_all(&block).unwrap();
     }
+    let token = format!("gh{}{}", "p_", "x".repeat(36));
+    writeln!(log, " {token}\nafter: {token}").unwrap();
+    let scratch = root.join("scratch");
+    fs::write(&scratch, "").unwrap();
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "upload_child", "--nocapture"])
+        .env_clear()
+        .envs(env.iter().cloned())
+        .env("SANITIZER_UPLOAD_KIND", "automatic")
+        .env("SANITIZER_SOURCE_LOG", source)
+        .env("TMPDIR", &scratch)
+        .env("TMP", &scratch)
+        .env("TEMP", &scratch)
+        .env("GH_UPLOAD_REPOSITORY", "octocat/private-logs")
+        .env("GH_UPLOAD_DRY_MODE", "false")
+        .env("UPLOAD_TEST_MODE", "automatic")
+        .env("UPLOAD_CAPTURE", root)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        fs::read_to_string(root.join("part-000000000001.log")).unwrap(),
+        "before\n[REDACTED]\nafter: [REDACTED]\n"
+    );
+    assert!(fs::read_to_string(root.join("issue-body"))
+        .unwrap()
+        .contains(
+        "Full log available at: https://github.com/octocat/private-logs/blob/main/start-upload-"
+    ));
 }
 
 #[cfg(unix)]

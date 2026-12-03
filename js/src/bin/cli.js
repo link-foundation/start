@@ -744,7 +744,7 @@ async function runDirect(cmd, sessionId) {
   console.log('');
 
   // Completion callback
-  const onComplete = (exitCode, endTime, _logContent, durationMs) => {
+  const onComplete = async (exitCode, endTime, _logContent, durationMs) => {
     // Clear global reference since execution completed normally
     currentExecutionRecord = null;
     console.log('');
@@ -758,13 +758,13 @@ async function runDirect(cmd, sessionId) {
       })
     );
     if (exitCode !== 0) {
-      handleFailure(config, commandName, cmd, exitCode, logFilePath);
+      await handleFailure(config, commandName, cmd, exitCode, logFilePath);
     }
     process.exit(exitCode);
   };
 
   // Error callback
-  const onError = (errorMessage, endTime, durationMs) => {
+  const onError = async (errorMessage, endTime, durationMs) => {
     // Clear global reference since execution completed (with error)
     currentExecutionRecord = null;
     console.error(`\n${errorMessage}`);
@@ -778,7 +778,7 @@ async function runDirect(cmd, sessionId) {
         durationMs,
       })
     );
-    handleFailure(config, commandName, cmd, 1, logFilePath);
+    await handleFailure(config, commandName, cmd, 1, logFilePath);
     process.exit(1);
   };
 
@@ -988,7 +988,7 @@ async function runDirectWithCommandStream(
 
   // If command failed, try to auto-report
   if (exitCode !== 0) {
-    handleFailure(config, commandName, cmd, exitCode, logFilePath);
+    await handleFailure(config, commandName, cmd, exitCode, logFilePath);
   }
 
   process.exit(exitCode);
