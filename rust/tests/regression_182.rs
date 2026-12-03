@@ -154,11 +154,14 @@ fn starts_the_sampler_first_and_stops_it_before_reading_the_state() {
             &DockerWatcherOptions {
                 since: None,
                 recover_on_kill: true,
-                deadline: None,
+                deadline: Some((1000, None)),
                 attempt_number: None,
             },
         );
         assert!(script.starts_with(&build_cgroup_sampler_start_snippet("box")));
+        assert!(
+            script.find("start_deadline_pid=$!").unwrap() < script.find("docker wait").unwrap()
+        );
         let stop = script
             .find(&build_cgroup_sampler_stop_snippet())
             .expect("sampler is stopped");
