@@ -1,5 +1,11 @@
 # start-command
 
+## 0.46.0
+
+### Minor Changes
+
+- f2d4dda: Add Docker launch hardening, environment passthrough without values in execution records, wall-clock deadlines, and bounded uploads for logs with oversized records.
+
 ## 0.45.0
 
 ### Minor Changes
