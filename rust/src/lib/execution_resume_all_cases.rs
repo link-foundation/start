@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::execution_control::CommandRunOutput;
-use crate::execution_store::ExecutionStoreOptions;
+use crate::execution_store::{ExecutionStatus, ExecutionStoreOptions};
 use crate::isolation::{IsolationOptions, IsolationResult};
 use std::cell::RefCell;
 use tempfile::TempDir;
