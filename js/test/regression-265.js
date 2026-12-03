@@ -613,6 +613,19 @@ describe('Docker hardening, environment and deadlines', () => {
 });
 
 describe('terminal and SSH deadlines', () => {
+  function terminalFixture(backend) {
+    // macOS may put TMPDIR under a long private path. Screen's Unix socket
+    // includes the session name and must fit in sockaddr_un.sun_path.
+    const root = fs.mkdtempSync(
+      path.join(backend === 'screen' ? '/tmp' : os.tmpdir(), 'start-274-')
+    );
+    const environment = { TERM: 'xterm' };
+    if (backend === 'screen') {
+      environment.SCREENDIR = path.join(root, 'screen');
+    }
+    return { root, environment };
+  }
+
   for (const [backend, available] of [
     [
       'screen',
@@ -635,9 +648,8 @@ describe('terminal and SSH deadlines', () => {
       it.skipIf(!available)(
         `records the ${mode} ${backend} deadline with the command's exit code`,
         () => {
-          const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-274-'));
+          const { root, environment } = terminalFixture(backend);
           const name = `t274-${backend}-${mode}-${process.pid}`;
-          const environment = { TERM: 'xterm' };
           const target = [];
           const signal = backend === 'ssh' ? 'TERM' : 'INT';
           if (backend === 'tmux') {
@@ -753,7 +765,9 @@ describe('terminal and SSH deadlines', () => {
             if (backend === 'screen' && mode === 'detached') {
               for (let attempt = 0; attempt < 30; attempt++) {
                 if (
-                  !spawnSync('screen', ['-ls', name])
+                  !spawnSync('screen', ['-ls', name], {
+                    env: { ...process.env, ...environment },
+                  })
                     .stdout.toString()
                     .includes(`.${name}`)
                 ) {
@@ -775,7 +789,9 @@ describe('terminal and SSH deadlines', () => {
             }
           } finally {
             if (backend === 'screen') {
-              spawnSync('screen', ['-S', name, '-X', 'quit']);
+              spawnSync('screen', ['-S', name, '-X', 'quit'], {
+                env: { ...process.env, ...environment },
+              });
             }
             if (backend === 'tmux') {
               spawnSync('tmux', ['kill-server'], {
@@ -793,7 +809,7 @@ describe('terminal and SSH deadlines', () => {
   it.skipIf(spawnSync('screen', ['--version']).status !== 0)(
     'closes the Screen command when it ignores Ctrl+C',
     () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-274-force-'));
+      const { root, environment } = terminalFixture('screen');
       const name = `t274-screen-grace-${process.pid}`;
       try {
         const result = cli(
@@ -809,7 +825,7 @@ describe('terminal and SSH deadlines', () => {
             "trap '' INT; sleep 20",
           ],
           root,
-          { TERM: 'xterm' }
+          environment
         );
         expect(result.status, result.stdout + result.stderr).toBe(137);
         const record = cli(['--status', name, '--output-format', 'json'], root);
@@ -818,7 +834,9 @@ describe('terminal and SSH deadlines', () => {
           exitCode: 137,
         });
       } finally {
-        spawnSync('screen', ['-S', name, '-X', 'quit']);
+        spawnSync('screen', ['-S', name, '-X', 'quit'], {
+          env: { ...process.env, ...environment },
+        });
         fs.rmSync(root, { recursive: true, force: true });
       }
     },

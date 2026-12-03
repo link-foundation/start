@@ -625,10 +625,22 @@ fn docker_resume_reloads_environment_and_keeps_hardening() {
 }
 
 #[cfg(unix)]
+fn screen_socket_dir() -> tempfile::TempDir {
+    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+    // macOS TMPDIR can leave too little room for the Screen session name.
+    tempfile::Builder::new()
+        .prefix("start-screen-")
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .unwrap()
+}
+
+#[cfg(unix)]
 #[test]
 fn terminal_and_ssh_deadlines_record_the_command_exit() {
     use std::{fs, os::unix::fs::PermissionsExt};
     let home = Home::new();
+    let screen_dir = screen_socket_dir();
     let client = home.0.path().join("ssh");
     fs::copy(
         concat!(
@@ -644,7 +656,11 @@ fn terminal_and_ssh_deadlines_record_the_command_exit() {
         home.0.path().display(),
         std::env::var("PATH").unwrap()
     );
-    let environment = [("PATH", path.as_str()), ("TERM", "xterm")];
+    let environment = [
+        ("PATH", path.as_str()),
+        ("TERM", "xterm"),
+        ("SCREENDIR", screen_dir.path().to_str().unwrap()),
+    ];
     let run = |program: &str, args: &[&str]| {
         Command::new(program)
             .args(args)
@@ -677,7 +693,8 @@ fn terminal_and_ssh_deadlines_record_the_command_exit() {
             assert_eq!(
                 launch.status.code(),
                 Some(if mode == "--attached" { 17 } else { 0 }),
-                "{backend} {mode}: {}",
+                "{backend} {mode}: {}{}",
+                String::from_utf8_lossy(&launch.stdout),
                 String::from_utf8_lossy(&launch.stderr)
             );
             let wait_for_timeout = || {
@@ -743,6 +760,7 @@ fn terminal_and_ssh_deadlines_record_the_command_exit() {
                 for _ in 0..30 {
                     let screen = Command::new("screen")
                         .args(["-ls", &name])
+                        .envs(environment)
                         .output()
                         .unwrap();
                     if !String::from_utf8_lossy(&screen.stdout).contains(&format!(".{name}")) {
@@ -778,6 +796,7 @@ fn screen_deadline_reaps_a_command_that_ignores_ctrl_c() {
         return;
     }
     let home = Home::new();
+    let screen_dir = screen_socket_dir();
     let name = format!("t274-rust-screen-grace-{}", std::process::id());
     let output = home.cli_env(
         &[
@@ -791,9 +810,18 @@ fn screen_deadline_reaps_a_command_that_ignores_ctrl_c() {
             "--",
             "trap '' INT; sleep 20",
         ],
-        &[("TERM", "xterm")],
+        &[
+            ("TERM", "xterm"),
+            ("SCREENDIR", screen_dir.path().to_str().unwrap()),
+        ],
     );
-    assert_eq!(output.status.code(), Some(137));
+    assert_eq!(
+        output.status.code(),
+        Some(137),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
     let output = home.cli(&["--status", &name, "--output-format", "json"]);
     let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(record["status"], "timed_out");
