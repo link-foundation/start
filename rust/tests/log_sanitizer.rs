@@ -439,6 +439,18 @@ fn upload_child() {
                 &source,
             );
         }
+        "explicit" => {
+            use start_command::execution_store::{ExecutionRecord, ExecutionStore};
+            let store = ExecutionStore::new();
+            let mut record = ExecutionRecord::new("upload test");
+            record.log_path = std::env::var("SANITIZER_SOURCE_LOG").unwrap();
+            store.save(&record).unwrap();
+            let status = std::process::Command::new(env!("CARGO_BIN_EXE_start"))
+                .args(["--upload-log", &record.uuid])
+                .status()
+                .unwrap();
+            assert!(status.success());
+        }
         "installer" => start_command::log_sanitizer::ensure_sanitizer_available().unwrap(),
         _ => unreachable!(),
     }
@@ -446,7 +458,7 @@ fn upload_child() {
 
 #[cfg(unix)]
 #[test]
-fn automatic_upload_streams_an_oversized_log_without_scratch() {
+fn both_upload_paths_stream_oversized_records_without_scratch() {
     use std::{io::Write, os::unix::fs::PermissionsExt, process::Command};
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -482,26 +494,31 @@ fn automatic_upload_streams_an_oversized_log_without_scratch() {
     writeln!(log, " {token}\nafter: {token}").unwrap();
     let scratch = root.join("scratch");
     fs::write(&scratch, "").unwrap();
-    let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "upload_child", "--nocapture"])
-        .env_clear()
-        .envs(env.iter().cloned())
-        .env("SANITIZER_UPLOAD_KIND", "automatic")
-        .env("SANITIZER_SOURCE_LOG", source)
-        .env("TMPDIR", &scratch)
-        .env("TMP", &scratch)
-        .env("TEMP", &scratch)
-        .env("GH_UPLOAD_REPOSITORY", "octocat/private-logs")
-        .env("GH_UPLOAD_DRY_MODE", "false")
-        .env("UPLOAD_TEST_MODE", "automatic")
-        .env("UPLOAD_CAPTURE", root)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        fs::read_to_string(root.join("part-000000000001.log")).unwrap(),
-        "before\n[REDACTED]\nafter: [REDACTED]\n"
-    );
+    for mode in ["explicit", "automatic"] {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "upload_child", "--nocapture"])
+            .env_clear()
+            .envs(env.iter().cloned())
+            .env("SANITIZER_UPLOAD_KIND", mode)
+            .env("SANITIZER_SOURCE_LOG", &source)
+            .env("TMPDIR", &scratch)
+            .env("TMP", &scratch)
+            .env("TEMP", &scratch)
+            .env("START_APP_FOLDER", root)
+            .env("GH_UPLOAD_REPOSITORY", "octocat/private-logs")
+            .env("GH_UPLOAD_DRY_MODE", "false")
+            .env("UPLOAD_TEST_MODE", "automatic")
+            .env("UPLOAD_CAPTURE", root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let part = root.join("part-000000000001.log");
+        assert_eq!(
+            fs::read_to_string(&part).unwrap(),
+            "before\n[REDACTED]\nafter: [REDACTED]\n"
+        );
+        fs::remove_file(part).unwrap();
+    }
     assert!(fs::read_to_string(root.join("issue-body"))
         .unwrap()
         .contains(

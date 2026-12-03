@@ -53,12 +53,22 @@ pub(crate) fn build_docker_kept_reason_snippet() -> String {
 /// --network-alias, resource limits) and the START_* execution identity.
 pub fn build_docker_runtime_args(options: &IsolationOptions) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
+    args.extend(options.docker_launch.args(false));
     let mut push = |flag: &str, value: &str| {
         args.push(flag.into());
         args.push(value.into());
     };
-    for env_var in &options.env {
-        push("-e", env_var);
+    for name in crate::docker_launch_options::env_names(&options.env) {
+        push("-e", &name);
+    }
+    if let Some(ms) = options.timeout_ms {
+        push(
+            "-e",
+            &format!(
+                "START_TIMEOUT_SECONDS={}",
+                crate::execution_deadline::seconds(ms)
+            ),
+        );
     }
     // Execution identity (issue #230); last, so a user `--env` cannot spoof it.
     for env_var in crate::execution_env::execution_env_assignments(
@@ -95,7 +105,14 @@ pub fn build_docker_runtime_args(options: &IsolationOptions) -> Vec<String> {
         args.insert(at + 1, seconds.to_string());
     }
     // Already in `--flag=value` form (issue #176).
-    args.extend(options.resource_limits.iter().cloned());
+    let pids_limit = options.docker_launch.effective().pids_limit;
+    args.extend(
+        options
+            .resource_limits
+            .iter()
+            .filter(|flag| pids_limit.is_none() || !flag.starts_with("--pids-limit="))
+            .cloned(),
+    );
     args
 }
 
@@ -462,6 +479,7 @@ pub struct DockerWatcherOptions {
     /// the resumed run — and cleanup, footer and finalization are left to
     /// whichever watcher sees the last run end.
     pub recover_on_kill: bool,
+    pub deadline: Option<(u64, Option<u64>)>,
 }
 
 /// [`build_detached_docker_completion_script`] with [`DockerWatcherOptions`].
@@ -475,7 +493,10 @@ pub fn build_detached_docker_completion_script_with(
     let quoted_name = shell_quote(container_name);
     // The container's cgroup disappears with it, so its memory counters are
     // sampled while it runs (issue #182).
-    let mut parts = vec![build_cgroup_sampler_start_snippet(container_name)];
+    let mut parts = vec![
+        build_cgroup_sampler_start_snippet(container_name),
+        "start_timed_out=false".to_string(),
+    ];
     let cpu_start = crate::cpu_penalty_monitor::start_snippet(
         execution_id,
         container_name,
@@ -483,6 +504,13 @@ pub fn build_detached_docker_completion_script_with(
     );
     if !cpu_start.is_empty() {
         parts.push(cpu_start);
+    }
+    if let Some((ms, grace)) = watcher.deadline {
+        parts.push(crate::execution_deadline::detached_script(
+            container_name,
+            ms,
+            grace,
+        ));
     }
     // Everything that assumes the container has exited: cleanup, footer and
     // finalization. Guarded as a whole by `.State.Running` below.
@@ -520,6 +548,9 @@ pub fn build_detached_docker_completion_script_with(
             container_name,
             Some(quoted_log_path),
         ));
+        if watcher.deadline.is_some() {
+            parts.push(crate::execution_deadline::WAIT_FOR_DEADLINE.to_owned());
+        }
         parts.push(crate::cpu_penalty_monitor::stop_snippet());
         parts.push(build_cgroup_sampler_stop_snippet());
         parts.push(build_docker_state_snippet(container_name));
@@ -574,6 +605,9 @@ pub fn build_detached_docker_completion_script_with(
     } else {
         parts.push(format!("docker wait {} >/dev/null 2>&1", quoted_name));
         parts.push(build_docker_wait_for_exit_snippet(container_name, None));
+        if watcher.deadline.is_some() {
+            parts.push(crate::execution_deadline::WAIT_FOR_DEADLINE.to_owned());
+        }
         parts.push(crate::cpu_penalty_monitor::stop_snippet());
         parts.push(build_cgroup_sampler_stop_snippet());
         parts.push(build_docker_state_snippet(container_name));
@@ -620,7 +654,12 @@ pub fn build_detached_docker_completion_script_with(
     };
     let recovery = match execution_id {
         Some(execution_id) if watcher.recover_on_kill => format!(
-            "elif {}; then :; ",
+            "elif {}{}; then :; ",
+            if watcher.deadline.is_some() {
+                "[ \"$start_timed_out\" != true ] && "
+            } else {
+                ""
+            },
             crate::execution_recovery::build_recovery_snippet(execution_id)
         ),
         _ => String::new(),
@@ -643,12 +682,25 @@ pub(crate) fn start_detached_docker_completion_watcher_with(
     execution_id: Option<&str>,
     watcher: &DockerWatcherOptions,
 ) -> Result<(), String> {
+    let mut watcher = watcher.clone();
+    if let Some((ms, grace)) = watcher.deadline {
+        let elapsed = read_docker_container_state(container_name)
+            .and_then(|state| state.started_at)
+            .and_then(|time| chrono::DateTime::parse_from_rfc3339(&time).ok())
+            .map_or(0, |time| {
+                chrono::Utc::now()
+                    .signed_duration_since(time)
+                    .num_milliseconds()
+                    .max(0) as u64
+            });
+        watcher.deadline = Some((ms.saturating_sub(elapsed).max(1), grace));
+    }
     let script = build_detached_docker_completion_script_with(
         container_name,
         policy,
         log_path,
         execution_id,
-        watcher,
+        &watcher,
     );
     Command::new("sh")
         .args(["-c", &script])
@@ -681,9 +733,12 @@ impl AttachedDockerChild {
 pub(crate) fn spawn_attached_docker(
     args: &[&str],
     log_path: Option<&PathBuf>,
+    env: &[String],
 ) -> std::io::Result<AttachedDockerChild> {
+    let mut command = Command::new(docker_command());
+    crate::docker_launch_options::set_client_environment(&mut command, env);
     if log_path.is_none() {
-        let child = Command::new(docker_command())
+        let child = command
             .args(args)
             .stdin(Stdio::inherit())
             .stdout(Stdio::inherit())
@@ -696,7 +751,7 @@ pub(crate) fn spawn_attached_docker(
         });
     }
 
-    let mut child = Command::new(docker_command())
+    let mut child = command
         .args(args)
         .stdin(Stdio::inherit())
         .stdout(Stdio::piped())

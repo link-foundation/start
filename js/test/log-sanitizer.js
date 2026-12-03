@@ -447,38 +447,76 @@ describe('log sanitization', () => {
     assert.ok(after <= before);
   });
 
-  it('uploads an oversized failure log and reports its link with no usable scratch', () => {
-    if (process.platform === 'win32') return;
+  it('uploads oversized records explicitly and through failure reporting with no usable scratch', () => {
+    if (process.platform === 'win32') {
+      return;
+    }
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upload-sanitize-test-'));
     try {
       const log = path.join(dir, 'source.log');
       const scratch = path.join(dir, 'scratch');
       const bin = path.join(dir, 'node_modules', 'test-tool');
       fs.mkdirSync(bin, { recursive: true });
-      fs.writeFileSync(path.join(bin, 'fail'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-      fs.writeFileSync(path.join(dir, 'npm'), '#!/bin/sh\nif [ "$1" = root ]; then echo /nonexistent/lib; else echo https://github.com/octocat/test; fi\n', { mode: 0o755 });
-      const fixture = path.resolve(__dirname, '../../experiments/issue-269/fake-gh.cjs');
-      fs.writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`, { mode: 0o755 });
+      fs.writeFileSync(path.join(bin, 'fail'), '#!/bin/sh\nexit 1\n', {
+        mode: 0o755,
+      });
+      fs.writeFileSync(
+        path.join(dir, 'npm'),
+        '#!/bin/sh\nif [ "$1" = root ]; then echo /nonexistent/lib; else echo https://github.com/octocat/test; fi\n',
+        { mode: 0o755 }
+      );
+      const fixture = path.resolve(
+        __dirname,
+        '../../experiments/issue-269/fake-gh.cjs'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'gh'),
+        `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`,
+        { mode: 0o755 }
+      );
       fs.writeFileSync(scratch, '');
       const token = ['gh', 'p_', 'x'.repeat(36)].join('');
       const descriptor = fs.openSync(log, 'w');
       fs.writeSync(descriptor, 'before\n');
       const block = Buffer.alloc(65536, 'x');
-      for (let i = 0; i < 128; i++) fs.writeSync(descriptor, block);
+      for (let i = 0; i < 128; i++) {
+        fs.writeSync(descriptor, block);
+      }
       fs.writeSync(descriptor, ` ${token}\nafter: ${token}\n`);
       fs.closeSync(descriptor);
-      const script = `require(${JSON.stringify(require.resolve('../src/lib/failure-handler'))}).handleFailure({}, 'fail', 'fail', 1, process.env.SOURCE_LOG)`;
-      execFileSync(process.execPath, ['-e', script], {
-        env: testEnv({
-          PATH: [bin, dir, process.env.PATH].join(path.delimiter), SOURCE_LOG: log,
-          TMPDIR: scratch, TMP: scratch, TEMP: scratch,
-          GH_UPLOAD_REPOSITORY: 'octocat/private-logs', GH_UPLOAD_DRY_MODE: 'false',
-          UPLOAD_TEST_MODE: 'automatic', UPLOAD_CAPTURE: dir,
-        }),
-        stdio: 'pipe',
+      const env = testEnv({
+        PATH: [bin, dir, process.env.PATH].join(path.delimiter),
+        SOURCE_LOG: log,
+        TMPDIR: scratch,
+        TMP: scratch,
+        TEMP: scratch,
+        GH_UPLOAD_REPOSITORY: 'octocat/private-logs',
+        GH_UPLOAD_DRY_MODE: 'false',
+        UPLOAD_TEST_MODE: 'automatic',
+        UPLOAD_CAPTURE: dir,
       });
-      assert.strictEqual(fs.readFileSync(path.join(dir, 'part-000000000001.log'), 'utf8'), 'before\n[REDACTED]\nafter: [REDACTED]\n');
-      assert.match(fs.readFileSync(path.join(dir, 'issue-body'), 'utf8'), /Full log available at: https:\/\/github\.com\/octocat\/private-logs\/blob\/main\/start-upload-[^/]+\/README\.md/);
+      const explicit = `const { ExecutionStore, ExecutionRecord } = require(${JSON.stringify(require.resolve('../src/lib/execution-store'))}); const store = new ExecutionStore({ appFolder: process.env.UPLOAD_CAPTURE }); store.save(new ExecutionRecord({ uuid: '27000000-0000-4000-8000-000000000271', logPath: process.env.SOURCE_LOG }));`;
+      execFileSync(process.execPath, ['-e', explicit], { env, stdio: 'pipe' });
+      const failure = `require(${JSON.stringify(require.resolve('../src/lib/failure-handler'))}).handleFailure({}, 'fail', 'fail', 1, process.env.SOURCE_LOG)`;
+      const cli = require.resolve('../src/bin/cli.js');
+      for (const argv of [
+        [cli, '--upload-log', '27000000-0000-4000-8000-000000000271'],
+        ['-e', failure],
+      ]) {
+        execFileSync(process.execPath, argv, {
+          env: { ...env, START_APP_FOLDER: dir },
+          stdio: 'pipe',
+        });
+        assert.strictEqual(
+          fs.readFileSync(path.join(dir, 'part-000000000001.log'), 'utf8'),
+          'before\n[REDACTED]\nafter: [REDACTED]\n'
+        );
+        fs.unlinkSync(path.join(dir, 'part-000000000001.log'));
+      }
+      assert.match(
+        fs.readFileSync(path.join(dir, 'issue-body'), 'utf8'),
+        /Full log available at: https:\/\/github\.com\/octocat\/private-logs\/blob\/main\/start-upload-[^/]+\/README\.md/
+      );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }

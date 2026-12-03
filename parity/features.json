@@ -203,10 +203,7 @@
           "rust/src/lib/args_parser_cases.rs",
           "rust/src/lib/snapshot_resume_options.rs"
         ],
-        "tests": [
-          "rust/tests/args_parser.rs",
-          "rust/tests/regression_236.rs"
-        ]
+        "tests": ["rust/tests/args_parser.rs", "rust/tests/regression_236.rs"]
       },
       "manualRust": [
         {
@@ -312,6 +309,7 @@
       "javascript": {
         "implementation": [
           "js/src/lib/isolation.js",
+          "js/src/lib/docker-isolation.js",
           "js/src/lib/command-builder.js",
           "js/src/lib/screen-isolation.js",
           "js/src/lib/shell-utils.js"
@@ -325,6 +323,7 @@
       "rust": {
         "implementation": [
           "rust/src/lib/isolation.rs",
+          "rust/src/lib/isolation_docker.rs",
           "rust/src/lib/isolation_cases.rs",
           "rust/src/lib/isolation_screen.rs",
           "rust/src/lib/isolation_shell.rs"
@@ -339,6 +338,21 @@
         {
           "path": "rust/src/lib/isolation.rs",
           "reason": "Native filesystem/process adapter for isolation; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/223",
+            "https://github.com/link-foundation/meta-language/issues/204",
+            "https://github.com/link-foundation/meta-language/issues/206",
+            "https://github.com/link-foundation/meta-language/issues/207",
+            "https://github.com/link-foundation/meta-language/issues/208",
+            "https://github.com/link-foundation/meta-language/issues/209",
+            "https://github.com/link-foundation/meta-language/issues/211",
+            "https://github.com/link-foundation/meta-language/issues/212"
+          ]
+        },
+        {
+          "path": "rust/src/lib/isolation_docker.rs",
+          "reason": "Native Docker process adapter for isolation; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -406,8 +420,8 @@
         },
         {
           "construct": "async/await scheduling",
-          "source": "js/src/lib/isolation.js",
-          "line": 788,
+          "source": "js/src/lib/docker-isolation.js",
+          "line": 348,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
@@ -470,7 +484,8 @@
           "js/src/lib/docker-network-options.js",
           "js/src/lib/docker-labels.js",
           "js/src/lib/docker-init-option.js",
-          "js/src/lib/docker-stop-timeout.js"
+          "js/src/lib/docker-stop-timeout.js",
+          "js/src/lib/execution-deadline.js"
         ],
         "tests": [
           "js/test/docker-runtime-options.js",
@@ -486,6 +501,8 @@
           "rust/src/lib/docker_resource_options.rs",
           "rust/src/lib/docker_init_option.rs",
           "rust/src/lib/docker_stop_timeout.rs",
+          "rust/src/lib/docker_launch_options.rs",
+          "rust/src/lib/execution_deadline.rs",
           "rust/src/lib/isolation_metadata.rs",
           "rust/src/lib/isolation_metadata_cases.rs"
         ],
@@ -498,6 +515,25 @@
         ]
       },
       "manualRust": [
+        {
+          "path": "rust/src/lib/docker_launch_options.rs",
+          "reason": "Uses typed Docker flags, JSON records and process environment; JavaScript references require Node adapters, dynamic records and list/regex operations.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/206",
+            "https://github.com/link-foundation/meta-language/issues/208",
+            "https://github.com/link-foundation/meta-language/issues/211"
+          ]
+        },
+        {
+          "path": "rust/src/lib/execution_deadline.rs",
+          "reason": "Uses native process spawning and asynchronous cancellation to supervise Docker; JavaScript references require Node adapters, async execution and regex operations.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/223",
+            "https://github.com/link-foundation/meta-language/issues/211"
+          ]
+        },
         {
           "path": "rust/src/lib/docker_resource_options.rs",
           "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
@@ -571,6 +607,12 @@
       ],
       "translationBlockers": [
         {
+          "construct": "Asynchronous process supervision",
+          "source": "js/src/lib/execution-deadline.js",
+          "line": 41,
+          "issue": "https://github.com/link-foundation/meta-language/issues/223"
+        },
+        {
           "construct": "CommonJS and native Node/Bun adapters",
           "source": "js/src/lib/docker-utils.js",
           "line": 9,
@@ -623,9 +665,7 @@
     {
       "id": "docker-cleanup",
       "javascript": {
-        "implementation": [
-          "js/src/lib/docker-cleanup.js"
-        ],
+        "implementation": ["js/src/lib/docker-cleanup.js"],
         "tests": [
           "js/test/docker-autoremove.js",
           "js/test/command-builder-docker-cleanup.js",
@@ -704,20 +744,12 @@
     {
       "id": "docker-networks",
       "javascript": {
-        "implementation": [
-          "js/src/lib/docker-network-lifecycle.js"
-        ],
-        "tests": [
-          "js/test/docker-network-lifecycle.js"
-        ]
+        "implementation": ["js/src/lib/docker-network-lifecycle.js"],
+        "tests": ["js/test/docker-network-lifecycle.js"]
       },
       "rust": {
-        "implementation": [
-          "rust/src/lib/docker_network_lifecycle.rs"
-        ],
-        "tests": [
-          "rust/tests/docker_network.rs"
-        ]
+        "implementation": ["rust/src/lib/docker_network_lifecycle.rs"],
+        "tests": ["rust/tests/docker_network.rs"]
       },
       "manualRust": [
         {
@@ -1104,10 +1136,7 @@
           "js/src/lib/detached-output.js",
           "js/src/lib/attached-diagnostics.js"
         ],
-        "tests": [
-          "js/test/regression-194.js",
-          "js/test/regression-209.js"
-        ]
+        "tests": ["js/test/regression-194.js", "js/test/regression-209.js"]
       },
       "rust": {
         "implementation": [
@@ -2325,20 +2354,12 @@
     {
       "id": "output",
       "javascript": {
-        "implementation": [
-          "js/src/lib/output-blocks.js"
-        ],
-        "tests": [
-          "js/test/output-blocks.js"
-        ]
+        "implementation": ["js/src/lib/output-blocks.js"],
+        "tests": ["js/test/output-blocks.js"]
       },
       "rust": {
-        "implementation": [
-          "rust/src/lib/output_blocks.rs"
-        ],
-        "tests": [
-          "rust/tests/output_blocks.rs"
-        ]
+        "implementation": ["rust/src/lib/output_blocks.rs"],
+        "tests": ["rust/tests/output_blocks.rs"]
       },
       "manualRust": [
         {
@@ -2396,20 +2417,12 @@
     {
       "id": "sequences",
       "javascript": {
-        "implementation": [
-          "js/src/lib/sequence-parser.js"
-        ],
-        "tests": [
-          "js/test/sequence-parser.js"
-        ]
+        "implementation": ["js/src/lib/sequence-parser.js"],
+        "tests": ["js/test/sequence-parser.js"]
       },
       "rust": {
-        "implementation": [
-          "rust/src/lib/sequence_parser.rs"
-        ],
-        "tests": [
-          "rust/tests/sequence_parser.rs"
-        ]
+        "implementation": ["rust/src/lib/sequence_parser.rs"],
+        "tests": ["rust/tests/sequence_parser.rs"]
       },
       "manualRust": [
         {
@@ -2460,20 +2473,12 @@
     {
       "id": "substitution",
       "javascript": {
-        "implementation": [
-          "js/src/lib/substitution.js"
-        ],
-        "tests": [
-          "js/test/substitution.js"
-        ]
+        "implementation": ["js/src/lib/substitution.js"],
+        "tests": ["js/test/substitution.js"]
       },
       "rust": {
-        "implementation": [
-          "rust/src/lib/substitution.rs"
-        ],
-        "tests": [
-          "rust/tests/integration.rs"
-        ]
+        "implementation": ["rust/src/lib/substitution.rs"],
+        "tests": ["rust/tests/integration.rs"]
       },
       "manualRust": [
         {
@@ -2538,21 +2543,15 @@
     {
       "id": "user-management",
       "javascript": {
-        "implementation": [
-          "js/src/lib/user-manager.js"
-        ],
-        "tests": [
-          "js/test/user-manager.js"
-        ]
+        "implementation": ["js/src/lib/user-manager.js"],
+        "tests": ["js/test/user-manager.js"]
       },
       "rust": {
         "implementation": [
           "rust/src/lib/user_manager.rs",
           "rust/src/lib/local_hostname.rs"
         ],
-        "tests": [
-          "rust/tests/user_manager.rs"
-        ]
+        "tests": ["rust/tests/user_manager.rs"]
       },
       "manualRust": [
         {
@@ -3010,20 +3009,12 @@
     {
       "id": "parity-threshold",
       "javascript": {
-        "implementation": [
-          "scripts/parity-threshold.mjs"
-        ],
-        "tests": [
-          "js/test/shared-golden.js"
-        ]
+        "implementation": ["scripts/parity-threshold.mjs"],
+        "tests": ["js/test/shared-golden.js"]
       },
       "rust": {
-        "implementation": [
-          "rust/src/lib/generated/parity_threshold.rs"
-        ],
-        "tests": [
-          "rust/tests/shared_golden.rs"
-        ]
+        "implementation": ["rust/src/lib/generated/parity_threshold.rs"],
+        "tests": ["rust/tests/shared_golden.rs"]
       },
       "manualRust": []
     }

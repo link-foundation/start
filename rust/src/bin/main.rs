@@ -137,6 +137,12 @@ fn main() {
         run_internal_finalize(&args[1..]);
         return;
     }
+    if args.first().map(String::as_str)
+        == Some(start_command::execution_deadline::INTERNAL_FINALIZE_TIMED_SESSION)
+    {
+        start_command::execution_deadline::finalize_timed_session(&args[1..]);
+        return;
+    }
 
     // The same watcher hands a killed main process to the launch-time
     // recovery first (issue #176); its exit code tells it whether the
@@ -299,6 +305,18 @@ fn run_with_isolation(
     session_id: &str,
     launch: &LaunchPlan,
 ) {
+    let mut launch_options;
+    let wrapper_options = if wrapper_options.docker_launch.env_files.is_empty() {
+        wrapper_options
+    } else {
+        launch_options = wrapper_options.clone();
+        for path in &mut launch_options.docker_launch.env_files {
+            if let Ok(absolute) = std::path::absolute(&*path) {
+                *path = absolute.to_string_lossy().into();
+            }
+        }
+        &launch_options
+    };
     let environment = wrapper_options.isolated.as_deref();
     let mode = get_effective_mode(wrapper_options);
     let start_time = get_timestamp();
@@ -481,6 +499,7 @@ fn run_with_isolation(
             volumes: wrapper_options.volumes.clone(),
             mounts: wrapper_options.mounts.clone(),
             env: wrapper_options.env.clone(),
+            docker_launch: wrapper_options.docker_launch.clone(),
             labels: wrapper_options.labels.clone(),
             uuid: Some(session_id.to_string()),
             root_session: None,
@@ -488,6 +507,7 @@ fn run_with_isolation(
             privileged: wrapper_options.privileged,
             init: wrapper_options.init.unwrap_or(false),
             stop_timeout: wrapper_options.stop_timeout,
+            timeout_ms: wrapper_options.timeout_ms,
             network: wrapper_options.network.clone(),
             networks: wrapper_options.networks.clone(),
             network_aliases: wrapper_options.network_aliases.clone(),
@@ -559,6 +579,9 @@ fn run_with_isolation(
         }
         if mode != "detached" {
             execution_record.complete(exit_code);
+            if result.timed_out {
+                execution_record.status = start_command::execution_store::ExecutionStatus::TimedOut;
+            }
         }
         if result.container_removed {
             // The cleanup policy removed the container (issue #225).

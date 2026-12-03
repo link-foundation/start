@@ -170,11 +170,11 @@ describe('runInDocker virtual pull output contract (issue #89)', () => {
   // We verify this by reading the source to confirm the fix is present.
 
   it('runInDocker should output docker pull command but NOT ✗/│ markers before returning (issue #89)', () => {
-    // Read the isolation.js source to verify the fix is present
+    // Read the Docker runner source to verify the fix is present.
     const fs = require('fs');
     const path = require('path');
     const isolationSrc = fs.readFileSync(
-      path.join(__dirname, '../src/lib/isolation.js'),
+      path.join(__dirname, '../src/lib/docker-isolation.js'),
       'utf8'
     );
 

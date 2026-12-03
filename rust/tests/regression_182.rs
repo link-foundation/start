@@ -154,6 +154,7 @@ fn starts_the_sampler_first_and_stops_it_before_reading_the_state() {
             &DockerWatcherOptions {
                 since: None,
                 recover_on_kill: true,
+                deadline: None,
                 attempt_number: None,
             },
         );

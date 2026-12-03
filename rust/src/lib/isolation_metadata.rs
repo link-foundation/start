@@ -62,7 +62,10 @@ pub fn docker_runtime_status_lines(
         lines.push(format!("[Isolation] Mounts: {}", mounts.join(", ")));
     }
     if !env.is_empty() {
-        lines.push(format!("[Isolation] Env: {}", env.join(", ")));
+        lines.push(format!(
+            "[Isolation] Env: {}",
+            crate::docker_launch_options::env_names(env).join(", ")
+        ));
     }
     if privileged {
         lines.push("[Isolation] Privileged: true".to_string());
@@ -101,6 +104,29 @@ pub fn docker_runtime_status_lines_for_options(options: &WrapperOptions) -> Vec<
         &options.networks,
         &options.network_aliases,
     );
+    if let Some(ms) = options.timeout_ms {
+        lines.insert(
+            0,
+            format!(
+                "[Isolation] Timeout: {}s",
+                crate::execution_deadline::seconds(ms)
+            ),
+        );
+    }
+    let settings = options.docker_launch.args(true);
+    if !settings.is_empty() {
+        let index = lines
+            .iter()
+            .position(|line| {
+                line.starts_with("[Isolation] Privileged:")
+                    || line.starts_with("[Isolation] Network")
+            })
+            .unwrap_or(lines.len());
+        lines.insert(
+            index,
+            format!("[Isolation] Docker options: {}", settings.join(" ")),
+        );
+    }
     if options.init == Some(true) {
         // Right after Privileged, before the network lines (issue #244).
         let at = lines
@@ -230,7 +256,10 @@ pub fn docker_runtime_metadata(
         entries.push(("mounts".to_string(), arr(mounts)));
     }
     if !env.is_empty() {
-        entries.push(("env".to_string(), arr(env)));
+        entries.push((
+            "env".to_string(),
+            arr(&crate::docker_launch_options::env_names(env)),
+        ));
     }
     if privileged {
         entries.push(("privileged".to_string(), serde_json::Value::Bool(true)));
@@ -308,6 +337,14 @@ pub fn build_isolation_options_map(
     }
     if options.init == Some(true) {
         opts_map.insert("init".into(), serde_json::Value::Bool(true));
+    }
+    if let serde_json::Value::Object(settings) =
+        serde_json::json!(options.docker_launch.effective())
+    {
+        opts_map.extend(settings);
+    }
+    if let Some(ms) = options.timeout_ms {
+        opts_map.insert("timeoutMs".into(), serde_json::json!(ms));
     }
     if let Some(seconds) = options.stop_timeout {
         opts_map.insert("stopTimeout".into(), serde_json::json!(seconds));

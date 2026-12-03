@@ -428,7 +428,40 @@ docker inspect -f '{{.Config.StopTimeout}}' <session>   # 120
 $ --stop <session>   # docker stop -t 120 <session>
 ```
 
-#### Pausing and unpausing Docker executions
+##### Docker hardening, environment and deadlines
+
+`--hardened` drops all capabilities, sets `no-new-privileges`, mounts the
+root filesystem read-only, provides a writable `/tmp` tmpfs, and defaults
+to 256 processes. Add back a needed capability with `--cap-add`, supply a
+custom `--tmpfs /tmp:...`, or choose a different `--pids-limit`. Use
+`--docker-user 1000:1000` to choose a non-root identity. Start preserves
+the effective settings when resuming an execution. The `--read-only` flag
+controls terminal input when attaching.
+
+```bash
+export API_TOKEN
+$ -i docker --image alpine --hardened --docker-user 1000:1000 \
+  --env API_TOKEN --env-file ./worker.env --timeout 15m -- ./work
+```
+
+`--env NAME` reads the variable from the caller. `--env NAME=VALUE` supplies
+a value for the initial launch. Execution records and Docker command arguments
+use the variable names. To provide a value on resume, export it again in the
+calling shell. Start uses a new container from the saved filesystem when it
+needs to refresh the environment. `--env-file` passes the path to Docker and
+persists the path for resume.
+
+`--timeout` accepts whole seconds without a suffix and positive durations
+with `ms`, `s`, `m`, `h` or `d` up to 365 days. The command receives the
+limit in seconds as `START_TIMEOUT_SECONDS`. Docker uses the same graceful
+stop as `--stop`, including `--stop-timeout`. Screen and tmux send Ctrl+C
+to the command’s terminal and allow 10 seconds for its process tree to exit.
+SSH uses GNU `timeout` or `gtimeout` on the remote host to interrupt the
+command’s process group with the same grace period. Start saves `timed_out`
+with the command’s actual exit code. Resumed Docker attempts get a fresh
+deadline.
+
+## Pausing and unpausing Docker executions
 
 `--pause <id>` freezes a detached Docker execution with `docker pause` (the
 cgroup freezer) and `--unpause <id>` lets the **same process** continue with
@@ -903,33 +936,42 @@ This is useful for:
 
 #### Isolation Options
 
-| Option                           | Description                                                                  |
-| -------------------------------- | ---------------------------------------------------------------------------- |
-| `--isolated, --isolation, -i`    | Isolation environment (screen, tmux, docker, ssh)                            |
-| `--attached, -a`                 | Run in attached/foreground mode (default)                                    |
-| `--detached, -d`                 | Run in detached/background mode                                              |
-| `--session, -s`                  | Custom session/container name                                                |
-| `--image`                        | Docker image (optional; defaults to OS-matched image)                        |
-| `--volume, -v`                   | Docker bind mount/volume `host:container[:mode]` (repeatable, docker only)   |
-| `--mount`                        | Docker `--mount` spec (repeatable, docker only)                              |
-| `--env, -e`                      | Environment variable `KEY=VALUE` for the container (repeatable, docker only) |
-| `--label KEY=VALUE`              | Task attribution label (repeatable, Docker only; persisted on resume)        |
-| `--privileged`                   | Run docker container in privileged mode (docker only)                        |
-| `--init`, `--no-init`            | Run tini as PID 1 to reap orphans (docker only; default off, see below)      |
-| `--stop-timeout <s>`             | Seconds between `SIGTERM` and `SIGKILL` on stop (docker only; see below)     |
-| `--network`                      | Connect to a named network (repeatable, docker only)                         |
-| `--network-alias`                | Add an alias on the first network (repeatable, docker only)                  |
-| `--endpoint`                     | SSH endpoint (required for ssh, e.g., user@host)                             |
-| `--isolated-user, -u [name]`     | Create isolated user with same permissions (screen/tmux)                     |
-| `--keep-user`                    | Keep isolated user after command completes (don't delete)                    |
-| `--keep-alive, -k`               | Keep session alive after command completes                                   |
-| `--auto-remove-docker-container` | Always remove docker container after exit (docker only)                      |
-| `--always-cleanup-container`     | Always remove docker container after exit (docker only)                      |
-| `--keep-container`               | Keep docker container filesystem after exit (docker only)                    |
-| `--keep-container-on-fail`       | Keep failed or OOM-killed docker containers after exit (docker only)         |
-| `--on-kill-resume <N>`           | Resume up to N times after an OOM kill/exit 137 (detached docker only)       |
-| `--recovery-command <cmd>`       | Command to run in the same container on such a resume (implies one attempt)  |
-| `--on-kill-resume-delay <s>`     | Wait a random `<min>[-<max>]` seconds before each such resume (default 0)    |
+| Option                                | Description                                                                  |
+| ------------------------------------- | ---------------------------------------------------------------------------- |
+| `--isolated, --isolation, -i`         | Isolation environment (screen, tmux, docker, ssh)                            |
+| `--attached, -a`                      | Run in attached/foreground mode (default)                                    |
+| `--detached, -d`                      | Run in detached/background mode                                              |
+| `--session, -s`                       | Custom session/container name                                                |
+| `--image`                             | Docker image (optional; defaults to OS-matched image)                        |
+| `--volume, -v`                        | Docker bind mount/volume `host:container[:mode]` (repeatable, docker only)   |
+| `--mount`                             | Docker `--mount` spec (repeatable, docker only)                              |
+| `--env, -e`                           | Environment variable `KEY=VALUE` for the container (repeatable, docker only) |
+| `--label KEY=VALUE`                   | Task attribution label (repeatable, Docker only; persisted on resume)        |
+| `--cap-drop <cap>`, `--cap-add <cap>` | Drop or add Docker capabilities (repeatable)                                 |
+| `--security-opt <opt>`                | Set a Docker security option such as `no-new-privileges` (repeatable)        |
+| `--read-only-rootfs`                  | Mount the Docker root filesystem read-only                                   |
+| `--tmpfs <mount>`                     | Mount a Docker tmpfs (repeatable)                                            |
+| `--docker-user <user>`                | Run inside Docker as a user or `uid:gid`                                     |
+| `--pids-limit <n>`                    | Set the Docker process limit at launch (`-1` for unlimited)                  |
+| `--hardened`                          | Apply the Docker hardening preset                                            |
+| `--env-file <path>`                   | Read Docker environment variables from a file (repeatable)                   |
+| `--timeout <duration>`                | Set a wall-clock limit for an isolated run                                      |
+| `--privileged`                        | Run docker container in privileged mode (docker only)                        |
+| `--init`, `--no-init`                 | Run tini as PID 1 to reap orphans (docker only; default off, see below)      |
+| `--stop-timeout <s>`                  | Seconds between `SIGTERM` and `SIGKILL` on stop (docker only; see below)     |
+| `--network`                           | Connect to a named network (repeatable, docker only)                         |
+| `--network-alias`                     | Add an alias on the first network (repeatable, docker only)                  |
+| `--endpoint`                          | SSH endpoint (required for ssh, e.g., user@host)                             |
+| `--isolated-user, -u [name]`          | Create isolated user with same permissions (screen/tmux)                     |
+| `--keep-user`                         | Keep isolated user after command completes (don't delete)                    |
+| `--keep-alive, -k`                    | Keep session alive after command completes                                   |
+| `--auto-remove-docker-container`      | Always remove docker container after exit (docker only)                      |
+| `--always-cleanup-container`          | Always remove docker container after exit (docker only)                      |
+| `--keep-container`                    | Keep docker container filesystem after exit (docker only)                    |
+| `--keep-container-on-fail`            | Keep failed or OOM-killed docker containers after exit (docker only)         |
+| `--on-kill-resume <N>`                | Resume up to N times after an OOM kill/exit 137 (detached docker only)       |
+| `--recovery-command <cmd>`            | Command to run in the same container on such a resume (implies one attempt)  |
+| `--on-kill-resume-delay <s>`          | Wait a random `<min>[-<max>]` seconds before each such resume (default 0)    |
 
 **Note:** Using both `--attached` and `--detached` together will result in an error - you must choose one mode.
 

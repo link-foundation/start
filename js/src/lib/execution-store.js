@@ -56,6 +56,17 @@ function decodeSync(notation) {
 
 // Configuration
 const DEFAULT_APP_FOLDER = path.join(os.homedir(), '.start-command');
+
+function recordedOptions(options = {}) {
+  if (!Array.isArray(options?.env)) {
+    return options || {};
+  }
+  const { envNames } = require('./docker-runtime-args');
+  return {
+    ...options,
+    env: envNames(options.env.filter((entry) => typeof entry === 'string')),
+  };
+}
 const LINO_DB_FILE = 'executions.lino';
 const LINKS_DB_FILE = 'executions.links';
 const LOCK_FILE = 'executions.lock';
@@ -69,6 +80,7 @@ const { LockManager } = require('./store-lock');
 const ExecutionStatus = {
   EXECUTING: 'executing',
   EXECUTED: 'executed',
+  TIMED_OUT: 'timed_out',
 };
 
 /**
@@ -146,7 +158,7 @@ class ExecutionRecord {
     this.workingDirectory = options.workingDirectory || process.cwd();
     this.shell = options.shell || process.env.SHELL || '/bin/sh';
     this.platform = options.platform || process.platform;
-    this.options = options.options || {};
+    this.options = recordedOptions(options.options);
     this.cpuPenalty = options.cpuPenalty;
   }
 
@@ -154,8 +166,10 @@ class ExecutionRecord {
    * Mark execution as completed
    * @param {number} exitCode - Exit code from the process
    */
-  complete(exitCode) {
-    this.status = ExecutionStatus.EXECUTED;
+  complete(exitCode, timedOut = false) {
+    this.status = timedOut
+      ? ExecutionStatus.TIMED_OUT
+      : ExecutionStatus.EXECUTED;
     this.exitCode = exitCode;
     this.endTime = new Date().toISOString();
   }
@@ -232,7 +246,7 @@ class ExecutionRecord {
       workingDirectory: this.workingDirectory,
       shell: this.shell,
       platform: this.platform,
-      options: this.options,
+      options: recordedOptions(this.options),
     });
     return obj;
   }
@@ -561,7 +575,9 @@ class ExecutionStore {
       const current = records.find((record) => record.uuid === uuid);
       if (
         !current ||
-        current.status !== ExecutionStatus.EXECUTED ||
+        ![ExecutionStatus.EXECUTED, ExecutionStatus.TIMED_OUT].includes(
+          current.status
+        ) ||
         current.containerState === 'removed'
       ) {
         return null;
@@ -920,7 +936,9 @@ class ExecutionStore {
       (r) => r.status === ExecutionStatus.EXECUTING
     ).length;
     const executed = records.filter(
-      (r) => r.status === ExecutionStatus.EXECUTED
+      (r) =>
+        r.status === ExecutionStatus.EXECUTED ||
+        r.status === ExecutionStatus.TIMED_OUT
     ).length;
     const successful = records.filter(
       (r) => r.status === ExecutionStatus.EXECUTED && r.exitCode === 0

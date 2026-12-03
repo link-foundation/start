@@ -20,7 +20,7 @@ use serde_json::json;
 
 use crate::execution_control::{CommandRunner, SystemCommandRunner};
 use crate::execution_resume::{ResumeHooks, SystemResumeHooks};
-use crate::execution_store::{ExecutionRecord, ExecutionStatus, ExecutionStore};
+use crate::execution_store::{ExecutionRecord, ExecutionStore};
 use crate::output_blocks::escape_for_links_notation;
 use crate::session_probe::{probe_session, SessionProbe, SessionState};
 
@@ -298,7 +298,7 @@ pub fn resume_all_executions_with<R: CommandRunner, H: ResumeHooks>(
         }
 
         let reconciled = hooks.reconcile(&record);
-        if reconciled.status == ExecutionStatus::Executed {
+        if reconciled.status.is_terminal() {
             let exit_code = reconciled.exit_code;
             let _ = store.save(&reconciled);
             entries.push(describe_record(

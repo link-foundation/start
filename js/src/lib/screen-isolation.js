@@ -458,6 +458,7 @@ function startDetachedScreenWithLogCapture(
     logPath = null,
     wrapCommandWithUser,
     env = null,
+    managedCompletion = false,
   } = options;
 
   const screenTempDir = getTempDir('isolation', 'screen');
@@ -483,10 +484,12 @@ function startDetachedScreenWithLogCapture(
     };
   }
 
-  const effectiveCommand = wrapCommandWithLogFooter(
-    wrapCommandWithUser ? wrapCommandWithUser(command, user) : command,
-    { shell, keepAlive }
-  );
+  const effectiveCommand = managedCompletion
+    ? command
+    : wrapCommandWithLogFooter(
+        wrapCommandWithUser ? wrapCommandWithUser(command, user) : command,
+        { shell, keepAlive }
+      );
   const screenArgs = [
     '-dmS',
     sessionName,

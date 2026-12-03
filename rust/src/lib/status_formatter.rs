@@ -54,7 +54,7 @@ pub fn enrich_detached_status(record: &ExecutionRecord) -> ExecutionRecord {
 }
 
 fn attach_exit_diagnostics(mut enriched: ExecutionRecord, tail: Option<&str>) -> ExecutionRecord {
-    if enriched.status != ExecutionStatus::Executed {
+    if !enriched.status.is_terminal() {
         return enriched;
     }
     let oom_kills = enriched.cgroup_memory.and_then(|memory| memory.oom_kills);
@@ -99,11 +99,10 @@ fn enrich_attempt_history(record: &ExecutionRecord) -> Vec<Value> {
         .enumerate()
         .map(|(index, attempt)| {
             let mut historical = base.clone();
-            historical.status = if attempt.get("status").and_then(Value::as_str) == Some("executed")
-            {
-                ExecutionStatus::Executed
-            } else {
-                ExecutionStatus::Executing
+            historical.status = match attempt.get("status").and_then(Value::as_str) {
+                Some("executed") => ExecutionStatus::Executed,
+                Some("timed_out") => ExecutionStatus::TimedOut,
+                _ => ExecutionStatus::Executing,
             };
             historical.exit_code = attempt
                 .get("exitCode")

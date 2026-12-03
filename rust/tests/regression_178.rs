@@ -186,6 +186,7 @@ mod shell {
             &DockerWatcherOptions {
                 since: None,
                 recover_on_kill: true,
+                deadline: None,
                 attempt_number: None,
             },
         );

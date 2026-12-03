@@ -30,6 +30,7 @@ const {
   normalizeResourceLimits,
 } = require('./docker-resource-limits');
 const { appendLogFile } = require('./isolation-log-utils');
+const { reconcileFinalizedRecord } = require('./detached-finalize');
 const {
   appendLifecycle,
   archiveAttempt,
@@ -101,6 +102,8 @@ function buildResumedSessionName(sessionName, attempt) {
   return `${sessionName}-resume-${attempt}`;
 }
 
+const { envNames } = require('./docker-runtime-args');
+
 /**
  * Rebuild the isolation options stored on a record so the command can be
  * launched again with the same configuration.
@@ -113,6 +116,7 @@ function buildLaunchOptions(record) {
     ...opts,
     labels: opts.labels || [],
     sessionId: record.uuid,
+    executionId: record.uuid,
     rootSession:
       opts.rootSession || opts.sessionNameHistory?.[0] || opts.sessionName,
     resumeCount: (Number(opts.resumeCount) || 0) + 1,
@@ -132,7 +136,7 @@ function buildLaunchOptions(record) {
     shell: opts.shell || 'auto',
     privileged: opts.privileged || false,
     init: opts.init || false,
-    env: opts.env || [],
+    env: envNames(opts.env),
     volumes: opts.volumes || [],
     mounts: opts.mounts || [],
     networks: opts.networks || [],
@@ -243,7 +247,13 @@ function buildResumePlan(
   const attempt = (Number(opts.resumeCount) || 0) + 1;
 
   if (backend === 'docker' && probe.state === SessionState.STOPPED) {
-    if (!opts.forceSnapshot && (!newCommand || opts.commandHandoff)) {
+    if (
+      !opts.forceSnapshot &&
+      !opts.env?.length &&
+      !opts.envFiles?.length &&
+      !opts.readOnlyRootfs &&
+      (!newCommand || opts.commandHandoff)
+    ) {
       return {
         mode: ResumeMode.DOCKER_START,
         backend,
@@ -795,7 +805,11 @@ async function resumeExecution(store, identifier, deps = {}) {
   }
   let persistenceError = null;
   try {
-    store.save(updated);
+    store.save(
+      opts.timeoutMs && plan.backend !== 'docker'
+        ? reconcileFinalizedRecord(store, updated)
+        : updated
+    );
   } catch (error) {
     persistenceError = error;
   }
@@ -812,6 +826,9 @@ async function resumeExecution(store, identifier, deps = {}) {
         updated.uuid || null,
         {
           since: attempt.startedAt,
+          ...(opts.timeoutMs
+            ? { timeoutMs: opts.timeoutMs, stopTimeout: opts.stopTimeout }
+            : {}),
           attemptNumber: attempt.number,
           recoverOnKill:
             plan.mode !== ResumeMode.DOCKER_SNAPSHOT &&

@@ -143,7 +143,7 @@ describe('issue #244: docker run arguments, status and metadata', () => {
   it('puts --init right after --privileged and before -e', () => {
     expect(
       buildDockerRuntimeArgs({ privileged: true, init: true, env: ['A=1'] })
-    ).toEqual(['--privileged', '--init', '-e', 'A=1']);
+    ).toEqual(['--privileged', '--init', '-e', 'A']);
     expect(buildDockerRuntimeArgs({ init: true })).toEqual(['--init']);
     expect(buildDockerRuntimeArgs({ init: false })).not.toContain('--init');
   });

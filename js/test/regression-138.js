@@ -167,7 +167,7 @@ describe('docker pull is recorded in the session log (issue #138)', () => {
 describe('runInDocker threads logPath into dockerPullImage (issue #138)', () => {
   it('source passes options.logPath to dockerPullImage', () => {
     const isolationSrc = fs.readFileSync(
-      path.join(__dirname, '../src/lib/isolation.js'),
+      path.join(__dirname, '../src/lib/docker-isolation.js'),
       'utf8'
     );
     assert.ok(

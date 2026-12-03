@@ -1,15 +1,7 @@
 /** Isolation Runners for start-command (screen, tmux, docker, ssh) */
 
 const { execSync, spawn, spawnSync } = require('child_process');
-const path = require('path');
 const { generateSessionName } = require('./args-parser');
-const outputBlocks = require('./output-blocks');
-const {
-  connectAdditionalDockerNetworks,
-  getDockerNetworks,
-  runDockerCommand,
-} = require('./docker-network-lifecycle');
-
 // Debug mode from environment
 const DEBUG =
   process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
@@ -26,21 +18,6 @@ const {
   shellQuote,
   wrapCommandWithLogFooter,
 } = require('./isolation-log-utils');
-const {
-  buildAttachedDockerKeptMessage,
-  readDockerContainerState,
-  recordAttachedDockerPostMortem,
-  DOCKER_CONTAINER_CLEANUP_POLICY,
-  getDockerContainerCleanupPolicy,
-  shouldCleanupDockerContainer,
-  getDockerContainerCleanupInstructions,
-  appendDockerContainerCleanupPolicyMessage,
-  readDockerContainerStatus,
-  removeDockerContainer,
-  startDetachedDockerCompletionWatcher,
-  spawnAttachedDocker,
-} = require('./docker-cleanup');
-
 /**
  * Check if a command is available on the system
  * @param {string} command - Command to check
@@ -223,6 +200,25 @@ function runScreenWithLogCapture(
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
 function runInScreen(command, options = {}) {
+  if (options.timeoutMs) {
+    return require('./execution-deadline').runTimedTerminal(
+      'screen',
+      options.user
+        ? wrapCommandWithUser(
+            `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; ${command}`,
+            options.user
+          )
+        : command,
+      { ...options, terminalShell: getShell().shell },
+      (timedCommand) =>
+        runInScreen(timedCommand, {
+          ...options,
+          timeoutMs: null,
+          user: null,
+          managedCompletion: true,
+        })
+    );
+  }
   if (!isCommandAvailable('screen')) {
     return Promise.resolve({
       success: false,
@@ -244,6 +240,7 @@ function runInScreen(command, options = {}) {
           logPath: options.logPath,
           wrapCommandWithUser,
           env: options.executionEnv,
+          managedCompletion: options.managedCompletion,
         })
       );
     } else {
@@ -272,6 +269,25 @@ function runInScreen(command, options = {}) {
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
 function runInTmux(command, options = {}) {
+  if (options.timeoutMs) {
+    return require('./execution-deadline').runTimedTerminal(
+      'tmux',
+      options.user
+        ? wrapCommandWithUser(
+            `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; ${command}`,
+            options.user
+          )
+        : command,
+      { ...options, terminalShell: getShell().shell },
+      (timedCommand) =>
+        runInTmux(timedCommand, {
+          ...options,
+          timeoutMs: null,
+          user: null,
+          managedCompletion: true,
+        })
+    );
+  }
   if (!isCommandAvailable('tmux')) {
     return Promise.resolve({
       success: false,
@@ -290,7 +306,7 @@ function runInTmux(command, options = {}) {
 
   try {
     if (options.detached) {
-      if (options.keepAlive) {
+      if (options.keepAlive && !options.managedCompletion) {
         effectiveCommand = `${effectiveCommand}; exec ${shell}`;
       }
 
@@ -302,10 +318,12 @@ function runInTmux(command, options = {}) {
       }
 
       if (options.logPath) {
-        const loggedCommand = wrapCommandWithLogFooter(effectiveCommand, {
-          shell,
-          keepAlive: options.keepAlive,
-        });
+        const loggedCommand = options.managedCompletion
+          ? effectiveCommand
+          : wrapCommandWithLogFooter(effectiveCommand, {
+              shell,
+              keepAlive: options.keepAlive,
+            });
         spawnSync('tmux', ['new-session', '-d', '-s', sessionName, shell], {
           stdio: 'inherit',
         });
@@ -419,6 +437,10 @@ function runInSsh(command, options = {}) {
 
   const sessionName = options.session || generateSessionName('ssh');
   const sshTarget = options.endpoint;
+  const sendEnv = (options.nestedDockerEnvNames || []).flatMap((name) => [
+    '-o',
+    `SendEnv=${name}`,
+  ]);
 
   const shellToUse = detectShellInEnvironment('ssh', options, options.shell);
   // In auto mode, SSH login shells already source startup files (.bashrc etc.);
@@ -430,6 +452,15 @@ function runInSsh(command, options = {}) {
     : null;
 
   try {
+    if (options.timeoutMs) {
+      return require('./execution-deadline').runTimedSsh(command, options, {
+        sessionName,
+        sshTarget,
+        sendEnv,
+        shell: useExplicitShell || shellToUse,
+        interactive: Boolean(shellInteractiveFlag),
+      });
+    }
     if (options.detached) {
       const remoteShell = useExplicitShell || shellToUse;
       const shellInvocation = shellInteractiveFlag
@@ -438,14 +469,17 @@ function runInSsh(command, options = {}) {
       const remoteCommand = isInteractiveShellCommand(command)
         ? `mkdir -p /tmp/start-command/logs/isolation/ssh && nohup ${command} > /tmp/start-command/logs/isolation/ssh/${sessionName}.log 2>&1 &`
         : `mkdir -p /tmp/start-command/logs/isolation/ssh && nohup ${shellInvocation} -c ${JSON.stringify(command)} > /tmp/start-command/logs/isolation/ssh/${sessionName}.log 2>&1 &`;
-      const sshArgs = [sshTarget, remoteCommand];
+      const sshArgs = [...sendEnv, sshTarget, remoteCommand];
 
       if (DEBUG) {
         console.log(`[DEBUG] Running: ssh ${sshArgs.join(' ')}`);
         console.log(`[DEBUG] shell: ${shellInvocation}`);
       }
 
-      const result = spawnSync('ssh', sshArgs, { stdio: 'inherit' });
+      const result = spawnSync('ssh', sshArgs, {
+        stdio: 'inherit',
+        env: options.nestedDockerEnv,
+      });
 
       if (result.error) {
         throw result.error;
@@ -458,11 +492,12 @@ function runInSsh(command, options = {}) {
       });
     } else {
       const extraFlags = shellInteractiveFlag ? [shellInteractiveFlag] : [];
-      const sshArgs = isInteractiveShellCommand(command)
+      const remoteArgs = isInteractiveShellCommand(command)
         ? [sshTarget, ...toShellWords(command)]
         : useExplicitShell
           ? [sshTarget, useExplicitShell, ...extraFlags, '-c', command]
           : [sshTarget, command];
+      const sshArgs = [...sendEnv, ...remoteArgs];
 
       if (DEBUG) {
         console.log(`[DEBUG] Running: ssh ${sshArgs.join(' ')}`);
@@ -472,6 +507,7 @@ function runInSsh(command, options = {}) {
       return new Promise((resolve) => {
         const child = spawn('ssh', sshArgs, {
           stdio: 'inherit',
+          env: options.nestedDockerEnv,
         });
 
         child.on('exit', (code) => {
@@ -504,7 +540,6 @@ function runInSsh(command, options = {}) {
 const {
   dockerImageExists,
   dockerPullImage,
-  isDockerAvailable,
   getDefaultDockerImage,
   canRunLinuxDockerImages,
 } = require('./docker-utils');
@@ -513,369 +548,13 @@ const {
   buildDockerRuntimeArgs,
   buildDockerRuntimeStatusLines,
   buildDockerRuntimeMetadata,
+  dockerClientEnv,
+  envNames,
+  prepareNestedDockerEnvironment,
 } = require('./docker-runtime-args');
-const { buildRecoverySelectorArgs } = require('./execution-recovery');
 
-/**
- * Run command in Docker container
- * @param {string} command - Command to execute
- * @param {object} options - Options (image, session/name, detached, user, keepAlive, container cleanup policy, volumes, mounts, env, privileged)
- * @returns {Promise<{success: boolean, containerName: string, message: string}>}
- */
-function runInDocker(command, options = {}) {
-  const dockerNotAvailableError = !isCommandAvailable('docker')
-    ? 'Docker is not installed. Install Docker from https://docs.docker.com/get-docker/'
-    : !isDockerAvailable()
-      ? 'Docker is installed but not running. Please start Docker Desktop or the Docker daemon, then try again.'
-      : null;
-
-  if (dockerNotAvailableError) {
-    if (options.image) {
-      const pullCmd = `docker pull ${options.image}`;
-      console.log(outputBlocks.createVirtualCommandBlock(pullCmd));
-      console.log();
-      // ✗ and │ come from createFinishBlock() AFTER the error message (issue #89)
-    }
-    return Promise.resolve({
-      success: false,
-      containerName: null,
-      message: dockerNotAvailableError,
-    });
-  }
-
-  if (!options.image) {
-    return Promise.resolve({
-      success: false,
-      containerName: null,
-      message: 'Docker isolation requires --image option',
-    });
-  }
-
-  if (!options.resolvedLimits) {
-    try {
-      Object.assign(
-        options,
-        require('./docker-resource-options').resolveResourceOptions(
-          options,
-          require('./execution-control').runCommand
-        )
-      );
-    } catch (error) {
-      return Promise.resolve({
-        success: false,
-        containerName: null,
-        message: error.message,
-      });
-    }
-  }
-  const containerName = options.session || generateSessionName('docker');
-  const attribution = {
-    ...options,
-    containerName,
-    sessionId:
-      options.sessionId ||
-      options.executionId ||
-      require('crypto').randomUUID(),
-  };
-  const containerExistedBeforeLaunch =
-    readDockerContainerStatus(containerName) !== null;
-  const cleanupPolicy = getDockerContainerCleanupPolicy(options);
-  if (!dockerImageExists(options.image)) {
-    // Pass logPath so the image-preparation phase (docker pull) is recorded in
-    // the session log, keeping it a gap-free record of the run (issue #138).
-    const pullResult = dockerPullImage(options.image, options.logPath);
-    if (!pullResult.success) {
-      return Promise.resolve({
-        success: false,
-        containerName: null,
-        message: `Failed to pull Docker image: ${options.image}`,
-        exitCode: 1,
-      });
-    }
-  }
-
-  const isBareShell = isInteractiveShellCommand(command);
-  const shellToUse = isBareShell
-    ? 'sh'
-    : detectShellInEnvironment('docker', options, options.shell);
-  const shellInteractiveFlag = getShellInteractiveFlag(shellToUse);
-
-  console.log(outputBlocks.createCommandLine(buildDisplayCommand(command)));
-  console.log();
-
-  try {
-    const needsNetworkSetup = getDockerNetworks(options).length > 1;
-    if (options.detached) {
-      const dockerArgs = needsNetworkSetup ? ['create'] : ['run', '-d'];
-      if (options.keepAlive) {
-        dockerArgs.push('-i', '-t');
-      }
-      dockerArgs.push('--name', containerName);
-
-      if (options.user) {
-        dockerArgs.push('--user', options.user);
-      }
-
-      dockerArgs.push(...buildDockerRuntimeArgs(attribution));
-
-      const effectiveCommand = options.keepAlive
-        ? `${command}; exec ${shellToUse}`
-        : command;
-      const shellArgs = shellInteractiveFlag
-        ? [shellToUse, shellInteractiveFlag]
-        : [shellToUse];
-      const mainCmdArgs = isBareShell
-        ? toShellWords(command)
-        : isShellInvocationWithArgs(effectiveCommand)
-          ? buildShellWithArgsCmdArgs(effectiveCommand)
-          : [...shellArgs, '-c', effectiveCommand];
-      // A recovery command is selected by a marker that `docker cp` drops
-      // into the container before it is started again (issue #176).
-      const recoveryArgs = options.recoveryCommand
-        ? buildRecoverySelectorArgs(mainCmdArgs, {
-            shell: shellToUse,
-            shellFlag: shellInteractiveFlag,
-            recoveryCommand: options.keepAlive
-              ? `${options.recoveryCommand}; exec ${shellToUse}`
-              : options.recoveryCommand,
-          })
-        : mainCmdArgs;
-      const {
-        buildCommandHandoffArgs,
-        commandHandoffPath,
-      } = require('./docker-command-handoff');
-      const cmdArgs = buildCommandHandoffArgs(
-        recoveryArgs,
-        commandHandoffPath(containerName)
-      );
-      dockerArgs.push(options.image, ...cmdArgs);
-
-      if (DEBUG) {
-        console.log(`[DEBUG] Running: docker ${dockerArgs.join(' ')}`);
-        console.log(`[DEBUG] shell: ${shellToUse}`);
-        console.log(`[DEBUG] keepAlive: ${options.keepAlive || false}`);
-        console.log(
-          `[DEBUG] autoRemoveDockerContainer: ${options.autoRemoveDockerContainer || false}`
-        );
-        console.log(`[DEBUG] docker cleanup policy: ${cleanupPolicy}`);
-      }
-
-      const dockerResult = spawnSync('docker', dockerArgs, {
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-
-      if (dockerResult.error) {
-        throw dockerResult.error;
-      }
-      if (dockerResult.status !== 0) {
-        const dockerError =
-          dockerResult.stderr.trim() ||
-          dockerResult.stdout.trim() ||
-          `docker exited with code ${dockerResult.status}`;
-        if (
-          !containerExistedBeforeLaunch &&
-          readDockerContainerStatus(containerName) === 'created'
-        ) {
-          removeDockerContainer(containerName, options.logPath);
-        }
-        throw new Error(dockerError);
-      }
-
-      const containerId = dockerResult.stdout.trim();
-
-      if (needsNetworkSetup) {
-        try {
-          connectAdditionalDockerNetworks(containerName, options);
-          runDockerCommand(['start', containerName]);
-        } catch (error) {
-          if (!containerExistedBeforeLaunch) {
-            removeDockerContainer(containerName, options.logPath);
-          }
-          throw error;
-        }
-      }
-
-      if (!options.deferCompletionWatcher) {
-        startDetachedDockerCompletionWatcher(
-          containerName,
-          cleanupPolicy,
-          options.logPath,
-          options.executionId || null,
-          { recoverOnKill: Boolean(options.onKillResume), cpuOptions: options }
-        );
-      }
-
-      let message = `Command started in detached docker container: ${containerName}`;
-      message += `\nContainer ID: ${containerId.substring(0, 12)}`;
-      if (options.keepAlive) {
-        message += `\nContainer will stay alive after command completes.`;
-      } else {
-        message += `\nContainer will exit automatically after command completes.`;
-      }
-      message = appendDockerContainerCleanupPolicyMessage(
-        message,
-        containerName,
-        cleanupPolicy
-      );
-      message += `\nAttach with: $ --attach ${containerName} (or docker attach ${containerName})`;
-      message += `\nView logs: docker logs ${containerName}`;
-      if (options.logPath) {
-        message += `\nLive log: ${options.logPath}`;
-      }
-
-      return Promise.resolve({
-        success: true,
-        containerName,
-        containerId,
-        message,
-      });
-    } else {
-      const dockerArgs = [needsNetworkSetup ? 'create' : 'run'];
-      dockerArgs.push(hasTTY() ? '-it' : '-i');
-      dockerArgs.push('--name', containerName);
-      if (options.user) {
-        dockerArgs.push('--user', options.user);
-      }
-      dockerArgs.push(...buildDockerRuntimeArgs(attribution));
-      if (DEBUG) {
-        console.log(`[DEBUG] shell: ${shellToUse}`);
-      }
-      const shellCmdArgs = shellInteractiveFlag
-        ? [shellToUse, shellInteractiveFlag]
-        : [shellToUse];
-      // Bare shell: pass directly with -i (avoids bash-inside-bash, issue #84; -i ensures interactive).
-      // Shell with -c: pass directly as argv (avoids double-wrapping and quote-stripping, issue #91).
-      let attachedCmdArgs;
-      if (isBareShell) {
-        const parts = toShellWords(command);
-        const bareFlag = getShellInteractiveFlag(parts[0]);
-        attachedCmdArgs =
-          bareFlag && !parts.includes(bareFlag)
-            ? [parts[0], bareFlag, ...parts.slice(1)]
-            : parts;
-      } else if (isShellInvocationWithArgs(command)) {
-        attachedCmdArgs = buildShellWithArgsCmdArgs(command);
-      } else {
-        attachedCmdArgs = [...shellCmdArgs, '-c', command];
-      }
-      dockerArgs.push(options.image, ...attachedCmdArgs);
-
-      if (DEBUG) {
-        console.log(`[DEBUG] Running: docker ${dockerArgs.join(' ')}`);
-      }
-
-      if (needsNetworkSetup) {
-        try {
-          runDockerCommand(dockerArgs);
-          connectAdditionalDockerNetworks(containerName, options);
-        } catch (error) {
-          if (!containerExistedBeforeLaunch) {
-            removeDockerContainer(containerName, options.logPath);
-          }
-          throw error;
-        }
-      }
-
-      return new Promise((resolve) => {
-        const startTime = Date.now();
-        const launchArgs = needsNetworkSetup
-          ? ['start', '-a', '-i', containerName]
-          : dockerArgs;
-        const diagnostics =
-          require('./attached-diagnostics').startAttachedDiagnostics(
-            containerName,
-            options
-          );
-        const child = spawnAttachedDocker(launchArgs, options.logPath);
-
-        child.on('exit', async (code) => {
-          const durationMs = Date.now() - startTime;
-          const exitCode = code ?? 1;
-          let message = `Docker container "${containerName}" exited with code ${exitCode}`;
-          // Bare shell exited non-zero quickly → startup file error; suggest --norc (issue #84).
-          if (isBareShell && exitCode !== 0 && durationMs < 3000) {
-            const shell0 = toShellWords(command)[0];
-            // prettier-ignore
-            const norc = path.basename(shell0) === 'zsh' ? '--no-rcs' : '--norc';
-            const hint = `Hint: The shell exited immediately — its startup file (.bashrc/.zshrc) may have errors.\nTry skipping startup files: ${shell0} ${norc}`;
-            console.log(hint);
-            message += `\n${hint}`;
-          }
-
-          const dockerState = readDockerContainerState(containerName);
-          const diagnosticFacts = await diagnostics.finish(dockerState);
-          const oomKilled = dockerState ? dockerState.oomKilled : null;
-          const postMortem = (removed) =>
-            recordAttachedDockerPostMortem({
-              containerName,
-              state: dockerState,
-              logPath: options.logPath,
-              removed,
-            });
-          const launchFailed =
-            !containerExistedBeforeLaunch &&
-            readDockerContainerStatus(containerName) === 'created';
-
-          let containerRemoved = false;
-          if (launchFailed) {
-            if (removeDockerContainer(containerName, options.logPath)) {
-              containerRemoved = true;
-              message += `\nContainer removed after launch failure.`;
-            } else {
-              message += `\nWarning: failed to remove container after launch failure.`;
-            }
-          } else if (
-            shouldCleanupDockerContainer(cleanupPolicy, exitCode, oomKilled)
-          ) {
-            if (removeDockerContainer(containerName, options.logPath)) {
-              containerRemoved = true;
-              message += `\nContainer removed after completion.${postMortem(true)}`;
-            } else {
-              message += `\nWarning: failed to remove container automatically.`;
-              message += `\nRemove when done: docker rm -f ${containerName}`;
-            }
-          } else if (cleanupPolicy === DOCKER_CONTAINER_CLEANUP_POLICY.KEEP) {
-            message += `\n${getDockerContainerCleanupInstructions(containerName)}${postMortem(false)}`;
-          } else if (
-            cleanupPolicy === DOCKER_CONTAINER_CLEANUP_POLICY.KEEP_ON_FAIL ||
-            cleanupPolicy === DOCKER_CONTAINER_CLEANUP_POLICY.DEFAULT
-          ) {
-            message += `${buildAttachedDockerKeptMessage({
-              containerName,
-              exitCode,
-              oomKilled,
-              logPath: options.logPath,
-            })}${postMortem(false)}`;
-          }
-
-          resolve({
-            success: exitCode === 0,
-            containerName,
-            diagnostics: diagnosticFacts,
-            message,
-            exitCode,
-            containerRemoved,
-          });
-        });
-
-        child.on('error', async (err) => {
-          await diagnostics.finish(null);
-          resolve({
-            success: false,
-            containerName,
-            message: `Failed to start docker: ${err.message}`,
-          });
-        });
-      });
-    }
-  } catch (err) {
-    return Promise.resolve({
-      success: false,
-      containerName,
-      message: `Failed to run in docker: ${err.message}`,
-    });
-  }
+function runInDocker(command, options) {
+  return require('./docker-isolation').runInDocker(command, options);
 }
 
 /**
@@ -928,10 +607,42 @@ function runIsolated(backend, command, options = {}) {
     );
   }
 
+  if (
+    backend !== 'docker' &&
+    options.isolatedStack?.includes('docker') &&
+    options.env?.length
+  ) {
+    currentOptions.nestedDockerEnv = dockerClientEnv(options.env);
+    currentOptions.nestedDockerEnvNames = envNames(options.env);
+  }
   switch (backend) {
     case 'screen':
+      currentOptions.executionEnv = {
+        ...currentOptions.nestedDockerEnv,
+        ...currentOptions.executionEnv,
+      };
       return runInScreen(effectiveCommand, currentOptions);
     case 'tmux':
+      if (currentOptions.nestedDockerEnvNames) {
+        const prepared = prepareNestedDockerEnvironment(
+          effectiveCommand,
+          getShell().shell,
+          currentOptions.nestedDockerEnvNames,
+          currentOptions.nestedDockerEnv
+        );
+        return runInTmux(prepared.command, currentOptions).then(
+          (result) => {
+            if (!result.success) {
+              prepared.cleanup();
+            }
+            return result;
+          },
+          (error) => {
+            prepared.cleanup();
+            throw error;
+          }
+        );
+      }
       return runInTmux(effectiveCommand, currentOptions);
     case 'docker':
       return runInDocker(effectiveCommand, currentOptions);
@@ -959,6 +670,7 @@ const {
 module.exports = {
   isCommandAvailable,
   hasTTY,
+  getShellInteractiveFlag,
   isInteractiveShellCommand,
   isShellInvocationWithArgs,
   buildShellWithArgsCmdArgs,

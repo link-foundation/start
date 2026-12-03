@@ -123,7 +123,7 @@ fn passes_them_to_docker_run_after_the_user_env_so_they_win() {
     assert_eq!(
         envs,
         vec![
-            "START_EXECUTION_ID=spoofed".to_string(),
+            "START_EXECUTION_ID".to_string(),
             format!("START_EXECUTION_ID={}", UUID),
             "START_SESSION_NAME=box".to_string(),
             "START_ATTEMPT=3".to_string(),

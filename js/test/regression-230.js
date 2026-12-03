@@ -90,7 +90,7 @@ describe('issue #230: START_* execution identity variables', () => {
     });
     const envs = args.filter((_, i) => args[i - 1] === '-e');
     expect(envs).toEqual([
-      'START_EXECUTION_ID=spoofed',
+      'START_EXECUTION_ID',
       `START_EXECUTION_ID=${UUID}`,
       'START_SESSION_NAME=box',
       'START_ATTEMPT=3',

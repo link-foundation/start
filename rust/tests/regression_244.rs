@@ -126,7 +126,7 @@ fn docker_run_puts_init_after_privileged() {
     };
     assert_eq!(
         build_docker_runtime_args(&both)[..4],
-        ["--privileged", "--init", "-e", "A=1"]
+        ["--privileged", "--init", "-e", "A"]
     );
     let init_only = IsolationOptions {
         init: true,

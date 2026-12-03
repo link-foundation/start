@@ -115,7 +115,7 @@ fn carries_stored_docker_runtime_options_into_the_snapshot_run() {
     )
     .unwrap();
     let run_args = &plan.steps[1].args;
-    for expected in ["--privileged", "/host:/container", "A=1", "testnet"] {
+    for expected in ["--privileged", "/host:/container", "A", "testnet"] {
         assert!(
             run_args.iter().any(|arg| arg == expected),
             "missing {} in {:?}",
@@ -123,6 +123,7 @@ fn carries_stored_docker_runtime_options_into_the_snapshot_run() {
             run_args
         );
     }
+    assert!(!run_args.iter().any(|arg| arg == "A=1"));
 }
 
 #[test]

@@ -436,7 +436,7 @@ fn test_env_requires_argument() {
         .map(String::from)
         .collect();
     let err = parse_args(&args).unwrap_err();
-    assert!(err.contains("requires a KEY=VALUE argument"));
+    assert!(err.contains("requires NAME or NAME=VALUE"));
 }
 
 #[test]

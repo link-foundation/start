@@ -208,6 +208,10 @@ pub fn is_detached_session_alive(record: &ExecutionRecord) -> Option<bool> {
             inspect_docker_state(session_name).map(|state| state.running)
         }
         "ssh" => {
+            if record.options.contains_key("timeoutMs") {
+                // The timed worker owns completion after the launch process exits.
+                return None;
+            }
             // For SSH, check if the local wrapper PID is still running
             #[cfg(unix)]
             {

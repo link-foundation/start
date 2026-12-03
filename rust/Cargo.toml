@@ -29,12 +29,10 @@ serde_json = "1.0.154"
 uuid = { version = "1.29.3", features = ["v4"] }
 lino-objects-codec = "1.1.0"
 sha2 = "0.11.3"
+tempfile = "3.27.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
-
-[dev-dependencies]
-tempfile = "3.27.0"
 
 # Keep each compiler process small; CI also disables incremental artifacts.
 [profile.dev]

@@ -342,6 +342,7 @@ pub fn run_screen_with_log_capture(
                 exit_code: Some(exit_code),
                 output,
                 container_removed: false,
+                timed_out: false,
             };
         }
 
@@ -374,6 +375,7 @@ pub fn start_detached_screen_with_log_capture(
     keep_alive: bool,
     log_path: Option<&Path>,
     env: &crate::execution_env::ExecutionEnv,
+    managed_completion: bool,
 ) -> IsolationResult {
     let (shell, shell_arg) = get_shell();
     let screen_temp_dir = get_temp_dir(&["isolation", "screen"]);
@@ -402,7 +404,11 @@ pub fn start_detached_screen_with_log_capture(
     }
 
     let effective_command = wrap_command_with_user(command, user);
-    let final_command = wrap_command_with_log_footer(&effective_command, &shell, keep_alive);
+    let final_command = if managed_completion {
+        effective_command
+    } else {
+        wrap_command_with_log_footer(&effective_command, &shell, keep_alive)
+    };
     let screen_args = vec![
         "-dmS".to_string(),
         session_name.to_string(),

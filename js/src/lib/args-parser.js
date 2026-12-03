@@ -417,20 +417,13 @@ function parseOption(args, index, options) {
     return 1;
   }
 
-  // --env or -e (for docker) - repeatable environment variable
-  if (arg === '--env' || arg === '-e') {
-    if (index + 1 < args.length && !args[index + 1].startsWith('-')) {
-      options.env.push(args[index + 1]);
-      return 2;
-    } else {
-      throw new Error(`Option ${arg} requires a KEY=VALUE argument`);
-    }
-  }
-
-  // --env=<value> or -e=<value>
-  if (arg.startsWith('--env=') || arg.startsWith('-e=')) {
-    options.env.push(arg.slice(arg.indexOf('=') + 1));
-    return 1;
+  const dockerRuntimeOption = require('./docker-runtime-args').parse(
+    args,
+    index,
+    options
+  );
+  if (dockerRuntimeOption) {
+    return dockerRuntimeOption;
   }
 
   // --privileged (for docker)
@@ -445,6 +438,15 @@ function parseOption(args, index, options) {
   }
 
   // --stop-timeout <seconds> (docker launches and --stop, issue #265)
+  const deadlineConsumed = require('./execution-deadline').parseDeadline(
+    args,
+    index,
+    options
+  );
+  if (deadlineConsumed) {
+    return deadlineConsumed;
+  }
+
   const stopTimeoutConsumed = dockerStopTimeout.parse(args, index, options);
   if (stopTimeoutConsumed > 0) {
     return stopTimeoutConsumed;
@@ -827,9 +829,13 @@ function validateOptions(options) {
   }
 
   dockerRecoveryOptions.validate(options);
+  require('./docker-runtime-args').validate(options);
   dockerResourceOptions.validate(options);
   dockerInitOption.validate(options);
   dockerStopTimeout.validate(options);
+  if (options.timeoutMs && !options.isolated) {
+    throw new Error('--timeout requires an isolated run');
+  }
   cpuPenalty.validate(options);
 
   // Session name is only valid with isolation

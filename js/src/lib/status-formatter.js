@@ -89,6 +89,10 @@ function isDetachedSessionAlive(record) {
         return state === null ? null : state.running;
       }
       case 'ssh': {
+        if (opts.timeoutMs) {
+          // The timed worker owns completion after the launch process exits.
+          return null;
+        }
         // For SSH, check if the PID is still running on remote would require
         // re-connecting. Fall back to checking the local wrapper PID.
         if (record.pid) {
@@ -348,7 +352,7 @@ function resolveDetachedStatus(record, logTail, probe = null) {
  * @returns {Object} Record, or a copy carrying `exitReason`
  */
 function attachExitReason(record, logTail) {
-  if (!record || record.status !== 'executed') {
+  if (!record || !['executed', 'timed_out'].includes(record.status)) {
     return record;
   }
 
@@ -395,7 +399,7 @@ function attachExitReason(record, logTail) {
  * @returns {Object} Record, or a copy carrying the memory fields
  */
 function attachMemoryExhaustion(record, logTail) {
-  if (!record || record.status !== 'executed') {
+  if (!record || !['executed', 'timed_out'].includes(record.status)) {
     return record;
   }
 

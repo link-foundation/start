@@ -403,6 +403,80 @@
       "options": {
         "useFormalAi": false
       }
+    },
+    {
+      "name": "Docker hardening, environment and wall-clock limit (issues #272–#274)",
+      "argv": [
+        "--isolated",
+        "docker",
+        "--cap-drop",
+        "ALL",
+        "--cap-add",
+        "CHOWN",
+        "--security-opt",
+        "no-new-privileges",
+        "--security-opt",
+        "label=disable",
+        "--tmpfs",
+        "/tmp:rw,noexec",
+        "--env-file",
+        "/work/run.env",
+        "--docker-user",
+        "1200:1200",
+        "--pids-limit",
+        "128",
+        "--read-only-rootfs",
+        "--env",
+        "SECRET=private",
+        "--env",
+        "HOST_VALUE",
+        "--timeout",
+        "90s",
+        "--",
+        "id"
+      ],
+      "command": "id",
+      "rawCommand": [
+        "id"
+      ],
+      "options": {
+        "capDrop": [
+          "ALL"
+        ],
+        "capAdd": [
+          "CHOWN"
+        ],
+        "securityOpt": [
+          "no-new-privileges",
+          "label=disable"
+        ],
+        "tmpfs": [
+          "/tmp:rw,noexec"
+        ],
+        "envFiles": [
+          "/work/run.env"
+        ],
+        "dockerUser": "1200:1200",
+        "pidsLimit": 128,
+        "readOnlyRootfs": true,
+        "env": [
+          "SECRET=private",
+          "HOST_VALUE"
+        ],
+        "timeoutMs": 90000
+      }
+    },
+    {
+      "name": "wall-clock durations must be positive (issue #274)",
+      "argv": [
+        "--isolated",
+        "docker",
+        "--timeout",
+        "0",
+        "--",
+        "id"
+      ],
+      "error": "Invalid --timeout duration"
     }
   ],
   "isolation-arguments": [
@@ -444,7 +518,7 @@
         "--privileged",
         "--init",
         "-e",
-        "MESSAGE=hello world",
+        "MESSAGE",
         "--label",
         "team=golden",
         "-v",
@@ -470,7 +544,7 @@
       },
       "argv": [
         "-e",
-        "START_EXECUTION_ID=spoofed",
+        "START_EXECUTION_ID",
         "-e",
         "START_EXECUTION_ID=23000000-0000-4000-8000-000000000230",
         "-e",
@@ -505,7 +579,7 @@
       "argv": [
         "--init",
         "-e",
-        "A=1"
+        "A"
       ]
     },
     {
@@ -522,7 +596,7 @@
         "--stop-timeout",
         "30",
         "-e",
-        "A=1"
+        "A"
       ]
     },
     {
@@ -533,6 +607,60 @@
       "argv": [
         "--stop-timeout",
         "0"
+      ]
+    },
+    {
+      "name": "Docker applies hardening and passes only user environment names (issues #272–#274)",
+      "options": {
+        "capDrop": [
+          "ALL"
+        ],
+        "capAdd": [
+          "CHOWN"
+        ],
+        "securityOpt": [
+          "no-new-privileges",
+          "label=disable"
+        ],
+        "tmpfs": [
+          "/tmp:rw,noexec"
+        ],
+        "envFiles": [
+          "/work/run.env"
+        ],
+        "dockerUser": "1200:1200",
+        "pidsLimit": 128,
+        "readOnlyRootfs": true,
+        "env": [
+          "SECRET=private",
+          "HOST_VALUE"
+        ],
+        "timeoutMs": 90000
+      },
+      "argv": [
+        "--cap-drop",
+        "ALL",
+        "--cap-add",
+        "CHOWN",
+        "--security-opt",
+        "no-new-privileges",
+        "--security-opt",
+        "label=disable",
+        "--tmpfs",
+        "/tmp:rw,noexec",
+        "--env-file",
+        "/work/run.env",
+        "--user",
+        "1200:1200",
+        "--pids-limit",
+        "128",
+        "--read-only",
+        "-e",
+        "SECRET",
+        "-e",
+        "HOST_VALUE",
+        "-e",
+        "START_TIMEOUT_SECONDS=90"
       ]
     }
   ],
@@ -1898,5 +2026,49 @@
         }
       }
     ]
+  },
+  "execution-options-privacy": {
+    "legacy": {
+      "uuid": "123e4567-e89b-42d3-a456-426614174000",
+      "pid": 12345,
+      "status": "timed_out",
+      "exitCode": 17,
+      "command": "echo hello",
+      "logPath": "/tmp/start-golden.log",
+      "startTime": "2026-10-10T00:00:00Z",
+      "endTime": "2026-10-10T00:00:01Z",
+      "workingDirectory": "/workspace",
+      "shell": "/bin/sh",
+      "platform": "linux",
+      "options": {
+        "isolated": "docker",
+        "timeoutMs": 1000,
+        "env": [
+          "SECRET_TOKEN=legacy-placeholder",
+          "USER_VALUE",
+          "SECRET_TOKEN"
+        ],
+        "envFiles": [
+          "./work.env"
+        ],
+        "capDrop": [
+          "ALL"
+        ]
+      }
+    },
+    "options": {
+      "isolated": "docker",
+      "timeoutMs": 1000,
+      "env": [
+        "SECRET_TOKEN",
+        "USER_VALUE"
+      ],
+      "envFiles": [
+        "./work.env"
+      ],
+      "capDrop": [
+        "ALL"
+      ]
+    }
   }
 }

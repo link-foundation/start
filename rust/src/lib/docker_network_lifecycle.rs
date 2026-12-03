@@ -20,15 +20,14 @@ fn debug_log(message: &str) {
     }
 }
 
-fn run_docker_command(args: &[&str]) -> Result<String, String> {
+fn run_docker_command(args: &[&str], env: &[String]) -> Result<String, String> {
     debug_log(&format!("$ docker {}", args.join(" ")));
-    let output = Command::new(docker_command())
-        .args(args)
-        .output()
-        .map_err(|error| {
-            debug_log(&format!("spawn failed: {error}"));
-            error.to_string()
-        })?;
+    let mut command = Command::new(docker_command());
+    crate::docker_launch_options::set_client_environment(&mut command, env);
+    let output = command.args(args).output().map_err(|error| {
+        debug_log(&format!("spawn failed: {error}"));
+        error.to_string()
+    })?;
     if is_debug() {
         debug_log(&format!(
             "exit={} stdout={:?} stderr={:?}",
@@ -65,7 +64,7 @@ fn connect_additional_networks(
         }
     ));
     for network in networks {
-        run_docker_command(&["network", "connect", network, container_name])?;
+        run_docker_command(&["network", "connect", network, container_name], &[])?;
     }
     Ok(())
 }
@@ -75,7 +74,7 @@ pub(crate) fn create_and_connect(
     container_name: &str,
     options: &IsolationOptions,
 ) -> Result<String, String> {
-    let container_id = run_docker_command(create_args)?;
+    let container_id = run_docker_command(create_args, &options.env)?;
     connect_additional_networks(container_name, options)?;
     Ok(container_id)
 }
@@ -85,7 +84,7 @@ pub(crate) fn connect_and_start(
     options: &IsolationOptions,
 ) -> Result<(), String> {
     connect_additional_networks(container_name, options)?;
-    run_docker_command(&["start", container_name])?;
+    run_docker_command(&["start", container_name], &[])?;
     Ok(())
 }
 

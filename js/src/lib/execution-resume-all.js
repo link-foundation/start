@@ -157,17 +157,25 @@ function resumeAllExecutions(store, deps = {}) {
         getDockerContainerCleanupPolicy(record.options || {}),
         record.logPath || null,
         record.uuid || null,
-        record.attempt
-          ? {
-              since: record.attempt.startedAt,
-              attemptNumber: record.attempt.number,
-              recoverOnKill:
-                Boolean(record.options?.onKillResume) &&
-                ['docker-start', 'automatic-recovery', 'relaunch'].includes(
-                  record.attempt.mode
-                ),
-            }
-          : {}
+        {
+          ...(record.options?.timeoutMs
+            ? {
+                timeoutMs: record.options.timeoutMs,
+                stopTimeout: record.options.stopTimeout,
+              }
+            : {}),
+          ...(record.attempt
+            ? {
+                since: record.attempt.startedAt,
+                attemptNumber: record.attempt.number,
+                recoverOnKill:
+                  Boolean(record.options?.onKillResume) &&
+                  ['docker-start', 'automatic-recovery', 'relaunch'].includes(
+                    record.attempt.mode
+                  ),
+              }
+            : {}),
+        }
       );
       executions.push(
         describeRecord(
@@ -205,7 +213,7 @@ function resumeAllExecutions(store, deps = {}) {
     }
 
     const reconciled = reconcile(record);
-    if (reconciled && reconciled.status === 'executed') {
+    if (reconciled && ['executed', 'timed_out'].includes(reconciled.status)) {
       store.save(reconciled);
       executions.push(
         describeRecord(
