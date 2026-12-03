@@ -47,13 +47,13 @@
   },
   "homepage": "https://github.com/link-foundation/start#readme",
   "devDependencies": {
-    "@changesets/cli": "^3.0.3",
+    "@changesets/cli": "^3.1.0",
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.15.0",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-prettier": "^5.5.7",
     "husky": "^9.1.7",
-    "lint-staged": "^17.6.2",
+    "lint-staged": "^17.6.3",
     "prettier": "^3.10.1"
   },
   "lint-staged": {
@@ -70,11 +70,11 @@
   "dependencies": {
     "@link-foundation/sensitive-data-sanitizer": "^2.2.1",
     "command-stream": "^3.0.0",
-    "lino-objects-codec": "^1.1.0"
+    "lino-objects-codec": "^1.2.0"
   },
   "overrides": {
-    "brace-expansion": "^5.0.13",
-    "flatted": "^3.4.4",
+    "brace-expansion": "^5.1.2",
+    "flatted": "^3.5.1",
     "cross-spawn": "^8.0.0"
   }
 }
