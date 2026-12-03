@@ -1,0 +1,3 @@
+{
+  "npm:cross-spawn": "cross-spawn 8 removes the callable CommonJS API used by command-stream. https://github.com/link-foundation/command-stream/issues/242"
+}

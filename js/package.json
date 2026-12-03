@@ -75,6 +75,6 @@
   "overrides": {
     "brace-expansion": "^5.1.2",
     "flatted": "^3.5.1",
-    "cross-spawn": "^8.0.0"
+    "cross-spawn": "^7.1.2"
   }
 }
