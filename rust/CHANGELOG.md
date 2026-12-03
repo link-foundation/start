@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [0.41.0] - 2026-12-03
+
+Manual minor release.
+
 ## [0.40.0] - 2026-12-03
 
 Add Docker launch hardening, environment passthrough without values in execution records, wall-clock deadlines, and bounded uploads for logs with oversized records.
