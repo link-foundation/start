@@ -576,6 +576,7 @@ fn docker_resume_reloads_environment_and_keeps_hardening() {
         "-i", "docker", "-d", "--keep-container", "--image", IMAGE, "--session", &name.0,
         "--hardened", "--cap-add", "CHOWN", "--pids-limit", "32", "--docker-user", "12345:12345",
         "--env", "FROM_HOST", "--env", "INLINE=one=draft", "--env", "PATH=/usr/bin:/bin",
+        "--env", "start.test-with-dash=docker-compatible",
         "--env-file", env_file.to_str().unwrap(), "--",
         r#"test "$(id -u)" = 12345 && touch /tmp/probe && ! touch /probe && printf "%s:%s:%s\n" "$FROM_HOST" "$INLINE" "$FROM_FILE""#,
     ], &[("FROM_HOST", "first-host")]);
@@ -585,6 +586,9 @@ fn docker_resume_reloads_environment_and_keeps_hardening() {
         String::from_utf8_lossy(&launched.stderr)
     );
     assert_eq!(docker(&["wait", &name.0]).1, "0");
+    assert!(docker(&["inspect", "-f", "{{json .Config.Env}}", &name.0])
+        .1
+        .contains("start.test-with-dash=docker-compatible"));
     assert!(docker(&["logs", &name.0])
         .1
         .contains("first-host:one=draft:first-file"));
@@ -592,7 +596,7 @@ fn docker_resume_reloads_environment_and_keeps_hardening() {
     let record: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
     assert_eq!(
         record["options"]["env"],
-        json!(["FROM_HOST", "INLINE", "PATH"])
+        json!(["FROM_HOST", "INLINE", "PATH", "start.test-with-dash"])
     );
     assert!(!String::from_utf8_lossy(&status.stdout).contains("one=draft"));
     std::fs::write(&env_file, "FROM_FILE=second-file\n").unwrap();
@@ -664,7 +668,11 @@ fn terminal_and_ssh_deadlines_record_the_command_exit() {
             if backend == "ssh" {
                 args.extend(["--endpoint", "local-shell"]);
             }
-            args.extend(["--", r#"trap "exit 17" INT; echo "limit=$START_TIMEOUT_SECONDS"; for i in 1 2 3 4 5; do sleep 1; done"#]);
+            let signal = if backend == "ssh" { "TERM" } else { "INT" };
+            let command = format!(
+                r#"trap "exit 17" {signal}; echo "limit=$START_TIMEOUT_SECONDS"; for i in 1 2 3 4 5; do sleep 1; done"#
+            );
+            args.extend(["--", &command]);
             let launch = home.cli_env(&args, &environment);
             assert_eq!(
                 launch.status.code(),
@@ -700,6 +708,37 @@ fn terminal_and_ssh_deadlines_record_the_command_exit() {
                 fs::read_to_string(record["logPath"].as_str().unwrap()).unwrap()
             };
             assert!(output.contains("limit=1"));
+            if backend == "ssh" && mode == "--attached" {
+                for (command, code, status) in [
+                    ("exit 124", 124, "executed"),
+                    ("exec sleep 5", 143, "timed_out"),
+                ] {
+                    let session = format!("{name}-{code}");
+                    let result = home.cli_env(
+                        &[
+                            "-i",
+                            "ssh",
+                            "--endpoint",
+                            "local-shell",
+                            "--session",
+                            &session,
+                            "--timeout",
+                            "1s",
+                            "--",
+                            command,
+                        ],
+                        &environment,
+                    );
+                    assert_eq!(result.status.code(), Some(code));
+                    let output = home.cli_env(
+                        &["--status", &session, "--output-format", "json"],
+                        &environment,
+                    );
+                    let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+                    assert_eq!(record["status"], status);
+                    assert_eq!(record["exitCode"], code);
+                }
+            }
             if backend == "screen" && mode == "--detached" {
                 for _ in 0..30 {
                     let screen = Command::new("screen")

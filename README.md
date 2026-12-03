@@ -428,7 +428,7 @@ docker inspect -f '{{.Config.StopTimeout}}' <session>   # 120
 $ --stop <session>   # docker stop -t 120 <session>
 ```
 
-##### Docker hardening, environment and deadlines
+#### Docker hardening, environment and deadlines
 
 `--hardened` drops all capabilities, sets `no-new-privileges`, mounts the
 root filesystem read-only, provides a writable `/tmp` tmpfs, and defaults
@@ -449,19 +449,21 @@ a value for the initial launch. Execution records and Docker command arguments
 use the variable names. To provide a value on resume, export it again in the
 calling shell. Start uses a new container from the saved filesystem when it
 needs to refresh the environment. `--env-file` passes the path to Docker and
-persists the path for resume.
+persists the path for resume. When SSH precedes Docker in a JavaScript
+isolation stack, the SSH server can accept the forwarded values with
+`AcceptEnv START_NESTED_DOCKER_ENV`.
 
 `--timeout` accepts whole seconds without a suffix and positive durations
 with `ms`, `s`, `m`, `h` or `d` up to 365 days. The command receives the
 limit in seconds as `START_TIMEOUT_SECONDS`. Docker uses the same graceful
 stop as `--stop`, including `--stop-timeout`. Screen and tmux send Ctrl+C
 to the command’s terminal and allow 10 seconds for its process tree to exit.
-SSH uses GNU `timeout` or `gtimeout` on the remote host to interrupt the
-command’s process group with the same grace period. Start saves `timed_out`
-with the command’s actual exit code. Resumed Docker attempts get a fresh
-deadline.
+SSH uses `timeout` or `gtimeout` with `--preserve-status` on the remote host
+to send SIGTERM to the command’s process group with the same grace period.
+Start saves `timed_out` with the command’s actual exit code. A resumed
+execution gets a fresh deadline.
 
-## Pausing and unpausing Docker executions
+#### Pausing and unpausing Docker executions
 
 `--pause <id>` freezes a detached Docker execution with `docker pause` (the
 cgroup freezer) and `--unpause <id>` lets the **same process** continue with
@@ -945,7 +947,7 @@ This is useful for:
 | `--image`                             | Docker image (optional; defaults to OS-matched image)                        |
 | `--volume, -v`                        | Docker bind mount/volume `host:container[:mode]` (repeatable, docker only)   |
 | `--mount`                             | Docker `--mount` spec (repeatable, docker only)                              |
-| `--env, -e`                           | Environment variable `KEY=VALUE` for the container (repeatable, docker only) |
+| `--env, -e <NAME[=VALUE]>`             | Inherit an exported variable or set a value (repeatable, Docker only)         |
 | `--label KEY=VALUE`                   | Task attribution label (repeatable, Docker only; persisted on resume)        |
 | `--cap-drop <cap>`, `--cap-add <cap>` | Drop or add Docker capabilities (repeatable)                                 |
 | `--security-opt <opt>`                | Set a Docker security option such as `no-new-privileges` (repeatable)        |

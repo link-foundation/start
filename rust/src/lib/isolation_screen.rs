@@ -86,6 +86,7 @@ pub fn run_screen_with_log_capture(
     user: Option<&str>,
     log_path: Option<&Path>,
     env: &crate::execution_env::ExecutionEnv,
+    managed_completion: bool,
 ) -> IsolationResult {
     let (shell, shell_arg) = get_shell();
     let screen_temp_dir = get_temp_dir(&["isolation", "screen"]);
@@ -201,7 +202,7 @@ pub fn run_screen_with_log_capture(
         .stderr(Stdio::null())
         .status();
 
-    if status.is_err() {
+    if !status.is_ok_and(|status| status.success()) {
         // Clean up temp files on error
         let _ = fs::remove_file(&screenrc_path);
         return IsolationResult {
@@ -349,7 +350,7 @@ pub fn run_screen_with_log_capture(
         thread::sleep(check_interval);
         waited += check_interval;
 
-        if waited >= max_wait {
+        if !managed_completion && waited >= max_wait {
             cleanup();
             return IsolationResult {
                 diagnostics: None,

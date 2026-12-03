@@ -152,6 +152,7 @@ function isScreenRunFinished(listed, exitCodeReady, unlistedPolls) {
  * @param {Function} isInteractiveShellCommand - Function to check if command is interactive shell
  * @param {string|null} logPath - Log file to append to (optional)
  * @param {object|null} env - Extra environment, e.g. START_* (optional)
+ * @param {boolean} managedCompletion - A session deadline controls completion
  * @returns {Promise<{success: boolean, sessionName: string, message: string, output: string, exitCode: number}>}
  */
 function runScreenWithLogCapture(
@@ -162,7 +163,8 @@ function runScreenWithLogCapture(
   wrapCommandWithUser,
   isInteractiveShellCommand,
   logPath = null,
-  env = null
+  env = null,
+  managedCompletion = false
 ) {
   const { shell, shellArg } = shellInfo;
   const screenTempDir = getTempDir('isolation', 'screen');
@@ -270,6 +272,9 @@ function runScreenWithLogCapture(
 
       if (result.error) {
         throw result.error;
+      }
+      if (result.status !== 0) {
+        throw new Error(`screen exited with code ${result.status}`);
       }
 
       // Helper to read log file output and write to stdout.
@@ -414,7 +419,7 @@ function runScreenWithLogCapture(
         }
 
         waited += checkInterval;
-        if (waited >= maxWait) {
+        if (!managedCompletion && waited >= maxWait) {
           cleanupTempFiles();
           resolve({
             success: false,

@@ -1,6 +1,6 @@
 /** Isolation Runners for start-command (screen, tmux, docker, ssh) */
 
-const { execSync, spawn, spawnSync } = require('child_process');
+const { execFileSync, execSync, spawn, spawnSync } = require('child_process');
 const { generateSessionName } = require('./args-parser');
 // Debug mode from environment
 const DEBUG =
@@ -179,7 +179,8 @@ function runScreenWithLogCapture(
   shellInfo,
   user = null,
   logPath = null,
-  env = null
+  env = null,
+  managedCompletion = false
 ) {
   return _runScreenWithLogCapture(
     command,
@@ -189,7 +190,8 @@ function runScreenWithLogCapture(
     wrapCommandWithUser,
     isInteractiveShellCommand,
     logPath,
-    env
+    env,
+    managedCompletion
   );
 }
 
@@ -250,7 +252,8 @@ function runInScreen(command, options = {}) {
         shellInfo,
         options.user,
         options.logPath,
-        options.executionEnv
+        options.executionEnv,
+        options.managedCompletion
       );
     }
   } catch (err) {
@@ -319,15 +322,15 @@ function runInTmux(command, options = {}) {
 
       if (options.logPath) {
         const loggedCommand = options.managedCompletion
-          ? effectiveCommand
+          ? `exec ${effectiveCommand}`
           : wrapCommandWithLogFooter(effectiveCommand, {
               shell,
               keepAlive: options.keepAlive,
             });
-        spawnSync('tmux', ['new-session', '-d', '-s', sessionName, shell], {
+        execFileSync('tmux', ['new-session', '-d', '-s', sessionName, shell], {
           stdio: 'inherit',
         });
-        spawnSync(
+        execFileSync(
           'tmux',
           [
             'pipe-pane',
@@ -338,7 +341,7 @@ function runInTmux(command, options = {}) {
           ],
           { stdio: 'inherit' }
         );
-        spawnSync(
+        execFileSync(
           'tmux',
           ['send-keys', '-t', sessionName, loggedCommand, 'C-m'],
           {
@@ -346,8 +349,9 @@ function runInTmux(command, options = {}) {
           }
         );
       } else {
-        execSync(
-          `tmux new-session -d -s "${sessionName}" "${effectiveCommand}"`,
+        execFileSync(
+          'tmux',
+          ['new-session', '-d', '-s', sessionName, effectiveCommand],
           {
             stdio: 'inherit',
           }
@@ -548,8 +552,7 @@ const {
   buildDockerRuntimeArgs,
   buildDockerRuntimeStatusLines,
   buildDockerRuntimeMetadata,
-  dockerClientEnv,
-  envNames,
+  relayDockerEnvironment,
   prepareNestedDockerEnvironment,
 } = require('./docker-runtime-args');
 
@@ -607,28 +610,29 @@ function runIsolated(backend, command, options = {}) {
     );
   }
 
-  if (
+  const relay =
     backend !== 'docker' &&
     options.isolatedStack?.includes('docker') &&
     options.env?.length
-  ) {
-    currentOptions.nestedDockerEnv = dockerClientEnv(options.env);
-    currentOptions.nestedDockerEnvNames = envNames(options.env);
+      ? relayDockerEnvironment(options.env)
+      : null;
+  if (relay) {
+    currentOptions.nestedDockerEnv = { ...process.env, ...relay };
+    currentOptions.nestedDockerEnvNames = Object.keys(relay);
   }
   switch (backend) {
     case 'screen':
       currentOptions.executionEnv = {
-        ...currentOptions.nestedDockerEnv,
+        ...relay,
         ...currentOptions.executionEnv,
       };
       return runInScreen(effectiveCommand, currentOptions);
     case 'tmux':
-      if (currentOptions.nestedDockerEnvNames) {
+      if (relay) {
         const prepared = prepareNestedDockerEnvironment(
           effectiveCommand,
           getShell().shell,
-          currentOptions.nestedDockerEnvNames,
-          currentOptions.nestedDockerEnv
+          relay
         );
         return runInTmux(prepared.command, currentOptions).then(
           (result) => {

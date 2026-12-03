@@ -3,6 +3,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
 const {
   shellQuote,
   createShellLogFooterSnippet,
@@ -83,7 +84,16 @@ function completionCommand({ executionId, attemptNumber = 1 }) {
   if (!executionId) {
     return ':';
   }
-  return `${[process.execPath, __filename, executionId, attemptNumber]
+  const { DEFAULT_APP_FOLDER } = require('./execution-store');
+  const appFolder = path.resolve(
+    process.env.START_APP_FOLDER || DEFAULT_APP_FOLDER
+  );
+  return `START_APP_FOLDER=${shellQuote(appFolder)} START_DISABLE_TRACKING=${shellQuote(process.env.START_DISABLE_TRACKING || '')} ${[
+    process.execPath,
+    __filename,
+    executionId,
+    attemptNumber,
+  ]
     .map(shellQuote)
     .join(' ')} "$code" "$timed_out"`;
 }
@@ -110,13 +120,20 @@ const forceTerminalStop = `
 function terminalCommand(backend, command, options, state) {
   const stop =
     backend === 'screen'
-      ? `screen -S "$STY" -p "$WINDOW" -X stuff ${shellQuote('\x03')}`
+      ? `screen -S "$STY" -p "\${WINDOW:-0}" -X stuff ${shellQuote('\x03')}`
       : 'tmux send-keys -t "$TMUX_PANE" C-c';
   const finish = options.detached
-    ? `__start_command_exit=$code; ${createShellLogFooterSnippet()}; ${completionCommand(options)}; rm -f "$state/expired" "$state/finished" "$state/command-pid"; rmdir "$state/settled" "$state"`
+    ? `__start_command_exit=$code; ${createShellLogFooterSnippet()}; ${completionCommand(options)}; rm -f "$state/run" "$state/expired" "$state/finished" "$state/command-pid"; rmdir "$state/settled" "$state"`
     : 'printf "%s %s\\n" "$code" "$timed_out" > "$state/result"';
+  const commandArgs = [
+    options.user ? 'sh' : options.terminalShell,
+    '-c',
+    command,
+  ]
+    .map(shellQuote)
+    .join(' ');
   const script = [
-    'state=$1; delay=$2; shift 2',
+    `state=$1; delay=${options.timeoutMs / 1000}; set -- ${commandArgs}`,
     "trap ':' INT",
     '(',
     '  sleeper=',
@@ -147,19 +164,9 @@ function terminalCommand(backend, command, options, state) {
       : []),
     'exit "$code"',
   ].join('\n');
-  return [
-    'sh',
-    '-c',
-    script,
-    'start-deadline',
-    state,
-    options.timeoutMs / 1000,
-    options.user ? 'sh' : options.terminalShell,
-    '-c',
-    command,
-  ]
-    .map(shellQuote)
-    .join(' ');
+  const scriptPath = path.join(state, 'run');
+  fs.writeFileSync(scriptPath, script, { mode: 0o600 });
+  return ['sh', scriptPath, state].map(shellQuote).join(' ');
 }
 
 async function runTimedTerminal(backend, command, options, run) {
@@ -172,8 +179,26 @@ async function runTimedTerminal(backend, command, options, run) {
       return result;
     }
     const resultPath = path.join(state, 'result');
+    if (backend === 'tmux' && result.success && result.sessionName) {
+      // Detaching the client can leave the session and its supervisor alive.
+      while (
+        !fs.existsSync(resultPath) &&
+        spawnSync('tmux', ['has-session', '-t', `=${result.sessionName}`], {
+          stdio: 'ignore',
+        }).status === 0
+      ) {
+        await delay(100);
+      }
+    }
     if (!fs.existsSync(resultPath)) {
-      return result;
+      return result.success
+        ? {
+            ...result,
+            success: false,
+            exitCode: 1,
+            message: 'Session ended without a deadline result',
+          }
+        : result;
     }
     const [exit, expired] = fs
       .readFileSync(resultPath, 'utf8')
@@ -194,23 +219,28 @@ async function runTimedTerminal(backend, command, options, run) {
   }
 }
 
-// SSH normally runs without a remote PTY. GNU timeout supervises the remote
-// process group directly. Keep its diagnostics separate from the child's
-// stderr so even an ordinary exit with code 124 retains its true status.
+// SSH normally has no remote PTY. Send TERM to the command group and have
+// its shell reap the child, so timeout variants preserve a normal wait status.
+// Keep diagnostics separate from command stderr to identify genuine expiry.
 const findRemoteTimeout = [
   'deadline_tool=; for utility in timeout gtimeout; do',
   '  if "$utility" --preserve-status 1 true >/dev/null 2>&1; then',
   '    deadline_tool=$utility; break',
   '  fi',
   'done',
-  'if [ -z "$deadline_tool" ]; then echo "SSH --timeout requires GNU timeout on the remote host" >&2; exit 125; fi',
+  'if [ -z "$deadline_tool" ]; then echo "SSH --timeout requires a timeout utility with --preserve-status on the remote host" >&2; exit 125; fi',
 ].join('\n');
 
 function remoteDeadlineScript(command, config, remoteState) {
   const { delay, shell, interactive } = config;
   const argv = [shell, ...(interactive ? ['-i'] : []), '-c', command];
-  const commandScript =
-    'if [ "$1" = x ]; then export LC_ALL="$2"; else unset LC_ALL; fi; shift 2; exec "$@" 2>&3 3>&-';
+  const commandScript = [
+    'if [ "$1" = x ]; then export LC_ALL="$2"; else unset LC_ALL; fi; shift 2',
+    "trap 'interrupted=true' TERM",
+    '"$@" <&4 2>&3 3>&- 4<&- & child=$!',
+    'while :; do interrupted=false; wait "$child"; code=$?; [ "$interrupted" = true ] || break; done',
+    'exit "$code"',
+  ].join('\n');
   const run = ['sh', '-c', commandScript, 'start-ssh-command']
     .map(shellQuote)
     .join(' ');
@@ -219,10 +249,10 @@ function remoteDeadlineScript(command, config, remoteState) {
     findRemoteTimeout,
     'state=$1; delay=$2; locale_set=${LC_ALL+x}; locale=${LC_ALL-}',
     '(umask 077; mkdir "$state") || exit 125',
-    `START_TIMEOUT_SECONDS=$delay LC_ALL=C "$deadline_tool" --preserve-status --verbose -s INT -k 10s "$delay" ${run} "$locale_set" "$locale" ${commandArgs} 3>&2 2>"$state/diagnostics"`,
+    `START_TIMEOUT_SECONDS=$delay LC_ALL=C "$deadline_tool" --preserve-status --verbose -s TERM -k 10s "$delay" ${run} "$locale_set" "$locale" ${commandArgs} 3>&2 4<&0 2>"$state/diagnostics"`,
     'code=$?',
     'timed_out=false',
-    'if grep -q "sending signal INT" "$state/diagnostics"; then timed_out=true; fi',
+    'if grep -q "sending signal TERM" "$state/diagnostics"; then timed_out=true; fi',
     'printf "%s %s\\n" "$code" "$timed_out" > "$state/result"',
     'exit "$code"',
   ].join('\n');

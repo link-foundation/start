@@ -22,10 +22,11 @@ const VALUE_OPTIONS = {
   '--pids-limit': 'pidsLimit',
 };
 const REPEATABLE = ['capDrop', 'capAdd', 'securityOpt', 'tmpfs', 'envFiles'];
+const NESTED_DOCKER_ENV = 'START_NESTED_DOCKER_ENV';
 
 function envName(entry) {
   const name = entry.split('=', 1)[0];
-  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+  if (!name || name.includes('\0')) {
     throw new Error('Option --env requires NAME or NAME=VALUE');
   }
   return name;
@@ -35,14 +36,27 @@ function envNames(entries = []) {
   return [...new Set((entries || []).map((entry) => entry.split('=', 1)[0]))];
 }
 
+function inheritedDockerEnvironment(parent) {
+  return new Map(JSON.parse(parent[NESTED_DOCKER_ENV] || '[]'));
+}
+
 // Inline values are scoped to the child process that launches Docker.
 function dockerClientEnv(entries = [], parent = process.env) {
   const env = Object.assign(Object.create(null), parent);
+  const nested = inheritedDockerEnvironment(parent);
+  delete env[NESTED_DOCKER_ENV];
   for (const entry of entries || []) {
     const name = envName(entry);
     const equals = entry.indexOf('=');
     if (equals >= 0) {
       env[name] = entry.slice(equals + 1);
+    } else if (nested.has(name)) {
+      const value = nested.get(name);
+      if (value === null) {
+        delete env[name];
+      } else {
+        env[name] = value;
+      }
     } else if (Object.hasOwn(parent, name)) {
       env[name] = parent[name];
     } else {
@@ -52,9 +66,19 @@ function dockerClientEnv(entries = [], parent = process.env) {
   return env;
 }
 
-// A pre-existing tmux server does not inherit the invoking client's
-// environment. Source only the requested names inside the new pane.
-function prepareNestedDockerEnvironment(command, shell, names, environment) {
+// Transport the values without applying container variables such as PATH to
+// transport programs or to the shell that launches the inner CLI.
+function relayDockerEnvironment(entries) {
+  const environment = dockerClientEnv(entries);
+  const values = envNames(entries).map((name) => [
+    name,
+    Object.hasOwn(environment, name) ? environment[name] : null,
+  ]);
+  return { [NESTED_DOCKER_ENV]: JSON.stringify(values) };
+}
+
+// An existing tmux server does not inherit the invoking client's environment.
+function prepareNestedDockerEnvironment(command, shell, environment) {
   const fs = require('node:fs');
   const path = require('node:path');
   const os = require('node:os');
@@ -63,12 +87,11 @@ function prepareNestedDockerEnvironment(command, shell, names, environment) {
   const file = path.join(directory, 'vars');
   const cleanup = () => fs.rmSync(directory, { recursive: true, force: true });
   try {
-    const source = names.map((name) =>
-      Object.hasOwn(environment, name)
-        ? `export ${name}=${shellQuote(environment[name])}`
-        : `unset ${name}`
+    fs.writeFileSync(
+      file,
+      `export ${NESTED_DOCKER_ENV}=${shellQuote(environment[NESTED_DOCKER_ENV])}\n`,
+      { mode: 0o600 }
     );
-    fs.writeFileSync(file, `${source.join('\n')}\n`, { mode: 0o600 });
   } catch (error) {
     cleanup();
     throw error;
@@ -95,8 +118,18 @@ function prepareNestedDockerEnvironment(command, shell, names, environment) {
 // A private env file keeps inline assignments away from both the Docker
 // client's own environment (e.g. PATH) and its command line.
 function prepareInlineEnvironment(options) {
+  const nested = inheritedDockerEnvironment(process.env);
   const values = new Map(
-    (options.env || []).map((entry) => [envName(entry), entry])
+    (options.env || []).map((entry) => {
+      const name = envName(entry);
+      const relayed = nested.get(name);
+      return [
+        name,
+        entry === name && typeof relayed === 'string'
+          ? `${name}=${relayed}`
+          : entry,
+      ];
+    })
   );
   const assignments = [];
   const env = [];
@@ -105,6 +138,7 @@ function prepareInlineEnvironment(options) {
     // Docker's env-file format is line-based, with a bounded line length.
     if (
       entry === name ||
+      !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ||
       /[\r\n]/.test(value) ||
       Buffer.byteLength(entry) > 32768
     ) {
@@ -444,6 +478,7 @@ module.exports = {
   validate,
   dockerSettingArgs,
   dockerClientEnv,
+  relayDockerEnvironment,
   prepareNestedDockerEnvironment,
   prepareInlineEnvironment,
   envNames,

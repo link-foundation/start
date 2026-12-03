@@ -44,7 +44,7 @@ pub struct IsolationOptions {
     pub volumes: Vec<String>,
     /// Docker --mount specs
     pub mounts: Vec<String>,
-    /// Docker environment variables (-e/--env, KEY=VALUE)
+    /// Docker environment variables (-e/--env, NAME or NAME=VALUE).
     pub env: Vec<String>,
     pub docker_launch: crate::docker_launch_options::DockerLaunchOptions,
     pub labels: Vec<String>,
@@ -244,6 +244,7 @@ fn run_screen_command(
             options.user.as_deref(),
             options.log_path.as_deref(),
             &crate::execution_env::execution_env_from_options(options),
+            managed_completion,
         )
     }
 }
@@ -284,7 +285,7 @@ fn run_tmux_command(
 
     if options.detached {
         let final_command = if managed_completion {
-            effective_command.clone()
+            format!("exec {effective_command}")
         } else if options.log_path.is_some() {
             crate::isolation::isolation_log::wrap_command_with_log_footer(
                 &effective_command,

@@ -501,6 +501,8 @@ describe('Docker hardening, environment and deadlines', () => {
             'INLINE=one=draft',
             '--env',
             'PATH=/usr/bin:/bin',
+            '--env',
+            'start.test-with-dash=docker-compatible',
             '--env-file',
             envFile,
             '--',
@@ -511,6 +513,9 @@ describe('Docker hardening, environment and deadlines', () => {
         );
         expect(launched.status).toBe(0);
         expect(docker('wait', name).out).toBe('0');
+        expect(
+          docker('inspect', '-f', '{{json .Config.Env}}', name).out
+        ).toContain('start.test-with-dash=docker-compatible');
         expect(docker('logs', name).out).toContain(
           'first-host:one=draft:first-file'
         );
@@ -520,6 +525,7 @@ describe('Docker hardening, environment and deadlines', () => {
           'FROM_HOST',
           'INLINE',
           'PATH',
+          'start.test-with-dash',
         ]);
         expect(status.stdout).not.toContain('one=draft');
         expect(launched.stdout).not.toContain('one=draft');
@@ -633,6 +639,22 @@ describe('terminal and SSH deadlines', () => {
           const name = `t274-${backend}-${mode}-${process.pid}`;
           const environment = { TERM: 'xterm' };
           const target = [];
+          const signal = backend === 'ssh' ? 'TERM' : 'INT';
+          if (backend === 'tmux') {
+            environment.TMUX_TMPDIR = root;
+            const sentinel = spawnSync(
+              'tmux',
+              ['new-session', '-d', '-s', 'existing', 'sleep 20'],
+              {
+                env: {
+                  ...process.env,
+                  ...environment,
+                  START_APP_FOLDER: path.join(root, 'other'),
+                },
+              }
+            );
+            expect(sentinel.status).toBe(0);
+          }
           if (backend === 'ssh') {
             const fixture = path.resolve(
               __dirname,
@@ -674,20 +696,60 @@ describe('terminal and SSH deadlines', () => {
                 '--timeout',
                 '1s',
                 '--',
-                'trap "exit 17" INT; echo "limit=$START_TIMEOUT_SECONDS"; for i in 1 2 3 4 5; do sleep 1; done',
+                `trap "exit 17" ${signal}; echo "limit=$START_TIMEOUT_SECONDS"; for i in 1 2 3 4 5; do sleep 1; done`,
               ],
               root,
               environment
             );
-            expect(launched.status).toBe(mode === 'attached' ? 17 : 0);
+            expect(launched.status, launched.stdout + launched.stderr).toBe(
+              mode === 'attached' ? 17 : 0
+            );
             const record = waitForTimeout();
-            expect(record.status).toBe('timed_out');
+            expect(
+              record.status,
+              fs.existsSync(record.logPath)
+                ? fs.readFileSync(record.logPath, 'utf8')
+                : launched.stdout + launched.stderr
+            ).toBe('timed_out');
             expect(record.exitCode).toBe(17);
             const output =
               backend === 'ssh' && mode === 'attached'
                 ? launched.stdout
                 : fs.readFileSync(record.logPath, 'utf8');
             expect(output).toContain('limit=1');
+            if (backend === 'ssh' && mode === 'attached') {
+              for (const [command, code, status] of [
+                ['exit 124', 124, 'executed'],
+                ['exec sleep 5', 143, 'timed_out'],
+              ]) {
+                const session = `${name}-${code}`;
+                const result = cli(
+                  [
+                    '-i',
+                    'ssh',
+                    ...target,
+                    '--session',
+                    session,
+                    '--timeout',
+                    '1s',
+                    '--',
+                    command,
+                  ],
+                  root,
+                  environment
+                );
+                expect(result.status, result.stdout + result.stderr).toBe(code);
+                const stored = cli(
+                  ['--status', session, '--output-format', 'json'],
+                  root,
+                  environment
+                );
+                expect(JSON.parse(stored.stdout)).toMatchObject({
+                  status,
+                  exitCode: code,
+                });
+              }
+            }
             if (backend === 'screen' && mode === 'detached') {
               for (let attempt = 0; attempt < 30; attempt++) {
                 if (
@@ -716,7 +778,9 @@ describe('terminal and SSH deadlines', () => {
               spawnSync('screen', ['-S', name, '-X', 'quit']);
             }
             if (backend === 'tmux') {
-              spawnSync('tmux', ['kill-session', '-t', name]);
+              spawnSync('tmux', ['kill-server'], {
+                env: { ...process.env, ...environment },
+              });
             }
             fs.rmSync(root, { recursive: true, force: true });
           }
@@ -747,7 +811,7 @@ describe('terminal and SSH deadlines', () => {
           root,
           { TERM: 'xterm' }
         );
-        expect(result.status).toBe(137);
+        expect(result.status, result.stdout + result.stderr).toBe(137);
         const record = cli(['--status', name, '--output-format', 'json'], root);
         expect(JSON.parse(record.stdout)).toMatchObject({
           status: 'timed_out',

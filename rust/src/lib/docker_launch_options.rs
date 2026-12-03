@@ -179,12 +179,8 @@ impl DockerLaunchOptions {
             }
             self.pids_limit = count;
         } else {
-            let mut bytes = env_name(value).bytes();
-            if !bytes
-                .next()
-                .is_some_and(|b| b == b'_' || b.is_ascii_alphabetic())
-                || !bytes.all(|b| b == b'_' || b.is_ascii_alphanumeric())
-            {
+            let name = env_name(value);
+            if name.is_empty() || name.contains('\0') {
                 return Err("Option --env requires NAME or NAME=VALUE".into());
             }
             env.push(value.to_owned());
@@ -199,7 +195,7 @@ pub(crate) fn prepare_inline_environment(
     options: &crate::isolation::IsolationOptions,
 ) -> std::io::Result<(
     crate::isolation::IsolationOptions,
-    Option<tempfile::TempDir>,
+    Option<tempfile::NamedTempFile>,
 )> {
     let mut launch = options.clone();
     launch.env.clear();
@@ -211,7 +207,16 @@ pub(crate) fn prepare_inline_environment(
             .rev()
             .find(|entry| env_name(entry) == name);
         if let Some(entry) = entry {
-            if entry.len() <= 32768 && !entry.contains(['\r', '\n']) && entry.contains('=') {
+            let mut bytes = name.bytes();
+            let shell_name = bytes
+                .next()
+                .is_some_and(|byte| byte == b'_' || byte.is_ascii_alphabetic())
+                && bytes.all(|byte| byte == b'_' || byte.is_ascii_alphanumeric());
+            if shell_name
+                && entry.len() <= 32768
+                && !entry.contains(['\r', '\n'])
+                && entry.contains('=')
+            {
                 assignments.push_str(entry);
                 assignments.push('\n');
             } else {
@@ -222,14 +227,13 @@ pub(crate) fn prepare_inline_environment(
     if assignments.is_empty() {
         return Ok((launch, None));
     }
-    let dir = tempfile::Builder::new().prefix("start-env-").tempdir()?;
-    let file = dir.path().join("vars");
-    std::fs::write(&file, assignments)?;
+    let mut file = tempfile::Builder::new().prefix("start-env-").tempfile()?;
+    std::io::Write::write_all(&mut file, assignments.as_bytes())?;
     launch
         .docker_launch
         .env_files
-        .push(file.to_string_lossy().into());
-    Ok((launch, Some(dir)))
+        .push(file.path().to_string_lossy().into());
+    Ok((launch, Some(file)))
 }
 
 pub(crate) mod record_env {

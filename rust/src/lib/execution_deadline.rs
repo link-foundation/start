@@ -1,5 +1,6 @@
 //! Wall-clock limits for isolated executions.
 use std::{
+    process::{Command, Stdio},
     sync::mpsc,
     thread::{self, JoinHandle},
     time::Duration,
@@ -166,8 +167,13 @@ fn completion_command(options: &crate::isolation::IsolationOptions) -> String {
     else {
         return ":".into();
     };
+    let app_folder = crate::execution_store::get_default_app_folder();
+    let app_folder = std::path::absolute(&app_folder).unwrap_or(app_folder);
+    let disable_tracking = std::env::var("START_DISABLE_TRACKING").unwrap_or_default();
     format!(
-        "{} {INTERNAL_FINALIZE_TIMED_SESSION} {} {} \"$code\" \"$timed_out\"",
+        "START_APP_FOLDER={} START_DISABLE_TRACKING={} {} {INTERNAL_FINALIZE_TIMED_SESSION} {} {} \"$code\" \"$timed_out\"",
+        shell_quote(&app_folder.to_string_lossy()),
+        shell_quote(&disable_tracking),
         shell_quote(&executable.to_string_lossy()),
         shell_quote(id),
         options.attempt_number,
@@ -211,17 +217,17 @@ fn terminal_command(
     command: &str,
     options: &crate::isolation::IsolationOptions,
     state: &std::path::Path,
-) -> String {
+) -> std::io::Result<String> {
     use crate::isolation::{get_shell, isolation_log::create_shell_log_footer_snippet};
     let stop = match backend {
-        "screen" => "screen -S \"$STY\" -p \"$WINDOW\" -X stuff '\u{3}'",
+        "screen" => "screen -S \"$STY\" -p \"${WINDOW:-0}\" -X stuff '\u{3}'",
         _ => "tmux send-keys -t \"$TMUX_PANE\" C-c",
     };
     let (shell, _) = get_shell();
     let delay = seconds(options.timeout_ms.unwrap());
     let finish = if options.detached {
         format!(
-            r#"__start_command_exit=$code; {}; {}; rm -f "$state/expired" "$state/finished" "$state/command-pid"; rmdir "$state/settled" "$state""#,
+            r#"__start_command_exit=$code; {}; {}; rm -f "$state/run" "$state/expired" "$state/finished" "$state/command-pid"; rmdir "$state/settled" "$state""#,
             create_shell_log_footer_snippet(),
             completion_command(options),
         )
@@ -233,8 +239,20 @@ fn terminal_command(
     } else {
         ":"
     };
+    let (child_shell, child) = if let Some(user) = options.user.as_deref() {
+        (
+            "sh",
+            crate::isolation::wrap_command_with_user(
+                &format!("export START_TIMEOUT_SECONDS={delay}; {command}"),
+                Some(user),
+            ),
+        )
+    } else {
+        (shell.as_str(), command.to_string())
+    };
+    let command_args = quoted(&[child_shell, "-c", &child]);
     let script = format!(
-        r#"state=$1; delay=$2; shift 2
+        r#"state=$1; delay={delay}; set -- {command_args}
 trap ':' INT
 (
   sleeper=
@@ -263,28 +281,13 @@ if [ -f "$state/expired" ]; then timed_out=true; fi
 {keep}
 exit "$code""#
     );
-    let (child_shell, child) = if let Some(user) = options.user.as_deref() {
-        (
-            "sh",
-            crate::isolation::wrap_command_with_user(
-                &format!("export START_TIMEOUT_SECONDS={delay}; {command}"),
-                Some(user),
-            ),
-        )
-    } else {
-        (shell.as_str(), command.to_string())
-    };
-    quoted(&[
+    let script_path = state.join("run");
+    std::fs::write(&script_path, script)?;
+    Ok(quoted(&[
         "sh",
-        "-c",
-        &script,
-        "start-deadline",
+        &script_path.to_string_lossy(),
         &state.to_string_lossy(),
-        &delay,
-        child_shell,
-        "-c",
-        &child,
-    ])
+    ]))
 }
 
 pub(crate) fn run_timed_terminal(
@@ -296,14 +299,35 @@ pub(crate) fn run_timed_terminal(
     let Ok(state) = tempfile::Builder::new().prefix("start-deadline-").tempdir() else {
         return failure("Could not allocate terminal deadline state");
     };
-    let command = terminal_command(backend, command, options, state.path());
+    let command = match terminal_command(backend, command, options, state.path()) {
+        Ok(command) => command,
+        Err(error) => return failure(format!("Could not prepare terminal deadline: {error}")),
+    };
     let mut launch = options.clone();
     launch.user = None;
     let mut result = run(&command, &launch);
     if options.detached && result.success {
         // The detached command removes the directory after writing its result.
         let _ = state.keep();
-    } else if let Ok(value) = std::fs::read_to_string(state.path().join("result")) {
+        return result;
+    }
+    let result_path = state.path().join("result");
+    if backend == "tmux" && result.success {
+        if let Some(session) = result.session_name.as_deref() {
+            // Detaching the client leaves the session and its supervisor alive.
+            while !result_path.exists()
+                && Command::new("tmux")
+                    .args(["has-session", "-t", &format!("={session}")])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .is_ok_and(|status| status.success())
+            {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    }
+    if let Ok(value) = std::fs::read_to_string(result_path) {
         let mut fields = value.split_whitespace();
         if let Some(exit) = fields.next().and_then(|code| code.parse::<i32>().ok()) {
             result.success = exit == 0;
@@ -313,6 +337,10 @@ pub(crate) fn run_timed_terminal(
                 result.message = format!("{backend} session \"{session}\" exited with code {exit}");
             }
         }
+    } else if result.success {
+        result.success = false;
+        result.exit_code = Some(1);
+        result.message = "Session ended without a deadline result".into();
     }
     result
 }
@@ -322,7 +350,7 @@ const FIND_REMOTE_TIMEOUT: &str = r#"deadline_tool=; for utility in timeout gtim
     deadline_tool=$utility; break
   fi
 done
-if [ -z "$deadline_tool" ]; then echo "SSH --timeout requires GNU timeout on the remote host" >&2; exit 125; fi"#;
+if [ -z "$deadline_tool" ]; then echo "SSH --timeout requires a timeout utility with --preserve-status on the remote host" >&2; exit 125; fi"#;
 
 fn remote_deadline_script(
     command: &str,
@@ -331,7 +359,13 @@ fn remote_deadline_script(
     delay: &str,
     state: &str,
 ) -> String {
-    let command_script = r#"if [ "$1" = x ]; then export LC_ALL="$2"; else unset LC_ALL; fi; shift 2; exec "$@" 2>&3 3>&-"#;
+    // Reap the SSH command in a shell so timeout preserves its exit status
+    // even on implementations that return bare signal numbers for children.
+    let command_script = r#"if [ "$1" = x ]; then export LC_ALL="$2"; else unset LC_ALL; fi; shift 2
+trap 'interrupted=true' TERM
+"$@" <&4 2>&3 3>&- 4<&- & child=$!
+while :; do interrupted=false; wait "$child"; code=$?; [ "$interrupted" = true ] || break; done
+exit "$code""#;
     let run = quoted(&["sh", "-c", command_script, "start-ssh-command"]);
     let mut argv = vec![shell];
     argv.extend(interactive);
@@ -341,10 +375,10 @@ fn remote_deadline_script(
         r#"{FIND_REMOTE_TIMEOUT}
 state=$1; delay=$2; locale_set=${{LC_ALL+x}}; locale=${{LC_ALL-}}
 (umask 077; mkdir "$state") || exit 125
-START_TIMEOUT_SECONDS=$delay LC_ALL=C "$deadline_tool" --preserve-status --verbose -s INT -k 10s "$delay" {run} "$locale_set" "$locale" {command_args} 3>&2 2>"$state/diagnostics"
+START_TIMEOUT_SECONDS=$delay LC_ALL=C "$deadline_tool" --preserve-status --verbose -s TERM -k 10s "$delay" {run} "$locale_set" "$locale" {command_args} 3>&2 4<&0 2>"$state/diagnostics"
 code=$?
 timed_out=false
-if grep -q "sending signal INT" "$state/diagnostics"; then timed_out=true; fi
+if grep -q "sending signal TERM" "$state/diagnostics"; then timed_out=true; fi
 printf "%s %s\n" "$code" "$timed_out" > "$state/result"
 exit "$code""#
     );
@@ -360,10 +394,7 @@ pub(crate) fn run_timed_ssh(
     interactive: Option<&str>,
 ) -> crate::isolation::IsolationResult {
     use crate::isolation::{isolation_log::create_shell_log_footer_snippet, IsolationResult};
-    use std::{
-        fs,
-        process::{Command, Stdio},
-    };
+    use std::fs;
     let session = format!("SSH session \"{session_name}\" on {endpoint}");
     if options.detached
         && !Command::new("ssh")

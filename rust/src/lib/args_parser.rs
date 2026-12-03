@@ -12,7 +12,7 @@
 //! --image <image>                  Docker image (optional, defaults to OS-matched image)
 //! --volume, -v <host:container[:mode]> Docker bind mount/volume (repeatable, docker only)
 //! --mount <mount-spec>             Docker --mount spec (repeatable, docker only)
-//! --env, -e <KEY=VALUE>            Environment variable for docker container (repeatable, docker only)
+//! --env, -e <NAME[=VALUE]>         Inherit or set an environment variable (repeatable, Docker only)
 //! --privileged                     Run docker container in privileged mode (docker only)
 //! --init, --no-init                Run an init process (tini) as PID 1 to reap orphans (docker only; default START_COMMAND_DOCKER_INIT)
 //! --network <name>                 Connect docker container to a named network (repeatable, docker only)
@@ -89,7 +89,7 @@ pub struct WrapperOptions {
     pub volumes: Vec<String>,
     /// Docker --mount specs, applied to docker isolation
     pub mounts: Vec<String>,
-    /// Docker environment variables (-e/--env, KEY=VALUE), applied to docker isolation
+    /// Docker environment variables (-e/--env, NAME or NAME=VALUE).
     pub env: Vec<String>,
     pub docker_launch: crate::docker_launch_options::DockerLaunchOptions,
     /// Caller attribution for Docker containers.
