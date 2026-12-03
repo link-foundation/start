@@ -99,7 +99,12 @@ function finalizeDetachedExecution(options = {}) {
     return { updated: false, reason: 'stale-attempt' };
   }
   const containerRemoved = normalizeBoolean(options.containerRemoved) === true;
-  if (record.status === 'executed' && record.endTime) {
+  const timedOut = normalizeBoolean(options.timedOut) === true;
+  if (
+    (record.status === 'timed_out' ||
+      (record.status === 'executed' && !timedOut)) &&
+    record.endTime
+  ) {
     // Already finalized (e.g. a `--status` query got there first, or the
     // watcher ran twice after a resume). Only the removal can still be new.
     if (containerRemoved && record.containerState !== 'removed') {
@@ -123,7 +128,7 @@ function finalizeDetachedExecution(options = {}) {
   // Without a `FinishedAt`, `ExitCode=0` is Docker's zero value for a container
   // that has not finished — never an observed success (issue #174).
   const exitCode = described.code === 0 && !finishedAt ? null : described.code;
-  record.status = 'executed';
+  record.status = timedOut ? 'timed_out' : 'executed';
   if (exitCode !== null) {
     record.exitCode = exitCode;
   } else if (
@@ -290,10 +295,18 @@ function normalizeContainerError(value) {
 function reconcileFinalizedRecord(store, record) {
   try {
     const stored = store.get(record.uuid);
-    if (!stored || stored.status !== 'executed' || !stored.endTime) {
+    if (
+      !stored ||
+      stored.attempt?.number !== record.attempt?.number ||
+      !['executed', 'timed_out'].includes(stored.status) ||
+      !stored.endTime
+    ) {
       return record;
     }
     stored.options = { ...(stored.options || {}), ...(record.options || {}) };
+    if (stored.attempt) {
+      stored.attempt.launchAcceptedAt = record.attempt.launchAcceptedAt;
+    }
     return stored;
   } catch {
     return record;
@@ -315,7 +328,7 @@ function buildDetachedFinalizeSnippet(executionId, attemptNumber = null) {
   const v = SHELL_VARS;
   const { CONTAINER_REMOVED_ENV } = require('./container-removal');
   return (
-    `${CONTAINER_REMOVED_ENV}="$${v.removed}" ` +
+    `${CONTAINER_REMOVED_ENV}="$${v.removed}" START_INTERNAL_TIMED_OUT="$start_timed_out" ` +
     `${shellQuote(process.execPath)} ${shellQuote(__filename)} ` +
     `${shellQuote(executionId)} "$${v.exit}" "$${v.oom}" ` +
     `"$${v.started}" "$${v.finished}" "$${v.error}" "$${v.running}" ` +
@@ -366,6 +379,7 @@ function main(argv) {
       running,
       cgroupMemory,
       attemptNumber: attemptNumber || null,
+      timedOut: process.env.START_INTERNAL_TIMED_OUT,
       containerRemoved:
         process.env[require('./container-removal').CONTAINER_REMOVED_ENV],
     });

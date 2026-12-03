@@ -233,11 +233,11 @@ impl Upload {
         Ok(())
     }
 
-    fn finish(&mut self) -> Result<(), String> {
+    fn finish(&mut self) -> Result<Option<String>, String> {
         let (count, bytes) = (self.count, self.bytes);
         if self.dry_run {
             println!("Dry run: {count} verified log part(s), {bytes} bytes.");
-            return Ok(());
+            return Ok(None);
         }
         let instructions = if count == 0 {
             "The verified log is empty.\n"
@@ -251,12 +251,17 @@ impl Upload {
         let path = format!("{}/README.md", self.folder);
         let target = self.target()?;
         target.store(&path, text.as_bytes())?;
-        println!("Uploaded log: {}", target.url("blob", &path));
-        Ok(())
+        let url = target.url("blob", &path);
+        println!("Uploaded log: {url}");
+        Ok(Some(url))
     }
 }
 
-fn upload_sources(sources: &[LogSource], no_sanitize: bool, verbose: bool) -> Result<i32, String> {
+fn upload_sources(
+    sources: &[LogSource],
+    no_sanitize: bool,
+    verbose: bool,
+) -> Result<Option<String>, String> {
     let limit = env::var("START_LOG_UPLOAD_PART_BYTES")
         .ok()
         .map(|value| {
@@ -334,14 +339,14 @@ fn upload_sources(sources: &[LogSource], no_sanitize: bool, verbose: bool) -> Re
             eprintln!("Partial log available: {url}");
         }
     }
-    result.map(|_| 0)
+    result
 }
 
-pub(crate) fn upload_log_path(
+pub(crate) fn publish_log_path(
     log_path: &str,
     no_sanitize: bool,
     verbose: bool,
-) -> Result<i32, String> {
+) -> Result<Option<String>, String> {
     if log_path.is_empty() {
         return Err("Execution record does not have a log path.".into());
     }
@@ -356,6 +361,14 @@ pub(crate) fn upload_log_path(
         no_sanitize,
         verbose,
     )
+}
+
+pub(crate) fn upload_log_path(
+    log_path: &str,
+    no_sanitize: bool,
+    verbose: bool,
+) -> Result<i32, String> {
+    publish_log_path(log_path, no_sanitize, verbose).map(|_| 0)
 }
 
 /// Upload the log for a stored execution by UUID or session name.
@@ -379,7 +392,7 @@ pub fn upload_execution_log_with_options(
         .ok_or_else(|| format!("No execution found with UUID or session name: {identifier}"))?;
     let chain = build_chain(&store.get_all(), &record);
     if chain.len() > 1 {
-        return upload_sources(&chain_log_sources(&chain), no_sanitize, verbose);
+        return upload_sources(&chain_log_sources(&chain), no_sanitize, verbose).map(|_| 0);
     }
     upload_log_path(&record.log_path, no_sanitize, verbose)
 }

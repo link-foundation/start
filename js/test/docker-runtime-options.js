@@ -161,7 +161,7 @@ describe('Docker runtime options parsing', () => {
   it('should throw when --env requires an argument', () => {
     assert.throws(() => {
       parseArgs(['-i', 'docker', '--env', '--', 'ls']);
-    }, /requires a KEY=VALUE argument/);
+    }, /requires NAME or NAME=VALUE/);
   });
 });
 
@@ -241,9 +241,9 @@ describe('buildDockerRuntimeArgs', () => {
     assert.deepStrictEqual(args, [
       '--privileged',
       '-e',
-      'FOO=bar',
+      'FOO',
       '-e',
-      'GH_TOKEN=secret',
+      'GH_TOKEN',
       '-v',
       '/h/a:/c/a',
       '-v',
@@ -278,7 +278,7 @@ describe('buildDockerRuntimeStatusLines', () => {
     assert.deepStrictEqual(lines, [
       '[Isolation] Volumes: /h:/c:ro',
       '[Isolation] Mounts: type=bind,src=/h,dst=/c',
-      '[Isolation] Env: FOO=bar',
+      '[Isolation] Env: FOO',
       '[Isolation] Privileged: true',
       '[Isolation] Network: hive-formal-ai',
       '[Isolation] Networks: hive-formal-ai, public-egress',
@@ -332,7 +332,7 @@ describe('buildDockerRuntimeMetadata', () => {
       {
         volumes: ['/h:/c'],
         mounts: ['type=bind,src=/h,dst=/c'],
-        env: ['FOO=bar'],
+        env: ['FOO'],
         privileged: true,
         init: null,
         stopTimeout: null,

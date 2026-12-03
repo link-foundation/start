@@ -151,14 +151,7 @@ fn docker_run_gets_stop_timeout_after_init_and_records_it() {
     };
     assert_eq!(
         build_docker_runtime_args(&options)[..6],
-        [
-            "--privileged",
-            "--init",
-            "--stop-timeout",
-            "30",
-            "-e",
-            "A=1"
-        ]
+        ["--privileged", "--init", "--stop-timeout", "30", "-e", "A"]
     );
     let zero = IsolationOptions {
         stop_timeout: Some(0),
@@ -412,6 +405,9 @@ impl Home {
         Home(tempfile::tempdir().unwrap())
     }
     fn cli(&self, cli_args: &[&str]) -> std::process::Output {
+        self.cli_env(cli_args, &[])
+    }
+    fn cli_env(&self, cli_args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
         let root = self.0.path();
         Command::new(env!("CARGO_BIN_EXE_start"))
             .args(cli_args)
@@ -422,6 +418,7 @@ impl Home {
             .env("START_DISABLE_LOG_UPLOAD", "1")
             .env("START_EXECUTION_ID", "")
             .env(DOCKER_STOP_TIMEOUT_ENV, "")
+            .envs(env.iter().copied())
             .output()
             .unwrap()
     }
@@ -527,4 +524,306 @@ fn real_docker_stop_timeout_flag_kills_after_the_shorter_period() {
         "137"
     );
     assert!(!docker(&["logs", &name.0]).1.contains("cleanup-done"));
+}
+
+#[test]
+fn docker_deadline_records_actual_exit_for_attached_and_detached_runs() {
+    if !docker_ready() {
+        return;
+    }
+    let home = Home::new();
+    for mode in ["--attached", "--detached"] {
+        let name = Container(format!("t274-rust-{}-{mode}", std::process::id()));
+        let launched = home.cli(&[
+            "-i", "docker", mode, "--keep-container", "--image", IMAGE, "--session", &name.0,
+            "--timeout", "2s", "--stop-timeout", "3", "--",
+            r#"echo "deadline=$START_TIMEOUT_SECONDS"; trap "sleep 1; exit 17" TERM; for n in 1 2 3 4 5 6 7 8; do sleep 1; done"#,
+        ]);
+        assert_eq!(
+            launched.status.code(),
+            Some(if mode == "--attached" { 17 } else { 0 }),
+            "{}",
+            String::from_utf8_lossy(&launched.stderr)
+        );
+        assert_eq!(docker(&["wait", &name.0]).1, "17");
+        assert!(docker(&["logs", &name.0]).1.contains("deadline=2"));
+        let end = Instant::now() + Duration::from_secs(12);
+        loop {
+            let status = home.cli(&["--status", &name.0, "--output-format", "json"]);
+            let record: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+            if record["status"] == "timed_out" {
+                assert_eq!(record["exitCode"], 17);
+                assert_eq!(record["options"]["timeoutMs"], 2000);
+                break;
+            }
+            assert!(Instant::now() < end, "{record}");
+            sleep(Duration::from_millis(200));
+        }
+    }
+}
+
+#[test]
+fn docker_resume_reloads_environment_and_keeps_hardening() {
+    if !docker_ready() {
+        return;
+    }
+    let home = Home::new();
+    let name = Container(format!("t272-rust-{}", std::process::id()));
+    let resumed = Container(format!("{}-resume-1", name.0));
+    let env_file = home.0.path().join("worker.env");
+    std::fs::write(&env_file, "FROM_FILE=first-file\n").unwrap();
+    let launched = home.cli_env(&[
+        "-i", "docker", "-d", "--keep-container", "--image", IMAGE, "--session", &name.0,
+        "--hardened", "--cap-add", "CHOWN", "--pids-limit", "32", "--docker-user", "12345:12345",
+        "--env", "FROM_HOST", "--env", "INLINE=one=draft", "--env", "PATH=/usr/bin:/bin",
+        "--env", "start.test-with-dash=docker-compatible",
+        "--env-file", env_file.to_str().unwrap(), "--",
+        r#"test "$(id -u)" = 12345 && touch /tmp/probe && ! touch /probe && printf "%s:%s:%s\n" "$FROM_HOST" "$INLINE" "$FROM_FILE""#,
+    ], &[("FROM_HOST", "first-host")]);
+    assert!(
+        launched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&launched.stderr)
+    );
+    assert_eq!(docker(&["wait", &name.0]).1, "0");
+    assert!(docker(&["inspect", "-f", "{{json .Config.Env}}", &name.0])
+        .1
+        .contains("start.test-with-dash=docker-compatible"));
+    assert!(docker(&["logs", &name.0])
+        .1
+        .contains("first-host:one=draft:first-file"));
+    let status = home.cli(&["--status", &name.0, "--output-format", "json"]);
+    let record: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(
+        record["options"]["env"],
+        json!(["FROM_HOST", "INLINE", "PATH", "start.test-with-dash"])
+    );
+    assert!(!String::from_utf8_lossy(&status.stdout).contains("one=draft"));
+    std::fs::write(&env_file, "FROM_FILE=second-file\n").unwrap();
+    let launched = home.cli_env(
+        &["--resume", &name.0],
+        &[("FROM_HOST", "second-host"), ("INLINE", "second-inline")],
+    );
+    assert!(
+        launched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&launched.stderr)
+    );
+    assert_eq!(docker(&["wait", &resumed.0]).1, "0");
+    assert!(docker(&["logs", &resumed.0])
+        .1
+        .contains("second-host:second-inline:second-file"));
+    let format = "{{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} {{.HostConfig.ReadonlyRootfs}} {{.Config.User}} {{.HostConfig.PidsLimit}}";
+    for container in [&name.0, &resumed.0] {
+        assert_eq!(
+            docker(&["inspect", "-f", format, container]).1,
+            "[ALL] [CAP_CHOWN] [no-new-privileges] true 12345:12345 32"
+        );
+    }
+    docker(&["rm", "-f", &resumed.0]);
+    docker(&["image", "rm", &format!("start-command-resume/{}:1", name.0)]);
+}
+
+#[cfg(unix)]
+fn screen_socket_dir() -> tempfile::TempDir {
+    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
+    // macOS TMPDIR can leave too little room for the Screen session name.
+    tempfile::Builder::new()
+        .prefix("start-screen-")
+        .permissions(Permissions::from_mode(0o700))
+        .tempdir_in("/tmp")
+        .unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn terminal_and_ssh_deadlines_record_the_command_exit() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let home = Home::new();
+    let screen_dir = screen_socket_dir();
+    let client = home.0.path().join("ssh");
+    fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../experiments/issue-275/local-ssh.sh"
+        ),
+        &client,
+    )
+    .unwrap();
+    fs::set_permissions(client, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = format!(
+        "{}:{}",
+        home.0.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let environment = [
+        ("PATH", path.as_str()),
+        ("TERM", "xterm"),
+        ("SCREENDIR", screen_dir.path().to_str().unwrap()),
+    ];
+    let run = |program: &str, args: &[&str]| {
+        Command::new(program)
+            .args(args)
+            .output()
+            .is_ok_and(|output| output.status.success())
+    };
+    for (backend, available) in [
+        ("screen", run("screen", &["--version"])),
+        ("tmux", run("tmux", &["-V"])),
+        ("ssh", run("timeout", &["--preserve-status", "1", "true"])),
+    ] {
+        if !available {
+            continue;
+        }
+        for mode in ["--attached", "--detached"] {
+            if backend == "tmux" && mode == "--attached" {
+                continue;
+            }
+            let name = format!("t274-rust-{backend}{}-{}", mode, std::process::id());
+            let mut args = vec!["-i", backend, mode, "--session", &name, "--timeout", "1s"];
+            if backend == "ssh" {
+                args.extend(["--endpoint", "local-shell"]);
+            }
+            let signal = if backend == "ssh" { "TERM" } else { "INT" };
+            let command = format!(
+                r#"trap "exit 17" {signal}; echo "limit=$START_TIMEOUT_SECONDS"; for i in 1 2 3 4 5; do sleep 1; done"#
+            );
+            args.extend(["--", &command]);
+            let launch = home.cli_env(&args, &environment);
+            assert_eq!(
+                launch.status.code(),
+                Some(if mode == "--attached" { 17 } else { 0 }),
+                "{backend} {mode}: {}{}",
+                String::from_utf8_lossy(&launch.stdout),
+                String::from_utf8_lossy(&launch.stderr)
+            );
+            let wait_for_timeout = || {
+                (0..30)
+                    .find_map(|_| {
+                        let output = home.cli_env(
+                            &["--status", &name, "--output-format", "json"],
+                            &environment,
+                        );
+                        let record: serde_json::Value =
+                            serde_json::from_slice(&output.stdout).unwrap();
+                        if record["status"] == "timed_out"
+                            && record["options"]["launchPending"] != true
+                        {
+                            Some(record)
+                        } else {
+                            sleep(Duration::from_millis(100));
+                            None
+                        }
+                    })
+                    .unwrap_or_else(|| panic!("{backend} {mode}: missing timeout record"))
+            };
+            let record = wait_for_timeout();
+            assert_eq!(record["exitCode"], 17);
+            let output = if backend == "ssh" && mode == "--attached" {
+                String::from_utf8_lossy(&launch.stdout).into_owned()
+            } else {
+                fs::read_to_string(record["logPath"].as_str().unwrap()).unwrap()
+            };
+            assert!(output.contains("limit=1"));
+            if backend == "ssh" && mode == "--attached" {
+                for (command, code, status) in [
+                    ("exit 124", 124, "executed"),
+                    ("exec sleep 5", 143, "timed_out"),
+                ] {
+                    let session = format!("{name}-{code}");
+                    let result = home.cli_env(
+                        &[
+                            "-i",
+                            "ssh",
+                            "--endpoint",
+                            "local-shell",
+                            "--session",
+                            &session,
+                            "--timeout",
+                            "1s",
+                            "--",
+                            command,
+                        ],
+                        &environment,
+                    );
+                    assert_eq!(result.status.code(), Some(code));
+                    let output = home.cli_env(
+                        &["--status", &session, "--output-format", "json"],
+                        &environment,
+                    );
+                    let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+                    assert_eq!(record["status"], status);
+                    assert_eq!(record["exitCode"], code);
+                }
+            }
+            if backend == "screen" && mode == "--detached" {
+                for _ in 0..30 {
+                    let screen = Command::new("screen")
+                        .args(["-ls", &name])
+                        .envs(environment)
+                        .output()
+                        .unwrap();
+                    if !String::from_utf8_lossy(&screen.stdout).contains(&format!(".{name}")) {
+                        break;
+                    }
+                    sleep(Duration::from_millis(100));
+                }
+                let resumed = home.cli_env(
+                    &["--resume", &name, "--", "trap \"exit 18\" INT; sleep 5"],
+                    &environment,
+                );
+                assert!(
+                    resumed.status.success(),
+                    "{}",
+                    String::from_utf8_lossy(&resumed.stderr)
+                );
+                let record = wait_for_timeout();
+                assert_eq!(record["exitCode"], 18);
+                assert_eq!(record["attempt"]["number"], 2);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn screen_deadline_reaps_a_command_that_ignores_ctrl_c() {
+    if !Command::new("screen")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        return;
+    }
+    let home = Home::new();
+    let screen_dir = screen_socket_dir();
+    let name = format!("t274-rust-screen-grace-{}", std::process::id());
+    let output = home.cli_env(
+        &[
+            "-i",
+            "screen",
+            "--attached",
+            "--session",
+            &name,
+            "--timeout",
+            "1s",
+            "--",
+            "trap '' INT; sleep 20",
+        ],
+        &[
+            ("TERM", "xterm"),
+            ("SCREENDIR", screen_dir.path().to_str().unwrap()),
+        ],
+    );
+    assert_eq!(
+        output.status.code(),
+        Some(137),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let output = home.cli(&["--status", &name, "--output-format", "json"]);
+    let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["status"], "timed_out");
+    assert_eq!(record["exitCode"], 137);
 }

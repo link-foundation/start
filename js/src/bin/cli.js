@@ -411,6 +411,9 @@ async function runWithIsolation(
   if (effectiveImage) {
     extraLines.push(`[Isolation] Image: ${effectiveImage}`);
   }
+  if (environment === 'docker' && options.envFiles?.length) {
+    options.envFiles = options.envFiles.map((file) => path.resolve(file));
+  }
   extraLines.push(...buildDockerRuntimeStatusLines(options));
   if (options.endpoint) {
     extraLines.push(`[Isolation] Endpoint: ${options.endpoint}`);
@@ -542,6 +545,7 @@ async function runWithIsolation(
       keepContainer: options.keepContainer,
       keepContainerOnFail: options.keepContainerOnFail,
       ...buildDockerRuntimeMetadata(options),
+      env: options.env,
       shell: options.shell,
       logPath: logFilePath,
       // Lets the detached completion watcher write the terminal state back
@@ -587,7 +591,7 @@ async function runWithIsolation(
       executionRecord.options.containerId = result.containerId;
     }
     if (mode !== 'detached') {
-      executionRecord.complete(exitCode);
+      executionRecord.complete(exitCode, result.timedOut);
     }
     if (result.containerRemoved) {
       // The cleanup policy removed the container (issue #225).
@@ -744,7 +748,7 @@ async function runDirect(cmd, sessionId) {
   console.log('');
 
   // Completion callback
-  const onComplete = (exitCode, endTime, _logContent, durationMs) => {
+  const onComplete = async (exitCode, endTime, _logContent, durationMs) => {
     // Clear global reference since execution completed normally
     currentExecutionRecord = null;
     console.log('');
@@ -758,13 +762,13 @@ async function runDirect(cmd, sessionId) {
       })
     );
     if (exitCode !== 0) {
-      handleFailure(config, commandName, cmd, exitCode, logFilePath);
+      await handleFailure(config, commandName, cmd, exitCode, logFilePath);
     }
     process.exit(exitCode);
   };
 
   // Error callback
-  const onError = (errorMessage, endTime, durationMs) => {
+  const onError = async (errorMessage, endTime, durationMs) => {
     // Clear global reference since execution completed (with error)
     currentExecutionRecord = null;
     console.error(`\n${errorMessage}`);
@@ -778,7 +782,7 @@ async function runDirect(cmd, sessionId) {
         durationMs,
       })
     );
-    handleFailure(config, commandName, cmd, 1, logFilePath);
+    await handleFailure(config, commandName, cmd, 1, logFilePath);
     process.exit(1);
   };
 
@@ -988,7 +992,7 @@ async function runDirectWithCommandStream(
 
   // If command failed, try to auto-report
   if (exitCode !== 0) {
-    handleFailure(config, commandName, cmd, exitCode, logFilePath);
+    await handleFailure(config, commandName, cmd, exitCode, logFilePath);
   }
 
   process.exit(exitCode);

@@ -134,6 +134,7 @@ impl ResumeHooks for SystemResumeHooks {
                     .map(|attempt| attempt.started_at.clone()),
                 attempt_number: record.attempt.as_ref().map(|attempt| attempt.number),
                 recover_on_kill: keeps_kill_recovery(session_name, record),
+                deadline: crate::execution_deadline::record_deadline(record),
             },
         )
     }
@@ -258,7 +259,11 @@ pub fn build_launch_options(record: &ExecutionRecord) -> IsolationOptions {
         image: record_option(record, "image").map(str::to_string),
         volumes: record_strings(record, "volumes"),
         mounts: record_strings(record, "mounts"),
-        env: record_strings(record, "env"),
+        env: crate::docker_launch_options::env_names(&record_strings(record, "env")),
+        docker_launch: crate::docker_launch_options::DockerLaunchOptions::from_record(
+            &record.options,
+        ),
+        timeout_ms: crate::execution_deadline::record_deadline(record).map(|deadline| deadline.0),
         privileged: record_flag(record, "privileged"),
         init: record_flag(record, "init"),
         // The launch grace period survives a resume (issue #265).
@@ -492,6 +497,9 @@ pub fn build_resume_plan_with_limits(
         return Ok(match new_command {
             None | Some(_)
                 if !record_flag(record, "forceSnapshot")
+                    && record_strings(record, "env").is_empty()
+                    && record_strings(record, "envFiles").is_empty()
+                    && !record_flag(record, "readOnlyRootfs")
                     && (new_command.is_none() || record_flag(record, "commandHandoff")) =>
             {
                 ResumePlan {
@@ -677,6 +685,14 @@ pub fn apply_resume_to_record(
     // A resume is a new deliberate start: launch-time recovery applies again.
     record.options.remove("stopRequestedAt");
     record.options.remove("exitEvidence");
+    if record.options.contains_key("env") {
+        record.options.insert(
+            "env".into(),
+            json!(crate::docker_launch_options::env_names(&record_strings(
+                record, "env"
+            ))),
+        );
+    }
     if !plan.resource_limits.is_empty() {
         record
             .options

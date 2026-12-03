@@ -21,7 +21,7 @@ fn test_docker_runtime_status_lines_populated() {
         vec![
             "[Isolation] Volumes: /h:/c:ro".to_string(),
             "[Isolation] Mounts: type=bind,src=/h,dst=/c".to_string(),
-            "[Isolation] Env: FOO=bar".to_string(),
+            "[Isolation] Env: FOO".to_string(),
             "[Isolation] Privileged: true".to_string(),
             "[Isolation] Network: hive-formal-ai".to_string(),
             "[Isolation] Networks: hive-formal-ai, public-egress".to_string(),
@@ -71,7 +71,7 @@ fn test_docker_runtime_metadata_populated() {
     );
     assert_eq!(
         map.get("env"),
-        Some(&serde_json::json!(["FOO=bar".to_string()]))
+        Some(&serde_json::json!(["FOO".to_string()]))
     );
     assert_eq!(map.get("privileged"), Some(&serde_json::Value::Bool(true)));
     assert_eq!(
@@ -148,7 +148,7 @@ fn test_build_isolation_options_map_includes_runtime_options() {
     );
     assert_eq!(
         map.get("env"),
-        Some(&serde_json::json!(["TOKEN=abc".to_string()]))
+        Some(&serde_json::json!(["TOKEN".to_string()]))
     );
     assert_eq!(map.get("privileged"), Some(&serde_json::Value::Bool(true)));
     assert_eq!(

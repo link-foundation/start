@@ -95,7 +95,7 @@ fn cli_parsing_matches_shared_goldens() {
             expected.sort();
             assert_eq!(actual, expected);
         }
-        let observed = json!({"isolated": options.isolated, "detached": options.detached,
+        let mut observed = json!({"isolated": options.isolated, "detached": options.detached,
             "session": options.session, "status": options.status, "outputFormat": options.output_format,
             "memory": options.memory, "memoryReservation": options.memory_reservation, "cpus": options.cpus, "resume": options.resume,
             "snapshotWait": seconds(options.snapshot.wait),
@@ -105,7 +105,11 @@ fn cli_parsing_matches_shared_goldens() {
             "removeOriginal": options.remove_original, "cleanup": options.cleanup,
             "cleanupDryRun": options.cleanup_dry_run, "cleanupTarget": options.cleanup_target,
             "init": options.init, "useFormalAi": options.use_formal_ai,
-            "stop": options.stop, "stopTimeout": options.stop_timeout});
+            "stop": options.stop, "stopTimeout": options.stop_timeout,
+            "timeoutMs": options.timeout_ms, "env": options.env});
+        if let Some(launch) = json!(options.docker_launch).as_object() {
+            observed.as_object_mut().unwrap().extend(launch.clone());
+        }
         for (key, expected) in fixture["options"].as_object().unwrap() {
             assert_eq!(&observed[key], expected, "{}: {}", fixture["name"], key);
         }
@@ -121,6 +125,8 @@ fn isolation_arguments_match_shared_goldens() {
             init: input["init"].as_bool().unwrap_or(false),
             stop_timeout: input["stopTimeout"].as_u64(),
             env: strings(&input["env"]),
+            docker_launch: serde_json::from_value(input.clone()).unwrap(),
+            timeout_ms: input["timeoutMs"].as_u64(),
             labels: strings(&input["labels"]),
             volumes: strings(&input["volumes"]),
             mounts: strings(&input["mounts"]),
@@ -222,6 +228,17 @@ fn execution_record_format_matches_shared_goldens() {
             *fixture
         );
     }
+}
+
+#[test]
+fn legacy_options_are_scrubbed_in_timed_out_records() {
+    let fixture = &fixtures()["execution-options-privacy"];
+    let record = ExecutionRecord::from_json(&fixture["legacy"]).unwrap();
+    assert_eq!(record.to_json()["options"], fixture["options"]);
+    let status: Value = serde_json::from_str(&format_record(&record, "json").unwrap()).unwrap();
+    assert_eq!(status["status"], "timed_out");
+    assert_eq!(status["exitCode"], 17);
+    assert_eq!(status["options"], fixture["options"]);
 }
 
 #[test]

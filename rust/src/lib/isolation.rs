@@ -12,13 +12,6 @@ use std::process::{Command, Stdio};
 
 use crate::args_parser::generate_session_name;
 pub use crate::docker_cleanup::build_docker_runtime_args;
-use crate::docker_cleanup::{
-    append_attached_docker_cleanup_message, append_docker_container_cleanup_policy_message,
-    docker_networks, get_docker_container_cleanup_policy, remove_docker_container,
-    spawn_attached_docker, start_detached_docker_completion_watcher_with, DockerWatcherOptions,
-};
-use crate::docker_network_lifecycle::{connect_and_start, create_and_connect};
-
 /// Result of an isolation run
 #[derive(Debug, Default, Clone)]
 pub struct IsolationResult {
@@ -37,6 +30,7 @@ pub struct IsolationResult {
     pub output: Option<String>,
     /// The cleanup policy removed the container (issue #225)
     pub container_removed: bool,
+    pub timed_out: bool,
 }
 
 /// Options for isolation
@@ -50,8 +44,9 @@ pub struct IsolationOptions {
     pub volumes: Vec<String>,
     /// Docker --mount specs
     pub mounts: Vec<String>,
-    /// Docker environment variables (-e/--env, KEY=VALUE)
+    /// Docker environment variables (-e/--env, NAME or NAME=VALUE).
     pub env: Vec<String>,
+    pub docker_launch: crate::docker_launch_options::DockerLaunchOptions,
     pub labels: Vec<String>,
     pub uuid: Option<String>,
     pub root_session: Option<String>,
@@ -63,6 +58,7 @@ pub struct IsolationOptions {
     /// `docker run --stop-timeout`: seconds `docker stop` waits before
     /// SIGKILL (issue #265)
     pub stop_timeout: Option<u64>,
+    pub timeout_ms: Option<u64>,
     /// First Docker network name (compatibility accessor)
     pub network: Option<String>,
     /// Ordered Docker network names
@@ -113,6 +109,7 @@ impl Default for IsolationOptions {
             volumes: Vec::new(),
             mounts: Vec::new(),
             env: Vec::new(),
+            docker_launch: Default::default(),
             labels: Vec::new(),
             uuid: None,
             root_session: None,
@@ -120,6 +117,7 @@ impl Default for IsolationOptions {
             privileged: false,
             init: false,
             stop_timeout: None,
+            timeout_ms: None,
             network: None,
             networks: Vec::new(),
             network_aliases: Vec::new(),
@@ -199,6 +197,22 @@ pub use self::isolation_screen::{get_screen_version, supports_logfile_option};
 
 /// Run command in GNU Screen
 pub fn run_in_screen(command: &str, options: &IsolationOptions) -> IsolationResult {
+    if options.timeout_ms.is_some() {
+        return crate::execution_deadline::run_timed_terminal(
+            "screen",
+            command,
+            options,
+            |timed, options| run_screen_command(timed, options, true),
+        );
+    }
+    run_screen_command(command, options, false)
+}
+
+fn run_screen_command(
+    command: &str,
+    options: &IsolationOptions,
+    managed_completion: bool,
+) -> IsolationResult {
     if !is_command_available("screen") {
         return IsolationResult {
             success: false,
@@ -220,6 +234,7 @@ pub fn run_in_screen(command: &str, options: &IsolationOptions) -> IsolationResu
             options.keep_alive,
             options.log_path.as_deref(),
             &crate::execution_env::execution_env_from_options(options),
+            managed_completion,
         )
     } else {
         // Attached mode with log capture
@@ -229,12 +244,29 @@ pub fn run_in_screen(command: &str, options: &IsolationOptions) -> IsolationResu
             options.user.as_deref(),
             options.log_path.as_deref(),
             &crate::execution_env::execution_env_from_options(options),
+            managed_completion,
         )
     }
 }
 
 /// Run command in tmux
 pub fn run_in_tmux(command: &str, options: &IsolationOptions) -> IsolationResult {
+    if options.timeout_ms.is_some() {
+        return crate::execution_deadline::run_timed_terminal(
+            "tmux",
+            command,
+            options,
+            |timed, options| run_tmux_command(timed, options, true),
+        );
+    }
+    run_tmux_command(command, options, false)
+}
+
+fn run_tmux_command(
+    command: &str,
+    options: &IsolationOptions,
+    managed_completion: bool,
+) -> IsolationResult {
     if !is_command_available("tmux") {
         return IsolationResult {
             success: false,
@@ -252,7 +284,9 @@ pub fn run_in_tmux(command: &str, options: &IsolationOptions) -> IsolationResult
     let effective_command = wrap_command_with_user(command, options.user.as_deref());
 
     if options.detached {
-        let final_command = if options.log_path.is_some() {
+        let final_command = if managed_completion {
+            format!("exec {effective_command}")
+        } else if options.log_path.is_some() {
             crate::isolation::isolation_log::wrap_command_with_log_footer(
                 &effective_command,
                 &shell,
@@ -375,6 +409,17 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
     // Use interactive mode (-i) for shells that support it (bash, zsh) so that startup
     // files like .bashrc are sourced, making tools like nvm available in commands.
     let shell_interactive_flag = get_shell_interactive_flag(&shell_to_use);
+
+    if options.timeout_ms.is_some() {
+        return crate::execution_deadline::run_timed_ssh(
+            command,
+            options,
+            session_name,
+            &endpoint,
+            &shell_to_use,
+            shell_interactive_flag,
+        );
+    }
 
     if options.detached {
         // Detached mode: run in background on remote server using nohup
@@ -589,314 +634,9 @@ pub fn docker_pull_image(image: &str, log_path: Option<&PathBuf>) -> (bool, Stri
     (success, output)
 }
 
-/// Run command in Docker container
-pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResult {
-    if !is_command_available("docker") {
-        return IsolationResult {
-            success: false,
-            message:
-                "docker is not installed. Install Docker from https://docs.docker.com/get-docker/"
-                    .to_string(),
-            ..Default::default()
-        };
-    }
-
-    let image = match &options.image {
-        Some(i) => i.clone(),
-        None => {
-            return IsolationResult {
-                success: false,
-                message: "Docker isolation requires --image option".to_string(),
-                ..Default::default()
-            };
-        }
-    };
-
-    // Check if image exists locally; if not, pull it as a virtual command.
-    // Pass log_path so the image-preparation phase (docker pull) is recorded in
-    // the session log, keeping it a gap-free record of the run (issue #138).
-    if !docker_image_exists(&image) {
-        let (pull_success, _pull_output) = docker_pull_image(&image, options.log_path.as_ref());
-        if !pull_success {
-            return IsolationResult {
-                success: false,
-                message: format!("Failed to pull Docker image: {}", image),
-                exit_code: Some(1),
-                ..Default::default()
-            };
-        }
-    }
-
-    let container_name = options
-        .session
-        .clone()
-        .unwrap_or_else(|| generate_session_name(Some("docker")));
-    let mut attributed_options = options.clone();
-    attributed_options.session = Some(container_name.clone());
-    attributed_options.labels =
-        crate::isolation_metadata::docker_attribution_labels(options, &container_name);
-    let options = &attributed_options;
-    let container_existed_before_launch =
-        crate::docker_cleanup::read_docker_container_status(&container_name).is_some();
-    let cleanup_policy = get_docker_container_cleanup_policy(options);
-
-    // Detect the shell to use in the container
-    let shell_to_use = detect_shell_in_environment("docker", options);
-    // Use interactive mode (-i) for shells that support it (bash, zsh) so that startup
-    // files like .bashrc are sourced, making tools like nvm available in commands.
-    let shell_interactive_flag = get_shell_interactive_flag(&shell_to_use);
-
-    // Print the user command (this appears after any virtual commands like docker pull)
-    println!(
-        "{}",
-        crate::output_blocks::create_command_line(&build_display_command(command))
-    );
-    println!();
-
-    let needs_network_setup = docker_networks(options).len() > 1;
-
-    if options.detached {
-        let effective_command = if options.keep_alive {
-            format!("{}; exec {}", command, shell_to_use)
-        } else {
-            command.to_string()
-        };
-
-        let mut args = vec![if needs_network_setup { "create" } else { "run" }];
-        if !needs_network_setup {
-            args.push("-d");
-        }
-        args.extend(["--name", &container_name]);
-
-        if let Some(ref user) = options.user {
-            args.push("--user");
-            args.push(user);
-        }
-
-        let runtime_args = build_docker_runtime_args(options);
-        args.extend(runtime_args.iter().map(String::as_str));
-
-        args.push(&image);
-        let main_args =
-            isolation_shell::docker_shell_args(&effective_command, &shell_to_use, false);
-        // A recovery command is selected by a marker that `docker cp` drops
-        // into the container before it is started again (issue #176).
-        let recovery_args = match options.recovery_command.as_deref() {
-            Some(recovery) => crate::execution_recovery::build_recovery_selector_args(
-                &main_args,
-                &shell_to_use,
-                shell_interactive_flag,
-                &if options.keep_alive {
-                    format!("{}; exec {}", recovery, shell_to_use)
-                } else {
-                    recovery.to_string()
-                },
-            ),
-            None => main_args,
-        };
-        let cmd_args = crate::docker_command_handoff::build_command_handoff_args(
-            &recovery_args,
-            &crate::docker_command_handoff::command_handoff_path(&container_name),
-        );
-        args.extend(cmd_args.iter().map(String::as_str));
-
-        if is_debug() {
-            eprintln!("[DEBUG] Running: docker {:?}", args);
-            eprintln!("[DEBUG] shell: {}", shell_to_use);
-        }
-
-        match Command::new("docker").args(&args).output() {
-            Ok(output) if output.status.success() => {
-                let container_id = String::from_utf8_lossy(&output.stdout).trim().to_string();
-
-                if needs_network_setup {
-                    let setup_result = connect_and_start(&container_name, options);
-                    if let Err(error) = setup_result {
-                        if !container_existed_before_launch {
-                            remove_docker_container(&container_name, options.log_path.as_ref());
-                        }
-                        return IsolationResult {
-                            success: false,
-                            session_name: Some(container_name),
-                            message: format!("Failed to start docker container: {}", error),
-                            ..Default::default()
-                        };
-                    }
-                }
-
-                if !options.defer_completion_watcher {
-                    let _ = start_detached_docker_completion_watcher_with(
-                        &container_name,
-                        cleanup_policy,
-                        options.log_path.as_ref(),
-                        options.execution_id.as_deref(),
-                        &DockerWatcherOptions {
-                            since: None,
-                            recover_on_kill: options.on_kill_resume.is_some(),
-                            attempt_number: None,
-                        },
-                    );
-                }
-
-                if options.execution_id.is_none() {
-                    crate::cpu_penalty_monitor::spawn_standalone(&container_name, options);
-                }
-                let mut message = format!(
-                    "Command started in detached docker container: {}",
-                    container_name
-                );
-                message.push_str(&format!(
-                    "\nContainer ID: {}",
-                    &container_id[..12.min(container_id.len())]
-                ));
-                if options.keep_alive {
-                    message.push_str("\nContainer will stay alive after command completes.");
-                } else {
-                    message
-                        .push_str("\nContainer will exit automatically after command completes.");
-                }
-                append_docker_container_cleanup_policy_message(
-                    &mut message,
-                    &container_name,
-                    cleanup_policy,
-                );
-                message.push_str(&format!(
-                    "\nAttach with: $ --attach {} (or docker attach {})",
-                    container_name, container_name
-                ));
-                message.push_str(&format!("\nView logs: docker logs {}", container_name));
-                if let Some(log_path) = options.log_path.as_ref() {
-                    message.push_str(&format!("\nLive log: {}", log_path.display()));
-                }
-
-                IsolationResult {
-                    success: true,
-                    session_name: Some(container_name),
-                    container_id: Some(container_id),
-                    message,
-                    ..Default::default()
-                }
-            }
-            Ok(output) => {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                if !container_existed_before_launch
-                    && crate::docker_cleanup::read_docker_container_status(&container_name)
-                        .as_deref()
-                        == Some("created")
-                {
-                    remove_docker_container(&container_name, options.log_path.as_ref());
-                }
-                IsolationResult {
-                    success: false,
-                    session_name: Some(container_name),
-                    message: format!("Failed to start docker container: {}", stderr),
-                    ..Default::default()
-                }
-            }
-            Err(e) => IsolationResult {
-                success: false,
-                session_name: Some(container_name),
-                message: format!("Failed to run docker: {}", e),
-                ..Default::default()
-            },
-        }
-    } else {
-        // Attached mode
-        let mut args = vec![if needs_network_setup { "create" } else { "run" }];
-        args.push(if has_tty() { "-it" } else { "-i" });
-        args.extend(["--name", &container_name]);
-
-        if let Some(ref user) = options.user {
-            args.push("--user");
-            args.push(user);
-        }
-
-        let runtime_args = build_docker_runtime_args(options);
-        args.extend(runtime_args.iter().map(String::as_str));
-
-        if is_debug() {
-            eprintln!("[DEBUG] shell: {}", shell_to_use);
-        }
-
-        args.push(&image);
-        let attached_args = isolation_shell::docker_shell_args(command, &shell_to_use, true);
-        args.extend(attached_args.iter().map(String::as_str));
-
-        if needs_network_setup {
-            let setup_result = create_and_connect(&args, &container_name, options);
-            if let Err(error) = setup_result {
-                if !container_existed_before_launch {
-                    remove_docker_container(&container_name, options.log_path.as_ref());
-                }
-                return IsolationResult {
-                    success: false,
-                    session_name: Some(container_name),
-                    message: format!("Failed to start docker container: {}", error),
-                    ..Default::default()
-                };
-            }
-        }
-
-        let start_args = ["start", "-a", "-i", &container_name];
-        let diagnostics =
-            crate::attached_diagnostics::AttachedDiagnostics::start(&container_name, options);
-        let child = if needs_network_setup {
-            spawn_attached_docker(&start_args, options.log_path.as_ref())
-        } else {
-            spawn_attached_docker(&args, options.log_path.as_ref())
-        };
-
-        match child {
-            Ok(child) => match child.wait() {
-                Ok(s) => {
-                    let diagnostic_facts =
-                        diagnostics.finish(&container_name, options.log_path.as_ref());
-                    let exit_code = s.code().unwrap_or(1);
-                    let mut message = format!(
-                        "Docker container \"{}\" exited with code {}",
-                        container_name, exit_code
-                    );
-                    let container_removed = append_attached_docker_cleanup_message(
-                        &mut message,
-                        &container_name,
-                        cleanup_policy,
-                        exit_code,
-                        options.log_path.as_ref(),
-                        container_existed_before_launch,
-                    );
-
-                    IsolationResult {
-                        diagnostics: Some(diagnostic_facts),
-                        success: s.success(),
-                        session_name: Some(container_name.clone()),
-                        message,
-                        exit_code: Some(exit_code),
-                        container_removed,
-                        ..Default::default()
-                    }
-                }
-                Err(e) => {
-                    diagnostics.finish(&container_name, options.log_path.as_ref());
-                    IsolationResult {
-                        success: false,
-                        session_name: Some(container_name),
-                        message: format!("Failed to wait for docker: {}", e),
-                        ..Default::default()
-                    }
-                }
-            },
-            Err(e) => {
-                diagnostics.finish(&container_name, options.log_path.as_ref());
-                IsolationResult {
-                    success: false,
-                    session_name: Some(container_name),
-                    message: format!("Failed to start docker: {}", e),
-                    ..Default::default()
-                }
-            }
-        }
-    }
-}
+#[path = "isolation_docker.rs"]
+mod isolation_docker;
+pub use self::isolation_docker::run_in_docker;
 
 /// Run command in the specified isolation backend
 pub fn run_isolated(backend: &str, command: &str, options: &IsolationOptions) -> IsolationResult {

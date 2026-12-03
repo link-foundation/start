@@ -122,7 +122,8 @@ describe('buildResumePlan', () => {
     const runArgs = plan.steps[1].args;
     assert.ok(runArgs.includes('--privileged'));
     assert.ok(runArgs.includes('/host:/container'));
-    assert.ok(runArgs.includes('A=1'));
+    assert.ok(runArgs.includes('A'));
+    assert.ok(!runArgs.includes('A=1'));
     assert.ok(runArgs.includes('testnet'));
   });
 

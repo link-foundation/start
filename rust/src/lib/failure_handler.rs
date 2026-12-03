@@ -7,7 +7,7 @@ use std::fs;
 use std::process::Command;
 
 use crate::isolation::get_timestamp;
-use crate::log_sanitizer::{sanitize_log_to_temp, sanitize_text};
+use crate::log_sanitizer::sanitize_text;
 
 /// Configuration for the failure handler
 #[derive(Debug, Default)]
@@ -73,14 +73,11 @@ pub fn handle_failure(
         if config.verbose {
             println!("Log upload disabled via START_DISABLE_LOG_UPLOAD");
         }
-    } else if is_gh_upload_log_available() {
+    } else {
         log_url = upload_log_with_options(log_path, config.verbose);
         if let Some(ref url) = log_url {
             println!("Log uploaded: {}", url);
         }
-    } else {
-        println!("gh-upload-log not installed - log upload skipped");
-        println!("Install with: bun install -g gh-upload-log");
     }
 
     // Check if we can create issues in this repository
@@ -312,45 +309,19 @@ pub fn upload_log_interactive_with_options(
     crate::log_uploader::upload_log_path(log_path, no_sanitize, verbose)
 }
 
-/// Upload log file using gh-upload-log
+/// Publish the failure log through the same verified stream as --upload-log.
 pub fn upload_log(log_path: &str) -> Option<String> {
     upload_log_with_options(log_path, false)
 }
 
-/// Automatic log publication always sanitizes; diagnostics contain counts only.
 pub fn upload_log_with_options(log_path: &str, verbose: bool) -> Option<String> {
-    let prepared = match sanitize_log_to_temp(std::path::Path::new(log_path), verbose) {
-        Ok(copy) => copy,
+    match crate::log_uploader::publish_log_path(log_path, false, verbose) {
+        Ok(url) => url,
         Err(message) => {
-            println!("Warning: {}", message);
-            return None;
+            println!("Warning: {message}");
+            None
         }
-    };
-    let output = Command::new("gh-upload-log")
-        .arg(&prepared.path)
-        .arg("--private")
-        .output()
-        .ok()?;
-
-    if !output.status.success() {
-        println!("Warning: Log upload failed.");
-        return None;
     }
-
-    let result = String::from_utf8_lossy(&output.stdout);
-
-    // Extract URL from output
-    let gist_re = regex::Regex::new(r"https://gist\.github\.com/[^\s]+").ok()?;
-    if let Some(m) = gist_re.find(&result) {
-        return Some(m.as_str().to_string());
-    }
-
-    let repo_re = regex::Regex::new(r"https://github\.com/[^\s]+").ok()?;
-    if let Some(m) = repo_re.find(&result) {
-        return Some(m.as_str().to_string());
-    }
-
-    None
 }
 
 /// Check if we can create an issue in a repository

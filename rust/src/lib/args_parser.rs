@@ -12,7 +12,7 @@
 //! --image <image>                  Docker image (optional, defaults to OS-matched image)
 //! --volume, -v <host:container[:mode]> Docker bind mount/volume (repeatable, docker only)
 //! --mount <mount-spec>             Docker --mount spec (repeatable, docker only)
-//! --env, -e <KEY=VALUE>            Environment variable for docker container (repeatable, docker only)
+//! --env, -e <NAME[=VALUE]>         Inherit or set an environment variable (repeatable, Docker only)
 //! --privileged                     Run docker container in privileged mode (docker only)
 //! --init, --no-init                Run an init process (tini) as PID 1 to reap orphans (docker only; default START_COMMAND_DOCKER_INIT)
 //! --network <name>                 Connect docker container to a named network (repeatable, docker only)
@@ -89,8 +89,9 @@ pub struct WrapperOptions {
     pub volumes: Vec<String>,
     /// Docker --mount specs, applied to docker isolation
     pub mounts: Vec<String>,
-    /// Docker environment variables (-e/--env, KEY=VALUE), applied to docker isolation
+    /// Docker environment variables (-e/--env, NAME or NAME=VALUE).
     pub env: Vec<String>,
+    pub docker_launch: crate::docker_launch_options::DockerLaunchOptions,
     /// Caller attribution for Docker containers.
     pub labels: Vec<String>,
     pub help: bool,
@@ -103,6 +104,7 @@ pub struct WrapperOptions {
     /// Docker stop grace period in seconds: `docker run --stop-timeout` at
     /// launch, `docker stop -t` with `--stop` (issue #265)
     pub stop_timeout: Option<u64>,
+    pub timeout_ms: Option<u64>,
     /// First Docker network name (compatibility accessor)
     pub network: Option<String>,
     /// Ordered Docker network names
@@ -209,6 +211,7 @@ impl Default for WrapperOptions {
             volumes: Vec::new(),
             mounts: Vec::new(),
             env: Vec::new(),
+            docker_launch: Default::default(),
             labels: Vec::new(),
             help: false,
             no_sanitize: false,
@@ -216,6 +219,7 @@ impl Default for WrapperOptions {
             privileged: false,
             init: None,
             stop_timeout: None,
+            timeout_ms: None,
             network: None,
             networks: Vec::new(),
             network_aliases: Vec::new(),
@@ -494,22 +498,9 @@ fn parse_option(
         return Ok(1);
     }
 
-    // --env or -e (for docker) - repeatable environment variable
-    if arg == "--env" || arg == "-e" {
-        if index + 1 < args.len() && !args[index + 1].starts_with('-') {
-            options.env.push(args[index + 1].clone());
-            return Ok(2);
-        } else {
-            return Err(format!("Option {} requires a KEY=VALUE argument", arg));
-        }
-    }
-
-    // --env=<value> or -e=<value>
-    if arg.starts_with("--env=") || arg.starts_with("-e=") {
-        options
-            .env
-            .push(arg[arg.find('=').unwrap() + 1..].to_string());
-        return Ok(1);
+    let consumed = options.docker_launch.parse(args, index, &mut options.env)?;
+    if consumed > 0 {
+        return Ok(consumed);
     }
 
     // --privileged (for docker)
@@ -524,6 +515,10 @@ fn parse_option(
         return Ok(init_consumed);
     }
     // --stop-timeout <seconds> (for docker and --stop, issue #265)
+    let deadline_consumed = crate::execution_deadline::parse(args, index, &mut options.timeout_ms)?;
+    if deadline_consumed > 0 {
+        return Ok(deadline_consumed);
+    }
     let stop_timeout_consumed = crate::docker_stop_timeout::parse(args, index, options)?;
     if stop_timeout_consumed > 0 {
         return Ok(stop_timeout_consumed);
@@ -782,6 +777,12 @@ pub fn validate_options(options: &mut WrapperOptions) -> Result<(), String> {
 
     // Docker runtime options (--volume, --mount, --env, --privileged) are only valid with docker
     let is_docker = options.isolated.as_deref() == Some("docker");
+    if !is_docker && !options.docker_launch.args(true).is_empty() {
+        return Err("Docker hardening and --env-file options require Docker isolation".into());
+    }
+    if options.docker_launch.hardened && options.privileged {
+        return Err("--hardened cannot be used with --privileged".into());
+    }
     if !options.volumes.is_empty() && !is_docker {
         return Err("--volume option is only valid with --isolated docker".to_string());
     }
@@ -890,6 +891,9 @@ pub fn validate_options(options: &mut WrapperOptions) -> Result<(), String> {
     crate::docker_resource_options::validate(options)?;
     crate::docker_init_option::validate(options)?;
     crate::docker_stop_timeout::validate(options)?;
+    if options.timeout_ms.is_some() && options.isolated.is_none() {
+        return Err("--timeout requires an isolated run".into());
+    }
     crate::cpu_penalty::validate(options)?;
 
     // Validate shell option

@@ -232,6 +232,7 @@ esac
             since: Some(attempt.started_at),
             attempt_number: Some(2),
             recover_on_kill: false,
+            deadline: None,
         },
     )
     .replace(

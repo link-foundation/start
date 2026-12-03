@@ -235,9 +235,9 @@ fn test_build_docker_runtime_args_order() {
         vec![
             "--privileged",
             "-e",
-            "FOO=bar",
+            "FOO",
             "-e",
-            "GH_TOKEN=secret",
+            "GH_TOKEN",
             "-v",
             "/h/a:/c/a",
             "-v",

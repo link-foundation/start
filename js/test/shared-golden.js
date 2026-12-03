@@ -106,6 +106,15 @@ describe('shared JavaScript and Rust golden contracts', () => {
     assert.deepEqual(JSON.parse(formatRecord(record, 'json')), fixture.json);
     assert.equal(formatRecord(record, 'text'), fixture.text);
   });
+  it('scrubs old assignments and persists a timed out record', () => {
+    const fixture = fixtures['execution-options-privacy'];
+    const record = ExecutionRecord.fromObject(fixture.legacy);
+    assert.deepEqual(record.toObject().options, fixture.options);
+    const status = JSON.parse(formatRecord(record, 'json'));
+    assert.equal(status.status, 'timed_out');
+    assert.equal(status.exitCode, 17);
+    assert.deepEqual(status.options, fixture.options);
+  });
   it('renders nested status options identically (issue #226)', () => {
     const fixture = fixtures['status-nested-options'];
     const record = ExecutionRecord.fromObject(fixture.record);

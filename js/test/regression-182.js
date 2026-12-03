@@ -246,11 +246,14 @@ describe('issue #182: the watcher samples the cgroup while the container runs', 
         DOCKER_CONTAINER_CLEANUP_POLICY.DEFAULT,
         logPath,
         'uuid-182',
-        { recoverOnKill: true }
+        { recoverOnKill: true, timeoutMs: 1000 }
       );
       expect(script.startsWith(buildCgroupSamplerStartSnippet('box'))).toBe(
         true
       );
+      const deadline = script.indexOf('start_deadline_pid=$!');
+      expect(deadline).toBeGreaterThan(0);
+      expect(deadline).toBeLessThan(script.indexOf('docker wait'));
       const stop = script.indexOf(buildCgroupSamplerStopSnippet());
       expect(stop).toBeGreaterThan(script.indexOf('docker wait'));
       expect(stop).toBeLessThan(script.indexOf('__start_command_state='));

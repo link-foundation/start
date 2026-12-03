@@ -447,96 +447,75 @@ describe('log sanitization', () => {
     assert.ok(after <= before);
   });
 
-  it('blocks automatic upload on read or write failure and keeps errors value-free', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sanitize-errors-'));
-    const source = path.join(dir, 'source.log');
-    fs.writeFileSync(source, 'ordinary log');
-    // A fake uploader, so a regression can never publish the log for real.
-    const uploaded = path.join(dir, 'uploaded');
-    fs.writeFileSync(
-      path.join(dir, 'gh-upload-log'),
-      `#!/bin/sh\ntouch "${uploaded}"\necho https://gist.github.com/test/id\n`,
-      { mode: 0o755 }
-    );
-    const originalPath = process.env.PATH;
-    process.env.PATH = `${dir}${path.delimiter}${originalPath}`;
-    const { uploadLog } = require('../src/lib/failure-handler');
-    const messages = [];
-    const originalLog = console.log;
-    console.log = (message) => messages.push(message);
-    try {
-      // The sanitizer child reads and writes the files itself; start only
-      // opens and checks the source.
-      for (const method of ['openSync', 'fstatSync']) {
-        const original = fs[method];
-        fs[method] = () => {
-          throw new Error('sensitive error details');
-        };
-        try {
-          assert.strictEqual(uploadLog(source), null);
-        } finally {
-          fs[method] = original;
-        }
-      }
-      assert.ok(
-        messages.every(
-          (message) => !message.includes('sensitive error details')
-        )
-      );
-      assert.ok(
-        messages.includes(
-          'Warning: Log sanitization failed (ERR_SOURCE); upload blocked.'
-        )
-      );
-      assert.ok(!fs.existsSync(uploaded));
-    } finally {
-      console.log = originalLog;
-      process.env.PATH = originalPath;
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('sanitizes automatic uploads, requests private visibility, and cleans copies', () => {
+  it('uploads oversized records explicitly and through failure reporting with no usable scratch', () => {
     if (process.platform === 'win32') {
       return;
     }
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'upload-sanitize-test-'));
-    const log = path.join(dir, 'source.log');
-    const line =
-      "Command: gate='/tmp/hive-mind-disk-baseline-0ce9e170' http://172.18.0.2:8080/v1";
-    fs.writeFileSync(log, `${line} gh` + `p_${'x'.repeat(36)}`);
-    fs.writeFileSync(
-      path.join(dir, 'gh-upload-log'),
-      '#!/bin/sh\nprintf "%s\\n" "$@" > "$CAPTURE_ARGS"\ncat "$1" > "$CAPTURE_LOG"\nls -ld "$1" | cut -c1-10 > "$CAPTURE_MODE"\necho https://gist.github.com/test/id\n',
-      { mode: 0o755 }
-    );
     try {
-      const script = `require(${JSON.stringify(require.resolve('../src/lib/failure-handler'))}).uploadLog(process.env.SOURCE_LOG)`;
-      execFileSync(process.execPath, ['-e', script], {
-        env: testEnv({
-          PATH: `${dir}${path.delimiter}${process.env.PATH}`,
-          SOURCE_LOG: log,
-          CAPTURE_ARGS: path.join(dir, 'args'),
-          CAPTURE_LOG: path.join(dir, 'uploaded'),
-          CAPTURE_MODE: path.join(dir, 'mode'),
-          GH_UPLOAD_PUBLIC: 'true',
-        }),
-        stdio: 'pipe',
+      const log = path.join(dir, 'source.log');
+      const scratch = path.join(dir, 'scratch');
+      const bin = path.join(dir, 'node_modules', 'test-tool');
+      fs.mkdirSync(bin, { recursive: true });
+      fs.writeFileSync(path.join(bin, 'fail'), '#!/bin/sh\nexit 1\n', {
+        mode: 0o755,
       });
-      const args = fs
-        .readFileSync(path.join(dir, 'args'), 'utf8')
-        .trim()
-        .split('\n');
-      assert.strictEqual(args[1], '--private');
-      assert.strictEqual(
-        fs.readFileSync(path.join(dir, 'uploaded'), 'utf8'),
-        `${line} [REDACTED]`
+      fs.writeFileSync(
+        path.join(dir, 'npm'),
+        '#!/bin/sh\nif [ "$1" = root ]; then echo /nonexistent/lib; else echo https://github.com/octocat/test; fi\n',
+        { mode: 0o755 }
       );
-      assert.notStrictEqual(args[0], log);
-      assert.ok(!fs.existsSync(args[0]));
-      assert.strictEqual(
-        fs.readFileSync(path.join(dir, 'mode'), 'utf8').trim(),
-        '-rw-------'
+      const fixture = path.resolve(
+        __dirname,
+        '../../experiments/issue-269/fake-gh.cjs'
+      );
+      fs.writeFileSync(
+        path.join(dir, 'gh'),
+        `#!/bin/sh\nexec "${process.execPath}" "${fixture}" "$@"\n`,
+        { mode: 0o755 }
+      );
+      fs.writeFileSync(scratch, '');
+      const token = ['gh', 'p_', 'x'.repeat(36)].join('');
+      const descriptor = fs.openSync(log, 'w');
+      fs.writeSync(descriptor, 'before\n');
+      const block = Buffer.alloc(65536, 'x');
+      for (let i = 0; i < 128; i++) {
+        fs.writeSync(descriptor, block);
+      }
+      fs.writeSync(descriptor, ` ${token}\nafter: ${token}\n`);
+      fs.closeSync(descriptor);
+      const env = testEnv({
+        PATH: [bin, dir, process.env.PATH].join(path.delimiter),
+        SOURCE_LOG: log,
+        TMPDIR: scratch,
+        TMP: scratch,
+        TEMP: scratch,
+        GH_UPLOAD_REPOSITORY: 'octocat/private-logs',
+        GH_UPLOAD_DRY_MODE: 'false',
+        UPLOAD_TEST_MODE: 'automatic',
+        UPLOAD_CAPTURE: dir,
+      });
+      const explicit = `const { ExecutionStore, ExecutionRecord } = require(${JSON.stringify(require.resolve('../src/lib/execution-store'))}); const store = new ExecutionStore({ appFolder: process.env.UPLOAD_CAPTURE }); store.save(new ExecutionRecord({ uuid: '27000000-0000-4000-8000-000000000271', logPath: process.env.SOURCE_LOG }));`;
+      execFileSync(process.execPath, ['-e', explicit], { env, stdio: 'pipe' });
+      const failure = `require(${JSON.stringify(require.resolve('../src/lib/failure-handler'))}).handleFailure({}, 'fail', 'fail', 1, process.env.SOURCE_LOG)`;
+      const cli = require.resolve('../src/bin/cli.js');
+      for (const argv of [
+        [cli, '--upload-log', '27000000-0000-4000-8000-000000000271'],
+        ['-e', failure],
+      ]) {
+        execFileSync(process.execPath, argv, {
+          env: { ...env, START_APP_FOLDER: dir },
+          stdio: 'pipe',
+        });
+        assert.strictEqual(
+          fs.readFileSync(path.join(dir, 'part-000000000001.log'), 'utf8'),
+          'before\n[REDACTED]\nafter: [REDACTED]\n'
+        );
+        fs.unlinkSync(path.join(dir, 'part-000000000001.log'));
+      }
+      assert.match(
+        fs.readFileSync(path.join(dir, 'issue-body'), 'utf8'),
+        /Full log available at: https:\/\/github\.com\/octocat\/private-logs\/blob\/main\/start-upload-[^/]+\/README\.md/
       );
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });

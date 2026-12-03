@@ -552,6 +552,9 @@ function recoverKilledExecution(params = {}) {
       {
         since,
         recoverOnKill: true,
+        ...(opts.timeoutMs
+          ? { timeoutMs: opts.timeoutMs, stopTimeout: opts.stopTimeout }
+          : {}),
         ...(nextAttempt ? { attemptNumber: nextAttempt.number } : {}),
       }
     );

@@ -524,6 +524,9 @@ pub fn resume_execution_with_resources<R: CommandRunner, H: ResumeHooks>(
         .options
         .insert("resumedAt".into(), json!(attempt.started_at));
     record.attempt = Some(attempt.clone());
+    if plan.backend != "docker" && crate::execution_deadline::record_deadline(&record).is_some() {
+        record = crate::detached_finalize::reconcile_finalized_record(store, &record);
+    }
     if let Err(error) = store.save(&record) {
         if plan.backend == "docker" {
             let _ = hooks.attach_watcher(active_session_name(&plan), &record);

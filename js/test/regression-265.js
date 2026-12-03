@@ -467,3 +467,379 @@ describe('issue #265: real docker', () => {
     120000
   );
 });
+
+describe('Docker hardening, environment and deadlines', () => {
+  it.skipIf(!dockerReady)(
+    'preserves hardening settings and re-reads variables and env files on resume',
+    () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-272-'));
+      const name = `t272-harden-${process.pid}`;
+      const resumed = `${name}-resume-1`;
+      const envFile = path.join(root, 'worker.env');
+      fs.writeFileSync(envFile, 'FROM_FILE=first-file\n');
+      try {
+        const launched = cli(
+          [
+            '-i',
+            'docker',
+            '-d',
+            '--keep-container',
+            '--image',
+            IMAGE,
+            '--session',
+            name,
+            '--hardened',
+            '--cap-add',
+            'CHOWN',
+            '--pids-limit',
+            '32',
+            '--docker-user',
+            '12345:12345',
+            '--env',
+            'FROM_HOST',
+            '--env',
+            'INLINE=one=draft',
+            '--env',
+            'PATH=/usr/bin:/bin',
+            '--env',
+            'start.test-with-dash=docker-compatible',
+            '--env-file',
+            envFile,
+            '--',
+            'test "$(id -u)" = 12345 && touch /tmp/probe && ! touch /probe && printf "%s:%s:%s\\n" "$FROM_HOST" "$INLINE" "$FROM_FILE"',
+          ],
+          root,
+          { FROM_HOST: 'first-host' }
+        );
+        expect(launched.status).toBe(0);
+        expect(docker('wait', name).out).toBe('0');
+        expect(
+          docker('inspect', '-f', '{{json .Config.Env}}', name).out
+        ).toContain('start.test-with-dash=docker-compatible');
+        expect(docker('logs', name).out).toContain(
+          'first-host:one=draft:first-file'
+        );
+        const status = cli(['--status', name, '--output-format', 'json'], root);
+        expect(status.status).toBe(0);
+        expect(JSON.parse(status.stdout).options.env).toEqual([
+          'FROM_HOST',
+          'INLINE',
+          'PATH',
+          'start.test-with-dash',
+        ]);
+        expect(status.stdout).not.toContain('one=draft');
+        expect(launched.stdout).not.toContain('one=draft');
+
+        fs.writeFileSync(envFile, 'FROM_FILE=second-file\n');
+        const restart = cli(['--resume', name], root, {
+          FROM_HOST: 'second-host',
+          INLINE: 'second-inline',
+          PATH: process.env.PATH,
+        });
+        expect(restart.status).toBe(0);
+        expect(docker('wait', resumed).out).toBe('0');
+        expect(docker('logs', resumed).out).toContain(
+          'second-host:second-inline:second-file'
+        );
+        const inspectFormat =
+          '{{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} {{.HostConfig.ReadonlyRootfs}} {{.Config.User}} {{.HostConfig.PidsLimit}}';
+        for (const container of [name, resumed]) {
+          expect(docker('inspect', '-f', inspectFormat, container).out).toBe(
+            '[ALL] [CAP_CHOWN] [no-new-privileges] true 12345:12345 32'
+          );
+        }
+      } finally {
+        docker('rm', '-f', resumed, name);
+        docker('image', 'rm', `start-command-resume/${name}:1`);
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    },
+    90000
+  );
+
+  for (const mode of ['attached', 'detached']) {
+    it.skipIf(!dockerReady)(
+      `records the ${mode} deadline and the real stop exit code`,
+      () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-274-'));
+        const name = `t274-${mode}-${process.pid}`;
+        try {
+          const launch = cli(
+            [
+              '-i',
+              'docker',
+              `--${mode}`,
+              '--keep-container',
+              '--image',
+              IMAGE,
+              '--session',
+              name,
+              '--timeout',
+              '2s',
+              '--stop-timeout',
+              '3',
+              '--',
+              'echo "deadline=$START_TIMEOUT_SECONDS"; trap "sleep 1; exit 17" TERM; for n in 1 2 3 4 5 6 7 8; do sleep 1; done',
+            ],
+            root
+          );
+          expect(launch.status).toBe(mode === 'detached' ? 0 : 17);
+          expect(docker('wait', name).out).toBe('17');
+          expect(docker('logs', name).out).toContain('deadline=2');
+          const end = Date.now() + 12000;
+          let record;
+          do {
+            const status = cli(
+              ['--status', name, '--output-format', 'json'],
+              root
+            );
+            record = JSON.parse(status.stdout);
+            if (record.status === 'timed_out') {
+              break;
+            }
+            spawnSync('sleep', ['0.2']);
+          } while (Date.now() < end);
+          expect(record.status).toBe('timed_out');
+          expect(record.exitCode).toBe(17);
+          expect(record.options.timeoutMs).toBe(2000);
+        } finally {
+          docker('rm', '-f', name);
+          fs.rmSync(root, { recursive: true, force: true });
+        }
+      },
+      45000
+    );
+  }
+});
+
+describe('terminal and SSH deadlines', () => {
+  function terminalFixture(backend) {
+    // macOS may put TMPDIR under a long private path. Screen's Unix socket
+    // includes the session name and must fit in sockaddr_un.sun_path.
+    const root = fs.mkdtempSync(
+      path.join(backend === 'screen' ? '/tmp' : os.tmpdir(), 'start-274-')
+    );
+    const environment = { TERM: 'xterm' };
+    if (backend === 'screen') {
+      environment.SCREENDIR = path.join(root, 'screen');
+    }
+    return { root, environment };
+  }
+
+  for (const [backend, available] of [
+    [
+      'screen',
+      process.platform !== 'win32' &&
+        spawnSync('screen', ['--version']).status === 0,
+    ],
+    [
+      'tmux',
+      process.platform !== 'win32' && spawnSync('tmux', ['-V']).status === 0,
+    ],
+    [
+      'ssh',
+      process.platform !== 'win32' &&
+        spawnSync('timeout', ['--preserve-status', '1', 'true']).status === 0,
+    ],
+  ]) {
+    for (const mode of backend === 'tmux'
+      ? ['detached']
+      : ['attached', 'detached']) {
+      it.skipIf(!available)(
+        `records the ${mode} ${backend} deadline with the command's exit code`,
+        () => {
+          const { root, environment } = terminalFixture(backend);
+          const name = `t274-${backend}-${mode}-${process.pid}`;
+          const target = [];
+          const signal = backend === 'ssh' ? 'TERM' : 'INT';
+          if (backend === 'tmux') {
+            environment.TMUX_TMPDIR = root;
+            const sentinel = spawnSync(
+              'tmux',
+              ['new-session', '-d', '-s', 'existing', 'sleep 20'],
+              {
+                env: {
+                  ...process.env,
+                  ...environment,
+                  START_APP_FOLDER: path.join(root, 'other'),
+                },
+              }
+            );
+            expect(sentinel.status).toBe(0);
+          }
+          if (backend === 'ssh') {
+            const fixture = path.resolve(
+              __dirname,
+              '../../experiments/issue-275/local-ssh.sh'
+            );
+            fs.copyFileSync(fixture, path.join(root, 'ssh'));
+            fs.chmodSync(path.join(root, 'ssh'), 0o700);
+            environment.PATH = root + path.delimiter + process.env.PATH;
+            target.push('--endpoint', 'local-shell');
+          }
+          const waitForTimeout = () => {
+            let record;
+            for (let attempt = 0; attempt < 30; attempt++) {
+              const status = cli(
+                ['--status', name, '--output-format', 'json'],
+                root,
+                environment
+              );
+              record = JSON.parse(status.stdout);
+              if (
+                !record.options.launchPending &&
+                record.status === 'timed_out'
+              ) {
+                return record;
+              }
+              Bun.sleepSync(100);
+            }
+            return record;
+          };
+          try {
+            const launched = cli(
+              [
+                '-i',
+                backend,
+                `--${mode}`,
+                ...target,
+                '--session',
+                name,
+                '--timeout',
+                '1s',
+                '--',
+                `trap "exit 17" ${signal}; echo "limit=$START_TIMEOUT_SECONDS"; for i in 1 2 3 4 5; do sleep 1; done`,
+              ],
+              root,
+              environment
+            );
+            expect(launched.status, launched.stdout + launched.stderr).toBe(
+              mode === 'attached' ? 17 : 0
+            );
+            const record = waitForTimeout();
+            expect(
+              record.status,
+              fs.existsSync(record.logPath)
+                ? fs.readFileSync(record.logPath, 'utf8')
+                : launched.stdout + launched.stderr
+            ).toBe('timed_out');
+            expect(record.exitCode).toBe(17);
+            const output =
+              backend === 'ssh' && mode === 'attached'
+                ? launched.stdout
+                : fs.readFileSync(record.logPath, 'utf8');
+            expect(output).toContain('limit=1');
+            if (backend === 'ssh' && mode === 'attached') {
+              for (const [command, code, status] of [
+                ['exit 124', 124, 'executed'],
+                ['exec sleep 5', 143, 'timed_out'],
+              ]) {
+                const session = `${name}-${code}`;
+                const result = cli(
+                  [
+                    '-i',
+                    'ssh',
+                    ...target,
+                    '--session',
+                    session,
+                    '--timeout',
+                    '1s',
+                    '--',
+                    command,
+                  ],
+                  root,
+                  environment
+                );
+                expect(result.status, result.stdout + result.stderr).toBe(code);
+                const stored = cli(
+                  ['--status', session, '--output-format', 'json'],
+                  root,
+                  environment
+                );
+                expect(JSON.parse(stored.stdout)).toMatchObject({
+                  status,
+                  exitCode: code,
+                });
+              }
+            }
+            if (backend === 'screen' && mode === 'detached') {
+              for (let attempt = 0; attempt < 30; attempt++) {
+                if (
+                  !spawnSync('screen', ['-ls', name], {
+                    env: { ...process.env, ...environment },
+                  })
+                    .stdout.toString()
+                    .includes(`.${name}`)
+                ) {
+                  break;
+                }
+                Bun.sleepSync(100);
+              }
+              const resumed = cli(
+                ['--resume', name, '--', 'trap "exit 18" INT; sleep 5'],
+                root,
+                environment
+              );
+              expect(resumed.status).toBe(0);
+              expect(waitForTimeout()).toMatchObject({
+                status: 'timed_out',
+                exitCode: 18,
+                attempt: { number: 2 },
+              });
+            }
+          } finally {
+            if (backend === 'screen') {
+              spawnSync('screen', ['-S', name, '-X', 'quit'], {
+                env: { ...process.env, ...environment },
+              });
+            }
+            if (backend === 'tmux') {
+              spawnSync('tmux', ['kill-server'], {
+                env: { ...process.env, ...environment },
+              });
+            }
+            fs.rmSync(root, { recursive: true, force: true });
+          }
+        },
+        30000
+      );
+    }
+  }
+
+  it.skipIf(spawnSync('screen', ['--version']).status !== 0)(
+    'closes the Screen command when it ignores Ctrl+C',
+    () => {
+      const { root, environment } = terminalFixture('screen');
+      const name = `t274-screen-grace-${process.pid}`;
+      try {
+        const result = cli(
+          [
+            '-i',
+            'screen',
+            '--attached',
+            '--session',
+            name,
+            '--timeout',
+            '1s',
+            '--',
+            "trap '' INT; sleep 20",
+          ],
+          root,
+          environment
+        );
+        expect(result.status, result.stdout + result.stderr).toBe(137);
+        const record = cli(['--status', name, '--output-format', 'json'], root);
+        expect(JSON.parse(record.stdout)).toMatchObject({
+          status: 'timed_out',
+          exitCode: 137,
+        });
+      } finally {
+        spawnSync('screen', ['-S', name, '-X', 'quit'], {
+          env: { ...process.env, ...environment },
+        });
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    },
+    30000
+  );
+});

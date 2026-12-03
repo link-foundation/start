@@ -104,8 +104,13 @@ function buildNextLevelCommand(options, command) {
     for (const mount of options.mounts || []) {
       parts.push(`--mount "${mount}"`);
     }
-    for (const envVar of options.env || []) {
-      parts.push(`--env "${envVar}"`);
+    const { envNames, dockerSettingArgs } = require('./docker-runtime-args');
+    const { quoteShellArg } = require('./shell-utils');
+    for (const name of envNames(options.env)) {
+      parts.push(`--env ${quoteShellArg(name)}`);
+    }
+    for (const arg of dockerSettingArgs(options, true)) {
+      parts.push(quoteShellArg(arg));
     }
     for (const label of options.labels || []) {
       parts.push(`--label ${require('./shell-utils').quoteShellArg(label)}`);
@@ -122,6 +127,9 @@ function buildNextLevelCommand(options, command) {
   }
 
   // Pass through global flags
+  if (options.timeoutMs) {
+    parts.push(`--timeout=${options.timeoutMs}ms`);
+  }
   if (options.detached) {
     parts.push('--detached');
   }

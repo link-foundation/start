@@ -745,6 +745,7 @@ pub fn recover_killed_execution_with_delay<R: CommandRunner + ?Sized>(
         &DockerWatcherOptions {
             since: Some(since),
             recover_on_kill: true,
+            deadline: crate::execution_deadline::record_deadline(&record),
             attempt_number: next_attempt.as_ref().map(|attempt| attempt.number),
         },
     );

@@ -7,6 +7,14 @@ const args = process.argv.slice(2);
 const [api, flag, host, endpoint] = args;
 const capture = process.env.UPLOAD_CAPTURE;
 const mode = process.env.UPLOAD_TEST_MODE;
+if (mode === 'automatic' && capture) {
+  if ((api === 'auth' && flag === 'status') || (api === 'repo' && flag === 'view')) process.exit(0);
+  if (api === 'issue' && flag === 'create') {
+    fs.writeFileSync(path.join(capture, 'issue-body'), args[args.indexOf('--body') + 1]);
+    console.log('https://github.com/octocat/test/issues/1');
+    process.exit(0);
+  }
+}
 if (
   api !== 'api' ||
   flag !== '--hostname' ||

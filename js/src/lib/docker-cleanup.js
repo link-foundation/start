@@ -369,7 +369,10 @@ function buildDetachedDockerCompletionScript(
   // The container's cgroup disappears with it, so its memory counters are
   // sampled while it runs (issue #182).
   const cpuMonitor = require('./cpu-penalty-monitor');
-  const parts = [buildCgroupSamplerStartSnippet(containerName)];
+  const parts = [
+    buildCgroupSamplerStartSnippet(containerName),
+    'start_timed_out=false',
+  ];
   const cpuStart = cpuMonitor.startSnippet(
     executionId,
     containerName,
@@ -378,6 +381,22 @@ function buildDetachedDockerCompletionScript(
   );
   if (cpuStart) {
     parts.push(cpuStart);
+  }
+  const deadline = watcherOptions.timeoutMs;
+  const waitForDeadline = deadline
+    ? 'kill -TERM "$start_deadline_pid" 2>/dev/null; wait "$start_deadline_pid" 2>/dev/null; if [ "$?" = 124 ]; then start_timed_out=true; fi'
+    : ':';
+  if (deadline) {
+    const { deadlineScript } = require('./execution-deadline');
+    const elapsed = watcherOptions.startedAt
+      ? Math.max(0, Date.now() - Date.parse(watcherOptions.startedAt)) || 0
+      : 0;
+    const script = deadlineScript(
+      containerName,
+      Math.max(1, deadline - elapsed),
+      watcherOptions.stopTimeout
+    );
+    parts.push(`( ${script} ) & start_deadline_pid=$!`);
   }
   // Everything that assumes the container has exited: cleanup, footer and
   // finalization. Guarded as a whole by `.State.Running` below.
@@ -414,6 +433,9 @@ function buildDetachedDockerCompletionScript(
       );
     }
     parts.push(buildDockerWaitForExitSnippet(containerName, quotedLogPath));
+    if (deadline) {
+      parts.push(waitForDeadline);
+    }
     parts.push(cpuMonitor.stopSnippet());
     parts.push(buildCgroupSamplerStopSnippet());
     parts.push(buildDockerStateSnippet(containerName));
@@ -442,6 +464,9 @@ function buildDetachedDockerCompletionScript(
   } else {
     parts.push(`docker wait ${quotedName} >/dev/null 2>&1`);
     parts.push(buildDockerWaitForExitSnippet(containerName));
+    if (deadline) {
+      parts.push(waitForDeadline);
+    }
     parts.push(cpuMonitor.stopSnippet());
     parts.push(buildCgroupSamplerStopSnippet());
     parts.push(buildDockerStateSnippet(containerName));
@@ -473,7 +498,7 @@ function buildDetachedDockerCompletionScript(
   if (executionId && watcherOptions.recoverOnKill) {
     // Lazily required: the recovery module starts watchers itself.
     const { buildRecoverySnippet } = require('./execution-recovery');
-    recovery = `elif ${buildRecoverySnippet(executionId)}; then :; `;
+    recovery = `elif ${deadline ? '[ "$start_timed_out" != true ] && ' : ''}${buildRecoverySnippet(executionId)}; then :; `;
   }
   parts.push(
     `if [ "$${SHELL_VARS.running}" = true ]; then ${stillRunning}; ` +
@@ -500,6 +525,12 @@ function startDetachedDockerCompletionWatcher(
   executionId = null,
   watcherOptions = {}
 ) {
+  if (watcherOptions.timeoutMs) {
+    watcherOptions = {
+      ...watcherOptions,
+      startedAt: readDockerContainerState(containerName)?.startedAt,
+    };
+  }
   const watcher = spawn(
     'sh',
     [
@@ -526,12 +557,12 @@ function startDetachedDockerCompletionWatcher(
   return Boolean(watcher.pid);
 }
 
-function spawnAttachedDocker(dockerArgs, logPath) {
+function spawnAttachedDocker(dockerArgs, logPath, env) {
   if (!logPath) {
     return spawn(
       getDockerCommand(),
       dockerArgs,
-      getDockerSpawnOptions({ stdio: 'inherit' })
+      getDockerSpawnOptions({ stdio: 'inherit', env })
     );
   }
 
@@ -539,6 +570,7 @@ function spawnAttachedDocker(dockerArgs, logPath) {
     getDockerCommand(),
     dockerArgs,
     getDockerSpawnOptions({
+      env,
       stdio: ['inherit', 'pipe', 'pipe'],
     })
   );

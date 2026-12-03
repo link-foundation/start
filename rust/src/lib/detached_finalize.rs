@@ -120,6 +120,24 @@ pub fn finalize_detached_execution_with_removal(
     attempt_number: Option<u64>,
     container_removed: bool,
 ) -> FinalizeOutcome {
+    finalize_with_deadline(
+        store,
+        execution_id,
+        facts,
+        attempt_number,
+        container_removed,
+        false,
+    )
+}
+
+fn finalize_with_deadline(
+    store: &ExecutionStore,
+    execution_id: &str,
+    facts: &DetachedFinalizeFacts,
+    attempt_number: Option<u64>,
+    container_removed: bool,
+    timed_out: bool,
+) -> FinalizeOutcome {
     if execution_id.is_empty() {
         return FinalizeOutcome {
             updated: false,
@@ -160,7 +178,9 @@ pub fn finalize_detached_execution_with_removal(
             };
         }
     }
-    if record.status == ExecutionStatus::Executed && record.end_time.is_some() {
+    if (record.status == ExecutionStatus::TimedOut || (record.status.is_terminal() && !timed_out))
+        && record.end_time.is_some()
+    {
         // Already finalized (e.g. a `--status` query got there first, or the
         // watcher ran twice after a resume). Only the removal can still be new.
         if container_removed
@@ -189,7 +209,11 @@ pub fn finalize_detached_execution_with_removal(
         Some(0) if finished_at.is_none() => None,
         code => code,
     };
-    record.status = ExecutionStatus::Executed;
+    record.status = if timed_out {
+        ExecutionStatus::TimedOut
+    } else {
+        ExecutionStatus::Executed
+    };
     match exit_code {
         Some(code) => record.exit_code = Some(code),
         None => {
@@ -310,12 +334,19 @@ pub fn reconcile_finalized_record(
         Some(stored) => stored,
         None => return record.clone(),
     };
-    if stored.status != ExecutionStatus::Executed || stored.end_time.is_none() {
+    if !stored.status.is_terminal()
+        || stored.end_time.is_none()
+        || stored.attempt.as_ref().map(|attempt| attempt.number)
+            != record.attempt.as_ref().map(|attempt| attempt.number)
+    {
         return record.clone();
     }
     let mut merged = stored;
     for (key, value) in &record.options {
         merged.options.insert(key.clone(), value.clone());
+    }
+    if let (Some(stored), Some(launch)) = (merged.attempt.as_mut(), record.attempt.as_ref()) {
+        stored.launch_accepted_at = launch.launch_accepted_at.clone();
     }
     merged
 }
@@ -337,7 +368,7 @@ pub fn build_detached_finalize_snippet_with_attempt(
         .map(|path| path.to_string_lossy().to_string())
         .unwrap_or_else(|_| "start".to_string());
     format!(
-        "{}=\"${}\" {} {} {} \"${}\" \"${}\" \"${}\" \"${}\" \"${}\" \"${}\" \"${}\"{} >/dev/null 2>&1 || true",
+        "{}=\"${}\" START_INTERNAL_TIMED_OUT=\"$start_timed_out\" {} {} {} \"${}\" \"${}\" \"${}\" \"${}\" \"${}\" \"${}\" \"${}\"{} >/dev/null 2>&1 || true",
         CONTAINER_REMOVED_ENV,
         shell_vars::REMOVED,
         shell_quote(&executable),
@@ -371,7 +402,7 @@ pub fn run_internal_finalize(args: &[String]) {
         app_folder: std::env::var("START_APP_FOLDER").ok().map(PathBuf::from),
         ..ExecutionStoreOptions::default()
     });
-    finalize_detached_execution_with_removal(
+    finalize_with_deadline(
         &store,
         &execution_id,
         &DetachedFinalizeFacts {
@@ -386,5 +417,6 @@ pub fn run_internal_finalize(args: &[String]) {
         field(8).parse().ok(),
         std::env::var(CONTAINER_REMOVED_ENV)
             .is_ok_and(|value| normalize_bool(&value) == Some(true)),
+        std::env::var("START_INTERNAL_TIMED_OUT").as_deref() == Ok("true"),
     );
 }

@@ -28,17 +28,23 @@ const LOCK_TIMEOUT_MS: u64 = 30000;
 
 /// Execution status
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[serde(rename_all = "snake_case")]
 pub enum ExecutionStatus {
     Executing,
     Executed,
+    TimedOut,
 }
 
 impl ExecutionStatus {
+    pub fn is_terminal(&self) -> bool {
+        !matches!(self, Self::Executing)
+    }
+
     pub fn as_str(&self) -> &'static str {
         match self {
             ExecutionStatus::Executing => "executing",
             ExecutionStatus::Executed => "executed",
+            ExecutionStatus::TimedOut => "timed_out",
         }
     }
 }
@@ -126,7 +132,11 @@ pub struct ExecutionRecord {
     pub working_directory: String,
     pub shell: String,
     pub platform: String,
-    #[serde(default)]
+    #[serde(
+        default,
+        serialize_with = "crate::docker_launch_options::record_env::serialize",
+        deserialize_with = "crate::docker_launch_options::record_env::deserialize"
+    )]
     pub options: HashMap<String, Value>,
 }
 
@@ -609,7 +619,7 @@ impl ExecutionStore {
         let mut records = self.read_lino_records();
         let Some(current) = records.iter_mut().find(|r| {
             r.uuid == uuid
-                && r.status == ExecutionStatus::Executed
+                && r.status.is_terminal()
                 && r.container_state.as_deref() != Some("removed")
         }) else {
             return Ok(None);
@@ -887,10 +897,7 @@ impl ExecutionStore {
             .iter()
             .filter(|r| r.status == ExecutionStatus::Executing)
             .count();
-        let executed = records
-            .iter()
-            .filter(|r| r.status == ExecutionStatus::Executed)
-            .count();
+        let executed = records.iter().filter(|r| r.status.is_terminal()).count();
         let successful = records
             .iter()
             .filter(|r| r.status == ExecutionStatus::Executed && r.exit_code == Some(0))

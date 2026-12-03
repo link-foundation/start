@@ -9,11 +9,8 @@ const os = require('os');
 const fs = require('fs');
 const path = require('path');
 const { getTimestamp } = require('./isolation');
-const {
-  SanitizationError,
-  sanitizeLogToTemp,
-  sanitizeText,
-} = require('./log-sanitizer');
+const { sanitizeText } = require('./log-sanitizer');
+const { uploadLogPath } = require('./log-uploader');
 
 /**
  * Handle command failure - detect repository, upload log, create issue
@@ -23,7 +20,7 @@ const {
  * @param {number} exitCode - Exit code of the command
  * @param {string} logPath - Path to the log file
  */
-function handleFailure(config, cmdName, fullCommand, exitCode, logPath) {
+async function handleFailure(config, cmdName, fullCommand, exitCode, logPath) {
   console.log('');
 
   // Check if auto-issue is disabled
@@ -59,14 +56,11 @@ function handleFailure(config, cmdName, fullCommand, exitCode, logPath) {
     if (config.verbose) {
       console.log('Log upload disabled via START_DISABLE_LOG_UPLOAD');
     }
-  } else if (isGhUploadLogAvailable()) {
-    logUrl = uploadLog(logPath, { verbose: config.verbose });
+  } else {
+    logUrl = await uploadLog(logPath, { verbose: config.verbose });
     if (logUrl) {
       console.log(`Log uploaded: ${logUrl}`);
     }
-  } else {
-    console.log('gh-upload-log not installed - log upload skipped');
-    console.log('Install with: bun install -g gh-upload-log');
   }
 
   // Check if we can create issues in this repository
@@ -273,45 +267,13 @@ function isGhUploadLogAvailable() {
   }
 }
 
-/**
- * Upload log file using gh-upload-log
- * @param {string} logPath - Path to the log file
- * @returns {string|null} URL of the uploaded log or null
- */
-function uploadLog(logPath, options = {}) {
-  let prepared;
-  try {
-    prepared = sanitizeLogToTemp(logPath, { verbose: options.verbose });
-    const result = execFileSync('gh-upload-log', [prepared.path, '--private'], {
-      encoding: 'utf8',
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-
-    // Extract URL from output
-    const urlMatch = result.match(/https:\/\/gist\.github\.com\/[^\s]+/);
-    if (urlMatch) {
-      return urlMatch[0];
-    }
-
-    // Try other URL patterns
-    const repoUrlMatch = result.match(/https:\/\/github\.com\/[^\s]+/);
-    if (repoUrlMatch) {
-      return repoUrlMatch[0];
-    }
-
-    return null;
-  } catch (error) {
-    console.log(
-      error instanceof SanitizationError
-        ? `Warning: ${error.message}`
-        : 'Warning: Log preparation or upload failed; upload blocked.'
-    );
-    return null;
-  } finally {
-    if (prepared) {
-      prepared.cleanup();
-    }
+/** Publish the failure log through the same verified stream as --upload-log. */
+async function uploadLog(logPath, options = {}) {
+  const result = await uploadLogPath(logPath, options);
+  if (!result.success) {
+    console.log(`Warning: ${result.error}`);
   }
+  return result.url || null;
 }
 
 /**

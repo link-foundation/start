@@ -1,6 +1,6 @@
 # Executable generation and exact remaining blockers
 
-The pinned translator at `eb0574d5528babd3b4aadece81590d8e2230b99b` translates the typed arithmetic policy in `scripts/parity-threshold.mjs` into executable Rust. Both native tests execute the generated policy against `parity/fixtures/contracts.json`; the count diagnostic imports the same JavaScript policy. `generate-rust.mjs --check` calls upstream `selfTranslate` again, rejects carried/unsupported items and compares the full output. A stale hash or a checked-in comment is not accepted as generation.
+The translator pinned in `parity/translation.json` translates the typed arithmetic policy in `scripts/parity-threshold.mjs` into executable Rust. Both native tests execute the generated policy against `parity/fixtures/contracts.json`; the count diagnostic imports the same JavaScript policy. `generate-rust.mjs --check` calls upstream `selfTranslate` again, rejects carried/unsupported items and compares the full output. A stale hash or a checked-in comment is not accepted as generation.
 
 The published npm package was `0.46.0` during investigation and lacks the current `selfTranslate` API. The GitHub main source has newer self-translation, so setup fetches the immutable upstream commit and installs its locked production dependencies. This avoids accidentally substituting an obsolete npm API or a moving branch. The snapshot of upstream translation contracts, package, source and open issues is in `data/`.
 

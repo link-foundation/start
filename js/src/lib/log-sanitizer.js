@@ -126,7 +126,8 @@ function sanitizeText(text, options = {}) {
 
 /**
  * Yield the shared engine's verified batches directly to the uploader.
- * The engine holds a logical record whole so it can recognize multiline secrets.
+ * The verifier preserves surrounding records and replaces oversized records
+ * in full, so multiline credentials cannot leak across a chunk boundary.
  */
 async function* sanitizeLogStream(source) {
   try {
@@ -149,6 +150,7 @@ async function* sanitizeLogStream(source) {
       allowBinary: true,
       maxTotalBytes: Number.MAX_SAFE_INTEGER,
       maxRecordBytes: 8 * 1024 * 1024,
+      oversizedRecords: 'redact',
     })) {
       yield encodeLogText(text);
     }

@@ -23,9 +23,10 @@ function getDockerNetworks(options = {}) {
       : [];
 }
 
-function runDockerCommand(args) {
+function runDockerCommand(args, env) {
   debugLog(`$ docker ${args.join(' ')}`);
   const result = spawnSync('docker', args, {
+    env,
     encoding: 'utf8',
     stdio: ['pipe', 'pipe', 'pipe'],
   });

@@ -29,8 +29,19 @@ Options:
   --image <image>       Docker image (optional, defaults to OS-matched image)
   --volume, -v <spec>   Docker bind mount/volume host:container[:mode] (repeatable, docker only)
   --mount <spec>        Docker --mount spec (repeatable, docker only)
-  --env, -e <KEY=VALUE> Environment variable for docker container (repeatable, docker only)
-  --label <KEY=VALUE>   Container attribution (repeatable, docker only; start-command.* reserved)
+  --env, -e <NAME[=VALUE]> Environment variable for docker container (repeatable, docker only)
+  --label <NAME[=VALUE]>   Container attribution (repeatable, docker only; start-command.* reserved)
+  --cap-drop <cap>      Drop a Docker capability (repeatable)
+  --cap-add <cap>       Add a Docker capability (repeatable)
+  --security-opt <opt>  Apply a Docker security option (repeatable)
+  --read-only-rootfs    Mount the Docker container's root filesystem read-only
+  --tmpfs <mount>       Mount a Docker tmpfs (repeatable)
+  --docker-user <user>  Run as a Docker user or uid:gid
+  --pids-limit <n>      Limit Docker processes (-1 for unlimited)
+  --hardened            Drop all capabilities, block new privileges, use a read-only
+                        root with a /tmp tmpfs, and default to a 256-process limit
+  --env-file <path>     Read Docker environment variables from a file (repeatable)
+  --timeout <duration>  Stop an isolated run after a wall-clock limit (e.g. 10, 90s, 15m)
   --privileged          Run docker container in privileged mode (docker only)
   --init, --no-init     Run tini as PID 1 to reap orphaned processes (docker only; default START_COMMAND_DOCKER_INIT=1)
   --stop-timeout <s>    Seconds between SIGTERM and SIGKILL when stopped (docker run --stop-timeout;
@@ -101,7 +112,7 @@ Examples:
   start -i screen -d bun start
   start --isolated docker -- echo 'hi'  # uses OS-matched default image
   start --isolated docker --image oven/bun:latest -- bun install
-  start -i docker -v ~/.config/gh:/root/.config/gh -e TOKEN=abc -- gh repo list
+  start -i docker -v ~/.config/gh:/root/.config/gh -e TOKEN -- gh repo list
   start -i docker --image konard/hive-mind-dind:latest --privileged -- solve ...
   start -i docker --init -d -- solve ...   # tini reaps zombies of long-running tasks
   start --isolated ssh --endpoint user@remote.server -- ls -la
