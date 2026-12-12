@@ -57,7 +57,12 @@ impl InteractiveRunner for SystemInteractiveRunner {
             } else {
                 Stdio::null()
             });
-        match command.status() {
+        let status = if plan.interactive && plan.command == "screen" {
+            crate::interactive_terminal::run_with_saved_settings(&mut command)
+        } else {
+            command.status()
+        };
+        match status {
             Ok(status) => InteractiveRunOutput {
                 success: status.success(),
                 status: status.code(),

@@ -14,31 +14,32 @@ mod unix {
     const RESET: &[u8] = b"\x1b[?1;9;1000;1002;1003;1004;1005;1006;1015;1016;2004;2026l\x1b[?25h\x1b>\x1b[0m\x1b[>4;0m\x1b[=0u";
     static SAVED_MODE: AtomicPtr<libc::termios> = AtomicPtr::new(std::ptr::null_mut());
 
-    struct RawTerminal;
+    pub(super) struct TerminalMode;
 
-    impl RawTerminal {
-        fn enter() -> io::Result<Self> {
+    impl TerminalMode {
+        pub(super) fn save(raw: bool) -> io::Result<Self> {
             // SAFETY: tcgetattr initializes the supplied terminal attributes on success.
             let mut original = std::mem::MaybeUninit::uninit();
             if unsafe { libc::tcgetattr(libc::STDIN_FILENO, original.as_mut_ptr()) } == -1 {
                 return Err(io::Error::last_os_error());
             }
             let original = unsafe { original.assume_init() };
-            let mut mode = original;
-            // Retain output post-processing on the caller's terminal.
-            unsafe { libc::cfmakeraw(&mut mode) };
-            mode.c_oflag = original.c_oflag;
             SAVED_MODE.store(Box::into_raw(Box::new(original)), Ordering::SeqCst);
-            if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &mode) } == -1 {
-                let error = io::Error::last_os_error();
-                restore_mode(false);
-                return Err(error);
+            let saved = Self;
+            if raw {
+                let mut mode = original;
+                // Retain output post-processing on the caller's terminal.
+                unsafe { libc::cfmakeraw(&mut mode) };
+                mode.c_oflag = original.c_oflag;
+                if unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSANOW, &mode) } == -1 {
+                    return Err(io::Error::last_os_error());
+                }
             }
-            Ok(Self)
+            Ok(saved)
         }
     }
 
-    impl Drop for RawTerminal {
+    impl Drop for TerminalMode {
         fn drop(&mut self) {
             restore_mode(false);
         }
@@ -163,7 +164,7 @@ mod unix {
         }
 
         pub fn wait(mut self) -> io::Result<ExitStatus> {
-            let raw = match RawTerminal::enter() {
+            let raw = match TerminalMode::save(true) {
                 Ok(raw) => raw,
                 Err(error) => {
                     let _ = self.child.kill();
@@ -383,6 +384,18 @@ pub fn available() -> bool {
         && std::io::stdin().is_terminal()
         && std::io::stdout().is_terminal()
         && std::env::var("TERM").as_deref() != Ok("dumb")
+}
+
+pub(crate) fn run_with_saved_settings(
+    command: &mut std::process::Command,
+) -> std::io::Result<std::process::ExitStatus> {
+    #[cfg(unix)]
+    let _mode = if available() {
+        unix::TerminalMode::save(false).ok()
+    } else {
+        None
+    };
+    command.status()
 }
 
 pub fn run(

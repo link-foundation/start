@@ -30,6 +30,12 @@ older upstream Screen version. The Linux build used `openpty` in place of
 obsolete SVR4 headers. Its Unicode drawing required Screen's `-U` flag. Native
 Screen handled input more reliably than an extra Bun PTY in the full CLI
 experiment, so JavaScript hands Screen the caller's terminal directly.
+The macOS CI probe confirmed the viewport, resize and final frame, then
+detected that the native Screen client changed the caller's terminal settings.
+The launcher and tracked Screen reattachment now restore the saved settings
+when the client exits. The probe keeps its controlling session alive through
+the comparison because macOS revokes the terminal when its session leader
+exits. [macOS CI transcript](https://github.com/link-foundation/start/actions/runs/49035837882/job/150830477757)
 
 | Run    | Live at 137×42                | Scrollback after exit             | Terminal recording          |
 | ------ | ----------------------------- | --------------------------------- | --------------------------- |

@@ -141,12 +141,20 @@ describe('issue #280: interactive command in a real caller terminal', () => {
           START_DISABLE_AUTO_ISSUE: '1',
           START_DISABLE_LOG_UPLOAD: '1',
           TMUX_TMPDIR: root,
-          SCREENDIR: path.join(root, 'screen'),
+          SCREENDIR: path.join(root, 'screen-sockets'),
         };
         delete env.TMUX;
         delete env.STY;
         fs.mkdirSync(env.SCREENDIR, { mode: 0o700 });
         try {
+          if (mode === 'screen') {
+            env.START_TEST_SCREEN = Bun.which('screen');
+            env.PATH = `${root}${path.delimiter}${env.PATH}`;
+            fs.symlinkSync(
+              path.join(experiment, 'screen-exit-mode.sh'),
+              path.join(root, 'screen')
+            );
+          }
           const result = spawnSync(
             'python3',
             [
@@ -177,6 +185,12 @@ describe('issue #280: interactive command in a real caller terminal', () => {
                 : '',
             ].join('\n')
           );
+          if (mode === 'screen') {
+            assert.match(
+              fs.readFileSync(transcript, 'utf8'),
+              /Screen test client changed terminal mode/
+            );
+          }
         } finally {
           if (mode === 'tmux') {
             spawnSync('tmux', ['kill-server'], { env });

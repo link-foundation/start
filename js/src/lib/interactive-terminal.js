@@ -1,4 +1,5 @@
 /** A foreground PTY with the caller's dimensions and a shadow screen for scrollback. */
+const { spawnSync } = require('child_process');
 const { EventEmitter } = require('events');
 const fs = require('fs');
 
@@ -12,6 +13,31 @@ function hasInteractiveTerminal() {
   return Boolean(
     process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== 'dumb'
   );
+}
+
+function saveTerminalSettings() {
+  // POSIX stty -g encodes the caller's exact settings for later restoration.
+  const options = { encoding: 'utf8', stdio: ['inherit', 'pipe', 'pipe'] };
+  const saved = spawnSync('stty', ['-g'], options);
+  const settings = saved.stdout?.trim();
+  if (saved.status !== 0 || !settings) {
+    traceTerminalSettingsFailure(saved);
+    return () => {};
+  }
+  return () => {
+    const restored = spawnSync('stty', [settings], options);
+    if (restored.status !== 0) {
+      traceTerminalSettingsFailure(restored);
+    }
+  };
+}
+
+function traceTerminalSettingsFailure(result) {
+  if (['1', 'true'].includes(process.env.START_DEBUG)) {
+    console.error(
+      `[terminal] stty: ${result.error?.message || result.stderr?.trim() || result.status}`
+    );
+  }
 }
 
 function spawnPty(file, args, options, onData, onExit) {
@@ -239,5 +265,6 @@ function spawnInteractiveTerminal(file, args, { env, logPath, frameLog } = {}) {
 module.exports = {
   hasInteractiveTerminal,
   restoreTerminalFrame,
+  saveTerminalSettings,
   spawnInteractiveTerminal,
 };

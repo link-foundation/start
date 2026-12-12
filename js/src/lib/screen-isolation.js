@@ -13,6 +13,7 @@ const { toShellWords } = require('./shell-utils');
 const {
   hasInteractiveTerminal,
   restoreTerminalFrame,
+  saveTerminalSettings,
 } = require('./interactive-terminal');
 
 const setTimeout = globalThis.setTimeout;
@@ -364,17 +365,22 @@ function runScreenWithLogCapture(
 
       const screenEnv = { ...process.env, ...env };
       if (interactive) {
+        const restoreSettings = saveTerminalSettings();
         try {
-          // Screen owns the caller's terminal, including resize and termios.
+          // Screen handles resize directly. Restore the caller's settings
+          // independently of the client's terminal cleanup.
           const child = spawn('screen', screenArgs, {
             env: screenEnv,
             stdio: 'inherit',
           });
+          process.once('exit', restoreSettings);
           let launchError;
           child.once('error', (error) => {
             launchError = error;
           });
           child.once('close', async (clientCode, signal) => {
+            process.off('exit', restoreSettings);
+            restoreSettings();
             if (!launchError) {
               await restoreTerminalFrame({
                 path: logFile,

@@ -34,8 +34,10 @@ def run_command(command, owner, terminal):
         os.execvp(command[0], command)
 
     _, code = os.waitpid(child, 0)
-    if initial_attributes != termios.tcgetattr(terminal):
-        os.write(2, b'Terminal settings changed after exit\n')
+    final_attributes = termios.tcgetattr(terminal)
+    if initial_attributes != final_attributes:
+        os.write(2, (f'Terminal settings changed after exit\n'
+                     f'Before: {initial_attributes!r}\nAfter: {final_attributes!r}\n').encode())
         os._exit(125)
     status = os.waitstatus_to_exitcode(code)
     os._exit(status if status >= 0 else 128 - status)
