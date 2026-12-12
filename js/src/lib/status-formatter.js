@@ -868,6 +868,7 @@ function listExecutions(store, outputFormat, options = {}) {
       withDockerInspectBatch(all, dockerProbe(), () =>
         all.map((record) => {
           const prepared = prepareRecordForList(record);
+          persistContainerRemoval(store, record, prepared);
           pause.persistPauseReconciliation(store, prepared);
           return prepared;
         })

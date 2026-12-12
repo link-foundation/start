@@ -479,24 +479,28 @@ describe('Echo Integration Tests - Issue #55', () => {
 
       it('should show session name in detached tmux mode for reattaching', () => {
         const sessionName = `test-tmux-reattach-${Date.now()}`;
-        const result = runCli(
-          `--isolated tmux -d --session ${sessionName} -- echo hi`,
-          { timeout: 10000 }
-        );
-
-        assert.ok(result.success, 'Command should succeed');
-        // Session name is shown in spine format, user can use it to reattach with: tmux attach -t <session>
-        assert.ok(
-          result.output.includes(`│ session`) &&
-            result.output.includes(sessionName.substring(0, 10)),
-          'Should show session name for reattaching'
-        );
-
-        // Cleanup
+        const target = `=${sessionName}`;
         try {
-          execSync(`tmux kill-session -t ${sessionName}`, { stdio: 'ignore' });
-        } catch {
-          // Ignore
+          const result = runCli(
+            `--isolated tmux -d --keep-alive --session ${sessionName} -- echo hi`,
+            { timeout: 10000 }
+          );
+          assert.ok(
+            result.success,
+            `Command failed (${result.exitCode}): ${result.output}\n${result.stderr}`
+          );
+          assert.ok(
+            result.output.includes(`│ tmux      ${sessionName}`),
+            'Should show the full tmux session name for reattaching'
+          );
+          const session = spawnSync('tmux', ['has-session', '-t', target], {
+            encoding: 'utf8',
+          });
+          assert.strictEqual(session.status, 0, session.stderr);
+        } finally {
+          spawnSync('tmux', ['kill-session', '-t', target], {
+            stdio: 'ignore',
+          });
         }
 
         console.log(

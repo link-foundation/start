@@ -151,7 +151,8 @@ fn the_finalizer_records_nothing_when_the_container_was_kept() {
 mod with_fake_docker {
     use super::*;
     use start_command::{
-        build_detached_docker_completion_script, query_status, DockerContainerCleanupPolicy,
+        build_detached_docker_completion_script, list_executions, query_status,
+        DockerContainerCleanupPolicy,
     };
     use std::os::unix::fs::PermissionsExt;
     use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -262,6 +263,53 @@ mod with_fake_docker {
                 first
             );
         });
+    }
+
+    #[test]
+    fn list_persists_the_observation_and_keeps_its_first_time() {
+        let fixtures: Value =
+            serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
+        let contract = &fixtures["list-container-removal"];
+        let state = contract["containerState"].as_str().unwrap();
+        for format in contract["firstListFormats"].as_array().unwrap() {
+            let temp = TempDir::new().unwrap();
+            let record = kept_container_record(ExecutionStatus::Executed);
+            let store = store_with(&temp, &record);
+            with_docker(NOT_FOUND, || {
+                let first = list_executions(Some(&store), format.as_str());
+                assert!(first.success, "{:?}", first.error);
+                let output = first.output.unwrap();
+
+                let stored = store.get(&record.uuid).unwrap();
+                assert_eq!(stored.container_state.as_deref(), Some(state));
+                let observed_at = stored.container_removed_observed_at.as_deref().unwrap();
+                assert!(chrono::DateTime::parse_from_rfc3339(observed_at).is_ok());
+
+                if format == "json" {
+                    let json: Value = serde_json::from_str(&output).unwrap();
+                    assert_eq!(json["executions"][0]["containerState"], state);
+                    assert_eq!(
+                        json["executions"][0]["containerRemovedObservedAt"],
+                        observed_at
+                    );
+                } else {
+                    assert!(
+                        output.contains(&format!("containerState {state}")),
+                        "{output}"
+                    );
+                    assert!(output.contains(observed_at), "{output}");
+                }
+
+                let next = list_executions(Some(&store), Some("json"));
+                assert!(next.success, "{:?}", next.error);
+                let json: Value = serde_json::from_str(&next.output.unwrap()).unwrap();
+                assert_eq!(json["executions"][0]["containerState"], state);
+                assert_eq!(
+                    json["executions"][0]["containerRemovedObservedAt"],
+                    observed_at
+                );
+            });
+        }
     }
 
     #[test]

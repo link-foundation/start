@@ -1,4 +1,4 @@
-// Generated from scripts/parity-threshold.mjs by meta-language 9d340618d74c935c9ae4af817fac147b85fdf1e9.
+// Generated from scripts/parity-threshold.mjs by meta-language bf0b8463ce1140aafd26ada3962afd6bd2df6861.
 // Do not edit: run node scripts/generate-rust.mjs.
 // meta-language:self-translation:v1 source=JavaScript target=Rust sha256=d79a96822fedd9b7b4c1b6ada97378bf8bf02ddb3826fa2eec8e85ee2af3e33b bytes=147
 
