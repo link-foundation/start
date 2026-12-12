@@ -1,7 +1,7 @@
 const { describe, it, expect } = require('bun:test');
 const { spawnSync } = require('child_process');
+const assert = require('node:assert/strict');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { formatKeptReason } = require('../src/lib/detached-finalize');
 const { resolveExitReason } = require('../src/lib/exit-reason');
@@ -131,7 +131,8 @@ describe('issue #280: interactive command in a real caller terminal', () => {
     it.skipIf(!python || !enabled)(
       `preserves the live viewport, input and final frame in ${mode}`,
       () => {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-pty-'));
+        // Keep Screen and tmux socket paths below the Unix socket length limit.
+        const root = fs.mkdtempSync('/tmp/start-pty-');
         const transcript = path.join(root, 'transcript.log');
         const env = {
           ...process.env,
@@ -163,15 +164,19 @@ describe('issue #280: interactive command in a real caller terminal', () => {
             ],
             { encoding: 'utf8', env }
           );
-          expect(
+          assert.equal(
             result.status,
+            0,
             [
+              `${mode}: status ${result.status}, signal ${result.signal}`,
+              result.error?.stack,
+              result.stdout,
               result.stderr,
               fs.existsSync(transcript)
                 ? fs.readFileSync(transcript, 'utf8').slice(-4000)
                 : '',
             ].join('\n')
-          ).toBe(0);
+          );
         } finally {
           if (mode === 'tmux') {
             spawnSync('tmux', ['kill-server'], { env });

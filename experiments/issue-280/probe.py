@@ -18,6 +18,7 @@ from pathlib import Path
 
 def run(command, transcript):
     owner, terminal = pty.openpty()
+    os.set_blocking(owner, False)
     initial_attributes = termios.tcgetattr(terminal)
 
     def resize(rows, columns):
@@ -37,30 +38,43 @@ def run(command, transcript):
         os.execvp(command[0], command)
 
     output = bytearray()
+    limit = 1024**2
     deadline = time.monotonic() + 30
     resized, responded, status = False, False, None
+
+    def read_output(log):
+        while len(output) < limit:
+            try:
+                chunk = os.read(owner, min(65536, limit - len(output)))
+            except BlockingIOError:
+                return
+            except OSError as error:
+                # Some kernels report EIO when the slave closes.
+                if error.errno != errno.EIO:
+                    raise
+                return
+            if not chunk:
+                return
+            output.extend(chunk)
+            log.write(chunk)
+
     try:
-        while time.monotonic() < deadline and len(output) < 1024**2:
-            if select.select([owner], [], [], 0.1)[0]:
-                try:
-                    output.extend(os.read(owner, 65536))
-                except OSError as error:
-                    if error.errno != errno.EIO:
-                        raise
+        with Path(transcript).open('wb', buffering=0) as log:
+            while time.monotonic() < deadline and len(output) < limit:
+                if select.select([owner], [], [], 0.1)[0]:
+                    read_output(log)
+                if not resized and b'Initial ' in output:
+                    resize(42, 137)
+                    os.write(owner, b'size\n')
+                    resized = True
+                if resized and not responded and (b'Resized 42 137' in output or b'Observed 42 137' in output):
+                    os.write(owner, b'quit\n')
+                    responded = True
+                ended, code = os.waitpid(pid, os.WNOHANG)
+                if ended:
+                    status = os.waitstatus_to_exitcode(code)
+                    read_output(log)
                     break
-            if not resized and b'Initial ' in output:
-                resize(42, 137)
-                os.write(owner, b'size\n')
-                resized = True
-            if resized and not responded and (b'Resized 42 137' in output or b'Observed 42 137' in output):
-                os.write(owner, b'quit\n')
-                responded = True
-            ended, code = os.waitpid(pid, os.WNOHANG)
-            if ended:
-                status = os.waitstatus_to_exitcode(code)
-                break
-        while select.select([owner], [], [], 0)[0] and len(output) < 1024**2:
-            output.extend(os.read(owner, 65536))
         assert status == 7, f'expected command exit 7, got {status}'
         assert b'Initial 34 116' in output, 'initial viewport did not match'
         assert responded, 'resize did not reach command'
@@ -74,9 +88,12 @@ def run(command, transcript):
             try:
                 os.killpg(pid, signal.SIGKILL)
             except ProcessLookupError:
-                pass
+                # The child may have failed before creating its process group.
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             os.waitpid(pid, 0)
-        Path(transcript).write_bytes(output)
         os.close(terminal)
         os.close(owner)
 
