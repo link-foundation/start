@@ -724,18 +724,14 @@ fn has_kill_recovery(record: &ExecutionRecord) -> bool {
         .is_some_and(|value| value.as_u64().unwrap_or(0) > 0)
 }
 
-/// Whether a deliberate stop must be recorded: with launch-time kill recovery
-/// (issue #176), and for a paused container, whose stop is never a crash
-/// (issue #263).
+/// Record deliberate stops for Docker attribution, kill recovery and paused sessions.
 fn tracks_stop_intent(record: &ExecutionRecord) -> bool {
     record.options.get("isolated").and_then(Value::as_str) == Some("docker")
         || has_kill_recovery(record)
         || record.options.get("paused").and_then(Value::as_bool) == Some(true)
 }
 
-/// Record that a stop was requested, for sessions with launch-time kill
-/// recovery (issue #176) or a recorded pause (issue #263). Returns the previous
-/// marker, to restore on failure.
+/// Save the stop timestamp before sending a signal and return the previous marker.
 fn mark_stop_requested(store: &ExecutionStore, record: &mut ExecutionRecord) -> Option<Value> {
     if !tracks_stop_intent(record) {
         return None;
@@ -768,9 +764,12 @@ fn is_pending_recovery_stop(record: &ExecutionRecord, result: &CommandRunOutput)
 
 fn restore_stop_requested(
     store: &ExecutionStore,
-    record: &mut ExecutionRecord,
+    record: &ExecutionRecord,
     previous: Option<Value>,
 ) {
+    if !tracks_stop_intent(record) {
+        return;
+    }
     let Some(mut current) = store.get(&record.uuid) else {
         return;
     };
@@ -874,7 +873,7 @@ pub fn control_execution_with_runner_and_options<R: CommandRunner>(
         };
     }
     if !result.success {
-        restore_stop_requested(store, &mut record, previous_stop_requested_at);
+        restore_stop_requested(store, &record, previous_stop_requested_at);
         let backend = record
             .options
             .get("isolated")
