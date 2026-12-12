@@ -239,6 +239,20 @@ fn requires_the_sanitizer_release_the_javascript_package_bundles() {
         "\"@link-foundation/sensitive-data-sanitizer\": \"{}\"",
         range
     )));
+
+    let Some(sanitizer) = sanitizer() else { return };
+    let output = std::process::Command::new(sanitizer)
+        .arg("--version")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "sanitizer --version failed");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let version = parse_version(&stdout).expect("sanitizer must report its version");
+    assert!(
+        version.0 == major && version >= MINIMUM_VERSION,
+        "sanitizer {} is outside the required range {range}",
+        stdout.trim()
+    );
 }
 
 #[test]
