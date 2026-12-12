@@ -748,6 +748,7 @@ pub fn list_executions_filtered(
             .iter()
             .map(|stored| {
                 let enriched = enrich_detached_status(stored);
+                crate::container_removal::persist_container_removal(store, stored, &enriched);
                 crate::execution_pause::persist_pause_reconciliation(store, stored, &enriched);
                 enriched
             })
