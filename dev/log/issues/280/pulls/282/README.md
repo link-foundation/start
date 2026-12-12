@@ -77,7 +77,7 @@ and, for the Docker capture, the Linux container. Screen, tmux and Docker are
 checked individually when available.
 
 ```sh
-bun test js/test/regression-281.js
+bun test ./js/test/regression-281.js
 bun experiments/issue-280/opencode.mjs bun /absolute/path/to/opencode screen /tmp/opencode-screen
 node experiments/issue-280/command-stream-query.mjs
 ```
