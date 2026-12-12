@@ -3,7 +3,37 @@
 use std::env;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Stream a direct command to its inherited output destinations and its log.
+pub fn run_logged(
+    command: &mut std::process::Command,
+    log_path: &std::path::Path,
+) -> std::io::Result<std::process::ExitStatus> {
+    use std::io::{BufRead, BufReader};
+    use std::process::Stdio;
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take().unwrap();
+    let stderr = child.stderr.take().unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                println!("{}", line);
+                append_log_file(log_path, &format!("{}\n", line));
+            }
+        });
+        scope.spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                eprintln!("{}", line);
+                append_log_file(log_path, &format!("{}\n", line));
+            }
+        });
+        child.wait()
+    })
+}
 
 /// Generate timestamp for logging
 pub fn get_timestamp() -> String {
@@ -105,7 +135,7 @@ pub fn write_log_file(log_path: &PathBuf, content: &str) -> bool {
 }
 
 /// Append to a log file, creating its parent directory when needed.
-pub fn append_log_file(log_path: &PathBuf, content: &str) -> bool {
+pub fn append_log_file(log_path: &Path, content: &str) -> bool {
     if let Some(parent) = log_path.parent() {
         if let Err(e) = fs::create_dir_all(parent) {
             eprintln!("\nWarning: Could not create log directory: {}", e);

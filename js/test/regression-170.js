@@ -245,13 +245,14 @@ describe('issue #170.1: the detached watcher persists the terminal state', () =>
     expect(script).toContain('$__start_command_finished');
   });
 
-  it('stays backward compatible when no execution id is supplied', () => {
+  it('formats the reason without finalizing a record when no execution id is supplied', () => {
     const script = buildDetachedDockerCompletionScript(
       'start-command-170',
       'default',
       '/tmp/start-command-170.log'
     );
-    expect(script).not.toContain('detached-finalize');
+    expect(script).toContain('--kept-reason');
+    expect(script.match(/detached-finalize/g)).toHaveLength(1);
   });
 
   it('writes status, exitCode, endTime and provenance into the store', () => {

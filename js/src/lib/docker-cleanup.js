@@ -1,6 +1,10 @@
 const { spawn, spawnSync } = require('child_process');
 const path = require('path');
 const {
+  hasInteractiveTerminal,
+  spawnInteractiveTerminal,
+} = require('./interactive-terminal');
+const {
   appendLogFile,
   createShellLogFooterSnippet,
   FATAL_MARKER_TAIL_BYTES,
@@ -244,6 +248,8 @@ const SELF_ABORT_EXIT_CODES = [134, 139];
 const OOM_FLAG_BLIND_NOTE =
   'a runtime self-abort on its own memory limit is invisible to this flag - ' +
   'check the log above for a fatal memory marker';
+const STICKY_OOM_NOTE =
+  'container-wide, sticky flag without exit-time attribution';
 
 /**
  * Shell fragment computing `$__start_command_reason` for the kept footer.
@@ -252,6 +258,8 @@ const OOM_FLAG_BLIND_NOTE =
 function buildDockerKeptReasonSnippet() {
   return (
     '__start_command_reason="exitCode=$__start_command_exit oomKilled=$__start_command_oom"; ' +
+    '[ "$__start_command_oom" != true ] || ' +
+    `__start_command_reason="$__start_command_reason (${STICKY_OOM_NOTE})"; ` +
     `case "$__start_command_exit" in ${SELF_ABORT_EXIT_CODES.join('|')}) ` +
     '[ "$__start_command_oom" = true ] || ' +
     `__start_command_reason="$__start_command_reason (${OOM_FLAG_BLIND_NOTE})";; ` +
@@ -299,10 +307,21 @@ function buildAttachedDockerKeptMessage({
   return `${message}\nRemove when done: docker rm -f ${containerName}`;
 }
 
-function buildDockerKeptLogSnippet(containerName, quotedLogPath) {
+function buildDockerKeptLogSnippet(
+  containerName,
+  quotedLogPath,
+  executionId,
+  attemptNumber
+) {
   const quotedName = shellQuote(containerName);
+  const reason = require('./detached-finalize').buildKeptReasonCommand(
+    executionId,
+    attemptNumber,
+    quotedLogPath
+  );
   return (
     `${buildDockerKeptReasonSnippet()}; ` +
+    `if __start_command_attributed=$(${reason}); then [ -z "$__start_command_attributed" ] || __start_command_reason=$__start_command_attributed; fi; ` +
     `printf '\\nContainer kept for investigation: %s\\nReason: %s\\n` +
     `Re-enter while running: $ --attach %s\\n` +
     `Continue the stored command: $ --resume %s\\n` +
@@ -417,7 +436,7 @@ function buildDetachedDockerCompletionScript(
     );
     const memory = buildCgroupMemoryLogSnippet(quotedLogPath);
     const remove = `${imageCleanup.capture}; if docker rm -f ${quotedName} >> ${quotedLogPath} 2>&1; then ${removed}=true; ${imageCleanup.remove}; fi; ${removalNote}; ${memory}`;
-    const keep = `${postMortem}; ${memory}; ${buildDockerKeptLogSnippet(containerName, quotedLogPath)}`;
+    const keep = `${postMortem}; ${memory}; ${buildDockerKeptLogSnippet(containerName, quotedLogPath, executionId, watcherOptions.attemptNumber)}`;
 
     const since = watcherOptions.since
       ? ` --since ${shellQuote(watcherOptions.since)}`
@@ -558,6 +577,12 @@ function startDetachedDockerCompletionWatcher(
 }
 
 function spawnAttachedDocker(dockerArgs, logPath, env) {
+  if (hasInteractiveTerminal() && !getDockerSpawnOptions().shell) {
+    return spawnInteractiveTerminal(getDockerCommand(), dockerArgs, {
+      env,
+      logPath,
+    });
+  }
   if (!logPath) {
     return spawn(
       getDockerCommand(),
@@ -588,6 +613,7 @@ module.exports = {
   DOCKER_CONTAINER_CLEANUP_POLICY,
   SELF_ABORT_EXIT_CODES,
   OOM_FLAG_BLIND_NOTE,
+  STICKY_OOM_NOTE,
   buildDockerKeptReasonSnippet,
   getDockerCommand,
   getDockerSpawnOptions,

@@ -524,6 +524,10 @@ fn real_docker_stop_timeout_flag_kills_after_the_shorter_period() {
         "137"
     );
     assert!(!docker(&["logs", &name.0]).1.contains("cleanup-done"));
+    let status = home.cli(&["--status", &name.0, "--output-format", "json"]);
+    assert!(status.status.success());
+    let record: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(record["exitReason"], "stopped by request (SIGKILL)");
 }
 
 #[test]
@@ -601,7 +605,7 @@ fn docker_resume_reloads_environment_and_keeps_hardening() {
     assert!(!String::from_utf8_lossy(&status.stdout).contains("one=draft"));
     std::fs::write(&env_file, "FROM_FILE=second-file\n").unwrap();
     let launched = home.cli_env(
-        &["--resume", &name.0],
+        &["--resume", &name.0, "--force-snapshot"],
         &[("FROM_HOST", "second-host"), ("INLINE", "second-inline")],
     );
     assert!(
@@ -622,6 +626,61 @@ fn docker_resume_reloads_environment_and_keeps_hardening() {
     }
     docker(&["rm", "-f", &resumed.0]);
     docker(&["image", "rm", &format!("start-command-resume/{}:1", name.0)]);
+}
+
+#[test]
+fn docker_resumes_in_place_with_creation_environment() {
+    if !docker_ready() {
+        return;
+    }
+    let home = Home::new();
+    let name = Container(format!("t277-rust-{}", std::process::id()));
+    let env_file = home.0.path().join("worker.env");
+    std::fs::write(&env_file, "FROM_FILE=original\n").unwrap();
+    let launched = home.cli_env(
+        &[
+            "-i",
+            "docker",
+            "-d",
+            "--keep-container",
+            "--image",
+            IMAGE,
+            "--session",
+            &name.0,
+            "--env",
+            "FROM_HOST",
+            "--env-file",
+            env_file.to_str().unwrap(),
+            "--",
+            r#"printf saved > /test-277"#,
+        ],
+        &[("FROM_HOST", "original")],
+    );
+    assert!(
+        launched.status.success(),
+        "{}",
+        String::from_utf8_lossy(&launched.stderr)
+    );
+    assert_eq!(docker(&["wait", &name.0]).1, "0");
+    let original = docker(&["inspect", "-f", "{{.Id}}", &name.0]).1;
+    std::fs::write(&env_file, "FROM_FILE=edited\n").unwrap();
+    let resumed = home.cli_env(
+        &[
+            "--resume", &name.0, "--",
+            r#"printf "%s:%s:%s:%s\n" "$(cat /test-277)" "$FROM_HOST" "$FROM_FILE" "$START_ATTEMPT""#,
+        ],
+        &[("FROM_HOST", "edited")],
+    );
+    assert!(
+        resumed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+    assert_eq!(docker(&["wait", &name.0]).1, "0");
+    assert_eq!(docker(&["inspect", "-f", "{{.Id}}", &name.0]).1, original);
+    assert!(docker(&["logs", &name.0])
+        .1
+        .contains("saved:original:original:2"));
 }
 
 #[cfg(unix)]

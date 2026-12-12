@@ -42,6 +42,7 @@ function createSnapshotOptionDefaults() {
     removeOriginalAfter: null,
     snapshotSizeHint: null,
     snapshotPrepare: null,
+    forceSnapshot: false,
   };
 }
 
@@ -97,6 +98,10 @@ function parseValue(flag, value) {
  */
 function parse(args, index, options) {
   const arg = args[index];
+  if (arg === '--force-snapshot') {
+    options.forceSnapshot = true;
+    return 1;
+  }
   const equals = arg.indexOf('=');
   const flag = equals === -1 ? arg : arg.slice(0, equals);
   const field = FIELDS[flag];
@@ -132,6 +137,9 @@ function hasValue(value) {
  */
 function validate(options, env = process.env) {
   if (!hasValue(options.resume)) {
+    if (options.forceSnapshot) {
+      throw new Error('--force-snapshot is only valid with --resume');
+    }
     for (const [flag, field] of Object.entries(FIELDS)) {
       if (hasValue(options[field])) {
         throw new Error(`${flag} is only valid with --resume`);
@@ -156,6 +164,7 @@ function validate(options, env = process.env) {
  */
 function snapshotResumeSettings(options = {}) {
   return {
+    force: options.forceSnapshot === true,
     waitSeconds: options.snapshotWait ?? 0,
     diskWaitSeconds: options.snapshotDiskWait ?? 0,
     sizeHint: options.snapshotSizeHint ?? null,

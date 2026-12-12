@@ -69,6 +69,7 @@ extern "C" fn signal_handler(sig: i32) {
         return;
     }
 
+    crate::interactive_terminal::restore_on_signal();
     // Try to clean up the current execution record
     cleanup_execution_on_signal(sig, exit_code);
 

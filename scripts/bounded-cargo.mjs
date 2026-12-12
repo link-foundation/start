@@ -17,11 +17,15 @@ const target = resolve(root, '.cargo-target');
 const lock = resolve(root, '.cargo-target.lock');
 const limit = Number(process.env.START_CARGO_MAX_GIB || 4) * 1024 ** 3;
 const memory = Number(process.env.START_CARGO_MEMORY_GIB || 2) * 1024 ** 3;
+const jobs = Number(process.env.CARGO_BUILD_JOBS || 2);
 if (!Number.isFinite(limit) || limit <= 0) {
   throw new Error('START_CARGO_MAX_GIB must be positive and finite');
 }
 if (!Number.isFinite(memory) || memory <= 0) {
   throw new Error('START_CARGO_MEMORY_GIB must be positive and finite');
+}
+if (jobs !== 1 && jobs !== 2) {
+  throw new Error('CARGO_BUILD_JOBS must be 1 or 2 for bounded builds');
 }
 function diskUsage(path) {
   try {
@@ -54,7 +58,7 @@ try {
     separator < 0 ? cargoArguments.length : separator,
     0,
     '-j',
-    '2'
+    String(jobs)
   );
   const command = process.platform === 'linux' ? 'prlimit' : 'cargo';
   const args =

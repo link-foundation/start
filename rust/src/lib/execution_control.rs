@@ -728,7 +728,9 @@ fn has_kill_recovery(record: &ExecutionRecord) -> bool {
 /// (issue #176), and for a paused container, whose stop is never a crash
 /// (issue #263).
 fn tracks_stop_intent(record: &ExecutionRecord) -> bool {
-    has_kill_recovery(record) || record.options.get("paused").and_then(Value::as_bool) == Some(true)
+    record.options.get("isolated").and_then(Value::as_str) == Some("docker")
+        || has_kill_recovery(record)
+        || record.options.get("paused").and_then(Value::as_bool) == Some(true)
 }
 
 /// Record that a stop was requested, for sessions with launch-time kill
@@ -769,15 +771,18 @@ fn restore_stop_requested(
     record: &mut ExecutionRecord,
     previous: Option<Value>,
 ) {
-    if !tracks_stop_intent(record) {
+    let Some(mut current) = store.get(&record.uuid) else {
+        return;
+    };
+    if current.options.get("stopRequestedAt") != record.options.get("stopRequestedAt") {
         return;
     }
     match previous {
-        Some(value) => record.options.insert("stopRequestedAt".to_string(), value),
-        None => record.options.remove("stopRequestedAt"),
+        Some(value) => current.options.insert("stopRequestedAt".to_string(), value),
+        None => current.options.remove("stopRequestedAt"),
     };
     // Best effort, see mark_stop_requested.
-    let _ = store.save(record);
+    let _ = store.save(&current);
 }
 
 pub fn control_execution_with_runner<R: CommandRunner>(

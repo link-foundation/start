@@ -268,6 +268,18 @@ pub fn signal_name_for_exit_code(exit_code: Option<i32>) -> Option<String> {
         .map(|(_, name)| name.to_string())
 }
 
+/// Preserve the shell's conventional signal exit status.
+pub fn child_status_code(status: std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::ExitStatusExt;
+        if let Some(signal) = status.signal() {
+            return 128 + signal;
+        }
+    }
+    status.code().unwrap_or(1)
+}
+
 /// Resolve the best available hint for why an execution ended.
 ///
 /// Precedence: the log marker (evidence written by the command itself), then
@@ -279,9 +291,54 @@ pub fn resolve_exit_reason(
     oom_killed: Option<bool>,
     oom_kills: Option<u64>,
 ) -> Option<String> {
+    let _ = (oom_killed, oom_kills);
+    resolve_exit_reason_with_stop(exit_code, log_tail, None, None)
+}
+
+pub fn resolve_record_exit_reason(
+    record: &crate::execution_store::ExecutionRecord,
+    log_tail: Option<&str>,
+) -> Option<String> {
+    resolve_exit_reason_with_stop(
+        record.exit_code,
+        log_tail,
+        record
+            .options
+            .get("stopRequestedAt")
+            .and_then(serde_json::Value::as_str),
+        record
+            .end_time_source
+            .as_deref()
+            .filter(|source| {
+                *source == crate::detached_finalize::END_TIME_SOURCE_DOCKER_FINISHED_AT
+            })
+            .and(record.end_time.as_deref()),
+    )
+}
+
+pub fn resolve_exit_reason_with_stop(
+    exit_code: Option<i32>,
+    log_tail: Option<&str>,
+    stop_requested_at: Option<&str>,
+    finished_at: Option<&str>,
+) -> Option<String> {
     let (main_oom, daemon_restart) = crate::exit_evidence::from_log(log_tail);
     if daemon_restart {
         return Some("killed (docker daemon restart)".into());
+    }
+    let signal = signal_name_for_exit_code(exit_code);
+    let timestamp = |value: &str| chrono::DateTime::parse_from_rfc3339(value).ok();
+    if matches!(signal.as_deref(), Some("SIGTERM" | "SIGKILL"))
+        && !(main_oom && exit_code == Some(137))
+        && stop_requested_at
+            .and_then(timestamp)
+            .is_some_and(|requested| {
+                finished_at
+                    .and_then(timestamp)
+                    .is_none_or(|finished| requested <= finished)
+            })
+    {
+        return signal.map(|name| format!("stopped by request ({})", name));
     }
     if let Some(reason) =
         detect_exit_reason(log_tail).filter(|r| !r.contains("kernel-oom-killer") || main_oom)
@@ -289,12 +346,11 @@ pub fn resolve_exit_reason(
         return Some(reason);
     }
 
-    let _ = (oom_killed, oom_kills);
     if main_oom && exit_code.is_none_or(|code| code < 0 || code == 137) {
         return Some(CGROUP_OOM_EXIT_REASON.to_string());
     }
 
-    signal_name_for_exit_code(exit_code).map(|name| {
+    signal.map(|name| {
         format!(
             "signal ({}{})",
             name,

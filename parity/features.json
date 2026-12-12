@@ -312,12 +312,15 @@
           "js/src/lib/docker-isolation.js",
           "js/src/lib/command-builder.js",
           "js/src/lib/screen-isolation.js",
-          "js/src/lib/shell-utils.js"
+          "js/src/lib/shell-utils.js",
+          "js/src/lib/interactive-terminal.js"
         ],
         "tests": [
           "js/test/isolation.js",
           "js/test/isolation-stacking.js",
-          "js/test/regression-236.js"
+          "js/test/regression-236.js",
+          "js/test/echo-integration.js",
+          "js/test/regression-281.js"
         ]
       },
       "rust": {
@@ -326,12 +329,14 @@
           "rust/src/lib/isolation_docker.rs",
           "rust/src/lib/isolation_cases.rs",
           "rust/src/lib/isolation_screen.rs",
-          "rust/src/lib/isolation_shell.rs"
+          "rust/src/lib/isolation_shell.rs",
+          "rust/src/lib/interactive_terminal.rs"
         ],
         "tests": [
           "rust/tests/isolation.rs",
           "rust/tests/isolation_unit.rs",
-          "rust/tests/regression_236.rs"
+          "rust/tests/regression_236.rs",
+          "rust/tests/regression_281.rs"
         ]
       },
       "manualRust": [
@@ -409,6 +414,15 @@
             "https://github.com/link-foundation/meta-language/issues/211",
             "https://github.com/link-foundation/meta-language/issues/212"
           ]
+        },
+        {
+          "path": "rust/src/lib/interactive_terminal.rs",
+          "reason": "Bun.Terminal and node-pty have no portable translation to Rust. The Unix adapter configures a controlling PTY, terminal attributes and I/O using libc, and captures the final alternate screen with vt100 and vte.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/223",
+            "https://github.com/link-foundation/meta-language/issues/207"
+          ]
         }
       ],
       "translationBlockers": [
@@ -465,6 +479,24 @@
           "source": "js/src/lib/isolation.js",
           "line": 50,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
+        },
+        {
+          "construct": "CommonJS and native Node/Bun adapters",
+          "source": "js/src/lib/interactive-terminal.js",
+          "line": 27,
+          "issue": "https://github.com/link-foundation/meta-language/issues/222"
+        },
+        {
+          "construct": "async/await scheduling",
+          "source": "js/src/lib/interactive-terminal.js",
+          "line": 94,
+          "issue": "https://github.com/link-foundation/meta-language/issues/223"
+        },
+        {
+          "construct": "callbacks and closures",
+          "source": "js/src/lib/interactive-terminal.js",
+          "line": 33,
+          "issue": "https://github.com/link-foundation/meta-language/issues/207"
         }
       ],
       "golden": {
@@ -670,7 +702,8 @@
           "js/test/docker-autoremove.js",
           "js/test/command-builder-docker-cleanup.js",
           "js/test/regression-230.js",
-          "js/test/regression-265.js"
+          "js/test/regression-265.js",
+          "js/test/regression-281.js"
         ]
       },
       "rust": {
@@ -1310,7 +1343,8 @@
           "js/test/execution-control.js",
           "js/test/execution-attach.js",
           "js/test/regression-263.js",
-          "js/test/regression-265.js"
+          "js/test/regression-265.js",
+          "js/test/regression-281.js"
         ]
       },
       "rust": {
@@ -1501,7 +1535,8 @@
           "js/test/docker-command-handoff.js",
           "js/test/docker-snapshot-safety.js",
           "js/test/regression-224.js",
-          "js/test/regression-265.js"
+          "js/test/regression-265.js",
+          "js/test/regression-281.js"
         ]
       },
       "rust": {
@@ -2124,7 +2159,9 @@
           "js/test/regression-225.js",
           "js/test/regression-226.js",
           "js/test/regression-241.js",
-          "js/test/regression-243.js"
+          "js/test/regression-243.js",
+          "js/test/regression-265.js",
+          "js/test/regression-281.js"
         ]
       },
       "rust": {
@@ -2149,7 +2186,8 @@
           "rust/tests/regression_226.rs",
           "rust/tests/regression_231.rs",
           "rust/tests/regression_241.rs",
-          "rust/tests/regression_243.rs"
+          "rust/tests/regression_243.rs",
+          "rust/tests/regression_265.rs"
         ]
       },
       "manualRust": [

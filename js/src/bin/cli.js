@@ -37,6 +37,7 @@ const { dispatchQueryCommand, hasQueryMode } = require('../lib/query-commands');
 const { printVersion } = require('../lib/version');
 const { createStartBlock, createFinishBlock } = require('../lib/output-blocks');
 const { runWithBunSpawn, runWithNodeSpawn } = require('../lib/spawn-helpers');
+const { hasInteractiveTerminal } = require('../lib/interactive-terminal');
 const { resolveChildExitCode } = require('../lib/exit-reason');
 const { printUsage } = require('../lib/usage');
 const { buildDisplayCommand, getCommandName } = require('../lib/shell-utils');
@@ -293,7 +294,6 @@ let launch = null;
       )
     );
   }
-  // Check if running in isolation mode or with user isolation
   if (hasIsolation(wrapperOptions) || wrapperOptions.user) {
     await runWithIsolation(
       wrapperOptions,
@@ -302,7 +302,7 @@ let launch = null;
       sessionId
     );
   } else {
-    if (useCommandStream) {
+    if (useCommandStream && !hasInteractiveTerminal()) {
       await runDirectWithCommandStream(
         command,
         parsedCommand,
@@ -333,7 +333,6 @@ async function runWithIsolation(
   const startTime = getTimestamp();
   const startTimeMs = Date.now();
 
-  // Use default Docker image if docker isolation is selected but no image specified
   let effectiveImage = options.image;
   if (environment === 'docker' && !effectiveImage) {
     effectiveImage = getDefaultDockerImage();

@@ -1,0 +1,185 @@
+const { describe, it, expect } = require('bun:test');
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { formatKeptReason } = require('../src/lib/detached-finalize');
+const { resolveExitReason } = require('../src/lib/exit-reason');
+const { buildResumePlan, ResumeMode } = require('../src/lib/execution-resume');
+const { preflightSnapshot } = require('../src/lib/docker-snapshot-safety');
+const { canRunLinuxDockerImages } = require('../src/lib/isolation');
+
+const experiment = path.resolve(__dirname, '../../experiments/issue-280');
+const available = (command, arg) => spawnSync(command, [arg]).status === 0;
+const screenVersion = spawnSync('screen', ['-v'], { encoding: 'utf8' });
+const python =
+  process.platform !== 'win32' && available('python3', '--version');
+
+describe('issues #277–279: resume and exit evidence', () => {
+  it('only uses a snapshot when the operation requires it', () => {
+    const record = {
+      uuid: 'demo',
+      command: 'echo first',
+      options: {
+        isolated: 'docker',
+        isolationMode: 'detached',
+        sessionName: 'demo-session',
+        commandHandoff: true,
+        env: ['FROM_HOST'],
+        envFiles: ['/worker.env'],
+      },
+    };
+    const stopped = { state: 'stopped', alive: false };
+    for (const command of [null, 'echo second']) {
+      expect(buildResumePlan(record, command, stopped, null).mode).toBe(
+        ResumeMode.DOCKER_START
+      );
+    }
+    record.options.forceSnapshot = true;
+    expect(buildResumePlan(record, null, stopped, null).mode).toBe(
+      ResumeMode.DOCKER_SNAPSHOT
+    );
+  });
+
+  it('reports the invisible daemon path when a required snapshot cannot measure it', () => {
+    const runner = (command, args) => ({
+      success: true,
+      stdout: args[0] === 'info' ? '{"DockerRootDir":"/daemon-data"}\n' : '0\n',
+    });
+    const error = Object.assign(new Error('permission denied'), {
+      code: 'EACCES',
+    });
+    expect(() =>
+      preflightSnapshot('demo', runner, {
+        freeBytes: () => {
+          throw error;
+        },
+        sizeHint: 0,
+      })
+    ).toThrow(/daemon.*root.*not visible.*client/i);
+  });
+
+  it('uses the same outcome for a kept container and its stopped execution', () => {
+    const first = '2026-12-09T15:24:39.000Z';
+    const stopRequestedAt = '2026-12-09T18:00:14.870Z';
+    const finishedAt = '2026-12-09T18:00:25.123Z';
+    const firstSecond = Date.parse(first) / 1000;
+    const finalSecond = Math.floor(Date.parse(finishedAt) / 1000);
+    const reason = formatKeptReason({
+      exitCode: 137,
+      oomKilled: true,
+      sample: `104857600 100663296 1 1 ${firstSecond} ${finalSecond} ${firstSecond}`,
+      stopRequestedAt,
+      finishedAt,
+    });
+    expect(reason).toContain('stopped by request (SIGKILL)');
+    expect(reason).toContain(
+      'container-wide, sticky flag without exit-time attribution'
+    );
+    expect(reason).toContain(`first observed at ${first}`);
+    const evidence = {
+      exitCode: 137,
+      oomKilled: true,
+      stopRequestedAt,
+      finishedAt,
+    };
+    expect(
+      resolveExitReason({ ...evidence, exitEvidence: { mainOom: true } })
+    ).toBe('memory-exhaustion (cgroup-oom-killer)');
+    expect(
+      resolveExitReason({ ...evidence, exitEvidence: { daemonRestart: true } })
+    ).toBe('killed (docker daemon restart)');
+    expect(
+      resolveExitReason({
+        ...evidence,
+        stopRequestedAt: '2026-12-09T18:00:26.000Z',
+      })
+    ).toBe('signal (SIGKILL; cause unknown)');
+    expect(resolveExitReason({ ...evidence, exitCode: 143 })).toBe(
+      'stopped by request (SIGTERM)'
+    );
+  });
+});
+
+describe('issue #280: interactive command in a real caller terminal', () => {
+  const cli = path.resolve(__dirname, '../src/bin/cli.js');
+  const app = path.join(experiment, 'tui.sh');
+  for (const [mode, enabled, args, script] of [
+    ['direct', true, [], app],
+    [
+      'screen',
+      /Screen version/i.test(`${screenVersion.stdout}${screenVersion.stderr}`),
+      ['-i', 'screen'],
+      app,
+    ],
+    ['tmux', available('tmux', '-V'), ['-i', 'tmux'], app],
+    [
+      'docker',
+      python && canRunLinuxDockerImages(),
+      [
+        '-i',
+        'docker',
+        '--image',
+        'alpine:3.23',
+        '--always-cleanup-container',
+        '--volume',
+        `${experiment}:/fixture:ro`,
+      ],
+      '/fixture/tui.sh',
+    ],
+  ]) {
+    it.skipIf(!python || !enabled)(
+      `preserves the live viewport, input and final frame in ${mode}`,
+      () => {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-pty-'));
+        const transcript = path.join(root, 'transcript.log');
+        const env = {
+          ...process.env,
+          START_APP_FOLDER: path.join(root, 'app'),
+          START_LOG_DIR: path.join(root, 'logs'),
+          START_DISABLE_AUTO_ISSUE: '1',
+          START_DISABLE_LOG_UPLOAD: '1',
+          TMUX_TMPDIR: root,
+          SCREENDIR: path.join(root, 'screen'),
+        };
+        delete env.TMUX;
+        delete env.STY;
+        fs.mkdirSync(env.SCREENDIR, { mode: 0o700 });
+        try {
+          const result = spawnSync(
+            'python3',
+            [
+              path.join(experiment, 'probe.py'),
+              '--transcript',
+              transcript,
+              '--',
+              process.execPath,
+              cli,
+              ...args,
+              '--',
+              'env',
+              'sh',
+              script,
+            ],
+            { encoding: 'utf8', env }
+          );
+          expect(
+            result.status,
+            [
+              result.stderr,
+              fs.existsSync(transcript)
+                ? fs.readFileSync(transcript, 'utf8').slice(-4000)
+                : '',
+            ].join('\n')
+          ).toBe(0);
+        } finally {
+          if (mode === 'tmux') {
+            spawnSync('tmux', ['kill-server'], { env });
+          }
+          fs.rmSync(root, { recursive: true, force: true });
+        }
+      },
+      35000
+    );
+  }
+});

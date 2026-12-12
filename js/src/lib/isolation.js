@@ -1,7 +1,13 @@
 /** Isolation Runners for start-command (screen, tmux, docker, ssh) */
 
 const { execFileSync, execSync, spawn, spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 const { generateSessionName } = require('./args-parser');
+const {
+  hasInteractiveTerminal,
+  spawnInteractiveTerminal,
+} = require('./interactive-terminal');
 // Debug mode from environment
 const DEBUG =
   process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
@@ -15,6 +21,7 @@ const {
 } = require('./screen-isolation');
 const {
   appendLogFile,
+  getTempDir,
   shellQuote,
   wrapCommandWithLogFooter,
 } = require('./isolation-log-utils');
@@ -327,26 +334,35 @@ function runInTmux(command, options = {}) {
               shell,
               keepAlive: options.keepAlive,
             });
-        execFileSync('tmux', ['new-session', '-d', '-s', sessionName, shell], {
-          stdio: 'inherit',
-        });
+        // Keep setup on one server connection while a previous empty server
+        // can be exiting, and install the log pipe before running the command.
         execFileSync(
           'tmux',
           [
+            'new-session',
+            '-d',
+            '-s',
+            sessionName,
+            shell,
+            ';',
             'pipe-pane',
             '-t',
-            sessionName,
+            `=${sessionName}:`,
             '-o',
             `cat >> ${shellQuote(options.logPath)}`,
+            ';',
+            'send-keys',
+            '-l',
+            '-t',
+            `=${sessionName}:`,
+            loggedCommand,
+            ';',
+            'send-keys',
+            '-t',
+            `=${sessionName}:`,
+            'C-m',
           ],
           { stdio: 'inherit' }
-        );
-        execFileSync(
-          'tmux',
-          ['send-keys', '-t', sessionName, loggedCommand, 'C-m'],
-          {
-            stdio: 'inherit',
-          }
         );
       } else {
         execFileSync(
@@ -379,15 +395,51 @@ function runInTmux(command, options = {}) {
       }
 
       return new Promise((resolve) => {
-        const child = spawn(
-          'tmux',
-          ['new-session', '-s', sessionName, effectiveCommand],
-          {
-            stdio: 'inherit',
+        const interactive = hasInteractiveTerminal();
+        const exitDir = interactive
+          ? fs.mkdtempSync(path.join(getTempDir('isolation', 'tmux'), 'exit-'))
+          : null;
+        const exitFile = exitDir && path.join(exitDir, 'code');
+        const paneLog =
+          interactive && (options.logPath || path.join(exitDir, 'output'));
+        const offset =
+          paneLog && fs.existsSync(paneLog) ? fs.statSync(paneLog).size : 0;
+        const paneCommand = interactive
+          ? `tmux set-option status off; tmux pipe-pane ${shellQuote(`exec cat >> ${shellQuote(paneLog)}`)}; ` +
+            `( ${effectiveCommand}\n); printf '%s\\n' $? > ${shellQuote(exitFile)}`
+          : effectiveCommand;
+        const args = ['new-session', '-s', sessionName, paneCommand];
+        let child;
+        try {
+          child = interactive
+            ? spawnInteractiveTerminal('tmux', args, {
+                frameLog: { path: paneLog, start: offset },
+              })
+            : spawn('tmux', args, { stdio: 'inherit' });
+        } catch (error) {
+          if (exitDir) {
+            fs.rmSync(exitDir, { recursive: true, force: true });
           }
-        );
+          throw error;
+        }
 
-        child.on('exit', (code) => {
+        child.on('exit', (clientCode) => {
+          let code = clientCode;
+          if (exitFile) {
+            try {
+              const status = Number.parseInt(
+                fs.readFileSync(exitFile, 'utf8'),
+                10
+              );
+              if (!Number.isNaN(status)) {
+                code = status;
+              }
+            } catch {
+              // The client may have detached while the pane was still running.
+            } finally {
+              fs.rmSync(exitDir, { recursive: true, force: true });
+            }
+          }
           resolve({
             success: code === 0,
             sessionName,
@@ -501,7 +553,12 @@ function runInSsh(command, options = {}) {
         : useExplicitShell
           ? [sshTarget, useExplicitShell, ...extraFlags, '-c', command]
           : [sshTarget, command];
-      const sshArgs = [...sendEnv, ...remoteArgs];
+      const interactive = hasInteractiveTerminal();
+      const sshArgs = [
+        ...(interactive ? ['-t'] : []),
+        ...sendEnv,
+        ...remoteArgs,
+      ];
 
       if (DEBUG) {
         console.log(`[DEBUG] Running: ssh ${sshArgs.join(' ')}`);
@@ -509,10 +566,15 @@ function runInSsh(command, options = {}) {
       }
 
       return new Promise((resolve) => {
-        const child = spawn('ssh', sshArgs, {
-          stdio: 'inherit',
-          env: options.nestedDockerEnv,
-        });
+        const child = interactive
+          ? spawnInteractiveTerminal('ssh', sshArgs, {
+              env: options.nestedDockerEnv,
+              logPath: options.logPath,
+            })
+          : spawn('ssh', sshArgs, {
+              stdio: 'inherit',
+              env: options.nestedDockerEnv,
+            });
 
         child.on('exit', (code) => {
           resolve({

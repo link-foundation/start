@@ -28,12 +28,14 @@ use crate::isolation::IsolationOptions;
 /// Node/V8 prints `FATAL ERROR: Reached heap limit ...` and aborts long before
 /// the container limit is reached, so the kernel never OOM-kills anything and
 /// `State.OOMKilled` stays `false` (issue #165).
-const SELF_ABORT_EXIT_CODES: [i32; 2] = [134, 139];
+pub(crate) const SELF_ABORT_EXIT_CODES: [i32; 2] = [134, 139];
 
 /// Appended to the kept-container reason for a self-abort exit code, so the
 /// footer stops asserting the opposite of the `FATAL ERROR` printed a few lines
 /// above it. The footer is the string downstream tooling greps.
-const OOM_FLAG_BLIND_NOTE: &str = "a runtime self-abort on its own memory limit is invisible to this flag - check the log above for a fatal memory marker";
+pub(crate) const OOM_FLAG_BLIND_NOTE: &str = "a runtime self-abort on its own memory limit is invisible to this flag - check the log above for a fatal memory marker";
+pub(crate) const STICKY_OOM_NOTE: &str =
+    "container-wide, sticky flag without exit-time attribution";
 
 /// Shell fragment computing `$__start_command_reason` for the kept footer.
 pub(crate) fn build_docker_kept_reason_snippet() -> String {
@@ -42,7 +44,8 @@ pub(crate) fn build_docker_kept_reason_snippet() -> String {
         .map(|code| code.to_string())
         .collect();
     format!(
-        "__start_command_reason=\"exitCode=$__start_command_exit oomKilled=$__start_command_oom\"; case \"$__start_command_exit\" in {}) [ \"$__start_command_oom\" = true ] || __start_command_reason=\"$__start_command_reason ({})\";; esac",
+        "__start_command_reason=\"exitCode=$__start_command_exit oomKilled=$__start_command_oom\"; if [ \"$__start_command_oom\" = true ]; then __start_command_reason=\"$__start_command_reason ({})\"; else case \"$__start_command_exit\" in {}) __start_command_reason=\"$__start_command_reason ({})\";; esac; fi",
+        STICKY_OOM_NOTE,
         codes.join("|"),
         OOM_FLAG_BLIND_NOTE
     )
@@ -426,11 +429,19 @@ pub(crate) fn remove_docker_container(container_name: &str, log_path: Option<&Pa
     }
 }
 
-fn build_docker_kept_log_snippet(container_name: &str, quoted_log_path: &str) -> String {
+fn build_docker_kept_log_snippet(
+    container_name: &str,
+    quoted_log_path: &str,
+    execution_id: Option<&str>,
+    attempt: Option<u64>,
+) -> String {
     let quoted_name = shell_quote(container_name);
+    let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("start"));
     format!(
-        "{}; printf '\\nContainer kept for investigation: %s\\nReason: %s\\nRe-enter while running: $ --attach %s\\nContinue the stored command: $ --resume %s\\nRun another command (legacy containers snapshot the filesystem into a new container): $ --resume %s -- <command>\\nRemove when done: docker rm -f %s\\n' {} \"$__start_command_reason\" {} {} {} {} >> {}",
+        "{}; __start_command_attribution=$({} {} {} {} {} \"$__start_command_exit\" \"$__start_command_oom\" \"$__start_command_finished\" \"$__start_command_cgroup\" 2>/dev/null); printf '\\nContainer kept for investigation: %s\\nReason: %s\\nRe-enter while running: $ --attach %s\\nContinue the stored command: $ --resume %s\\nRun another command (legacy containers snapshot the filesystem into a new container): $ --resume %s -- <command>\\nRemove when done: docker rm -f %s\\n' {} \"${{__start_command_attribution:-$__start_command_reason}}\" {} {} {} {} >> {}",
         build_docker_kept_reason_snippet(),
+        shell_quote(&executable.to_string_lossy()), crate::detached_finalize::INTERNAL_KEPT_REASON,
+        shell_quote(execution_id.unwrap_or("")), shell_quote(&attempt.map(|number| number.to_string()).unwrap_or_default()), quoted_log_path,
         quoted_name, quoted_name, quoted_name, quoted_name, quoted_name, quoted_log_path
     )
 }
@@ -581,7 +592,12 @@ pub fn build_detached_docker_completion_script_with(
             "{}; {}; {}",
             build_docker_post_mortem_snippet(container_name, quoted_log_path),
             memory,
-            build_docker_kept_log_snippet(container_name, quoted_log_path)
+            build_docker_kept_log_snippet(
+                container_name,
+                quoted_log_path,
+                execution_id,
+                watcher.attempt_number
+            )
         );
         match policy {
             DockerContainerCleanupPolicy::Always => exited.push(remove),
@@ -711,14 +727,30 @@ pub(crate) fn start_detached_docker_completion_watcher_with(
         .map_err(|error| error.to_string())
 }
 
-pub(crate) struct AttachedDockerChild {
+pub(crate) enum AttachedDockerChild {
+    #[cfg(unix)]
+    Terminal(crate::interactive_terminal::TerminalChild),
+    Piped(AttachedDockerPipes),
+}
+
+pub(crate) struct AttachedDockerPipes {
     child: Child,
     stdout_thread: Option<thread::JoinHandle<()>>,
     stderr_thread: Option<thread::JoinHandle<()>>,
 }
 
 impl AttachedDockerChild {
-    pub(crate) fn wait(mut self) -> std::io::Result<ExitStatus> {
+    pub(crate) fn wait(self) -> std::io::Result<ExitStatus> {
+        match self {
+            #[cfg(unix)]
+            Self::Terminal(child) => child.wait(),
+            Self::Piped(child) => child.wait(),
+        }
+    }
+}
+
+impl AttachedDockerPipes {
+    fn wait(mut self) -> std::io::Result<ExitStatus> {
         let status = self.child.wait();
         if let Some(handle) = self.stdout_thread.take() {
             let _ = handle.join();
@@ -737,6 +769,15 @@ pub(crate) fn spawn_attached_docker(
 ) -> std::io::Result<AttachedDockerChild> {
     let mut command = Command::new(docker_command());
     crate::docker_launch_options::set_client_environment(&mut command, env);
+    #[cfg(unix)]
+    if crate::interactive_terminal::available() {
+        return crate::interactive_terminal::TerminalChild::spawn(
+            command.args(args),
+            log_path.map(PathBuf::as_path),
+            None,
+        )
+        .map(AttachedDockerChild::Terminal);
+    }
     if log_path.is_none() {
         let child = command
             .args(args)
@@ -744,11 +785,11 @@ pub(crate) fn spawn_attached_docker(
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit())
             .spawn()?;
-        return Ok(AttachedDockerChild {
+        return Ok(AttachedDockerChild::Piped(AttachedDockerPipes {
             child,
             stdout_thread: None,
             stderr_thread: None,
-        });
+        }));
     }
 
     let mut child = command
@@ -807,11 +848,11 @@ pub(crate) fn spawn_attached_docker(
         }));
     }
 
-    Ok(AttachedDockerChild {
+    Ok(AttachedDockerChild::Piped(AttachedDockerPipes {
         child,
         stdout_thread,
         stderr_thread,
-    })
+    }))
 }
 
 #[cfg(test)]

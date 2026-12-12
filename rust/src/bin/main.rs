@@ -7,9 +7,8 @@
 //! - Automatic failure reporting (GitHub issues)
 
 use std::env;
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
-use std::process::{self, Command, Stdio};
+use std::process::{self, Command};
 
 // Non-panicking print macros: a closed stdout pipe must not abort (issue #222)
 use start_command::{
@@ -135,6 +134,12 @@ fn main() {
     // not part of the CLI surface, and it must never print anything.
     if args.first().map(String::as_str) == Some(INTERNAL_FINALIZE_FLAG) {
         run_internal_finalize(&args[1..]);
+        return;
+    }
+    if args.first().map(String::as_str)
+        == Some(start_command::detached_finalize::INTERNAL_KEPT_REASON)
+    {
+        start_command::detached_finalize::print_kept_reason(&args[1..]);
         return;
     }
     if args.first().map(String::as_str)
@@ -784,117 +789,25 @@ fn run_direct(
     log_content.push_str(&format!("{}\n\n", "=".repeat(50)));
     let tracked = execution_store.as_ref().map(|_| &execution_record);
     write_launch_log(&log_file_path, &log_content, launch, tracked);
-    let header_len = log_content.len();
-
-    // Execute the command with piped stdout/stderr so we can capture and display output
-    // Using spawn() instead of output() to stream data in real-time (Issue #57)
-    let mut child = match Command::new(&shell)
+    let mut child = Command::new(&shell);
+    child
         .args(&shell_args)
-        .envs(direct_execution_env(session_id, launch))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-    {
-        Ok(child) => child,
-        Err(e) => {
-            let error_msg = format!("Error executing command: {}", e);
-            log_content.push_str(&format!("\n{}\n", error_msg));
-            eprintln!("\n{}", error_msg);
-
-            let end_time = get_timestamp();
-            log_content.push_str(&format!("\n{}\n", "=".repeat(50)));
-            log_content.push_str(&format!("Finished: {}\n", end_time));
-            log_content.push_str("Exit Code: 1\n");
-
-            // The header is already in the log (after any earlier attempts).
-            append_log_file(&log_file_path, &log_content[header_len..]);
-
-            let duration_ms = start_instant.elapsed().as_secs_f64() * 1000.0;
-            println!();
-            println!(
-                "{}",
-                create_finish_block(&FinishBlockOptions {
-                    session_id,
-                    timestamp: &end_time,
-                    exit_code: 1,
-                    log_path: &log_file_path.to_string_lossy(),
-                    duration_ms: Some(duration_ms),
-                    result_message: None,
-                    extra_lines: None,
-                    style: None,
-                    width: None,
-                })
-            );
-
-            process::exit(1);
-        }
+        .envs(direct_execution_env(session_id, launch));
+    let status = if start_command::interactive_terminal::available() {
+        start_command::interactive_terminal::run(&mut child, Some(&log_file_path), None)
+    } else {
+        start_command::isolation::isolation_log::run_logged(&mut child, &log_file_path)
     };
-
-    // Read stdout and stderr, displaying and capturing in real-time
-    // Use threads to read both streams concurrently to avoid deadlocks
-    let stdout = child.stdout.take();
-    let stderr = child.stderr.take();
-
-    let stdout_log_path = log_file_path.clone();
-    let stdout_handle = std::thread::spawn(move || {
-        let mut output = String::new();
-        if let Some(stdout) = stdout {
-            let reader = BufReader::new(stdout);
-            for line in reader.lines().map_while(Result::ok) {
-                println!("{}", line);
-                append_log_file(&stdout_log_path, &format!("{}\n", line));
-                output.push_str(&line);
-                output.push('\n');
-            }
-        }
-        output
-    });
-
-    let stderr_log_path = log_file_path.clone();
-    let stderr_handle = std::thread::spawn(move || {
-        let mut output = String::new();
-        if let Some(stderr) = stderr {
-            let reader = BufReader::new(stderr);
-            for line in reader.lines().map_while(Result::ok) {
-                eprintln!("{}", line);
-                append_log_file(&stderr_log_path, &format!("{}\n", line));
-                output.push_str(&line);
-                output.push('\n');
-            }
-        }
-        output
-    });
-
-    // Wait for output threads to complete
-    let stdout_output = stdout_handle.join().unwrap_or_default();
-    let stderr_output = stderr_handle.join().unwrap_or_default();
-
-    // Wait for child process to exit
-    let exit_code = match child.wait() {
-        Ok(status) => status.code().unwrap_or(1),
-        Err(e) => {
-            let error_msg = format!("Error waiting for command: {}", e);
-            log_content.push_str(&format!("\n{}\n", error_msg));
-            append_log_file(&log_file_path, &format!("\n{}\n", error_msg));
-            eprintln!("\n{}", error_msg);
+    let exit_code = match status {
+        Ok(status) => start_command::exit_reason::child_status_code(status),
+        Err(error) => {
+            let message = format!("Error executing command: {}", error);
+            eprintln!("\n{}", message);
+            append_log_file(&log_file_path, &format!("\n{}\n", message));
             1
         }
     };
-
-    // Add captured output to log content
-    if !stdout_output.is_empty() {
-        log_content.push_str(&stdout_output);
-    }
-    if !stderr_output.is_empty() {
-        log_content.push_str(&stderr_output);
-    }
-
     let end_time = get_timestamp();
-
-    // Log footer
-    log_content.push_str(&format!("\n{}\n", "=".repeat(50)));
-    log_content.push_str(&format!("Finished: {}\n", end_time));
-    log_content.push_str(&format!("Exit Code: {}\n", exit_code));
 
     append_log_file(
         &log_file_path,

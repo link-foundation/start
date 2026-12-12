@@ -100,6 +100,9 @@ function archiveAttempt(record) {
     status: record.status,
     exitCode: record.exitCode,
     endTime: record.endTime,
+    ...(record.options?.stopRequestedAt
+      ? { stopRequestedAt: record.options.stopRequestedAt }
+      : {}),
     ...(record.options?.exitEvidence
       ? { exitEvidence: { ...record.options.exitEvidence } }
       : {}),
@@ -170,7 +173,10 @@ function enrichAttemptHistory(record, enrich, bytes) {
         : null;
     const input = {
       ...attempt,
-      options: { exitEvidence: attempt.exitEvidence },
+      options: {
+        exitEvidence: attempt.exitEvidence,
+        stopRequestedAt: attempt.stopRequestedAt,
+      },
     };
     const output = enrich(input, tail);
     delete output.options;

@@ -167,6 +167,10 @@ pub fn resume_execution_with_resources<R: CommandRunner, H: ResumeHooks>(
                 exit_code: None,
             };
         }
+    }
+    if overrides.get("forceSnapshot").and_then(Value::as_bool) == Some(true)
+        || planning_record.options.get("labels") != record.options.get("labels")
+    {
         planning_record
             .options
             .insert("forceSnapshot".into(), json!(true));
@@ -347,6 +351,7 @@ pub fn resume_execution_with_resources<R: CommandRunner, H: ResumeHooks>(
                     disk_wait_seconds: settings.disk_wait_seconds,
                     disk_poll_seconds: settings.disk_poll_seconds,
                     notify: &notify,
+                    local_disk: true,
                     ..Default::default()
                 };
                 let message =

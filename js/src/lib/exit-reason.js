@@ -338,6 +338,17 @@ function resolveExitReason(input) {
   if (evidence.daemonRestart) {
     return 'killed (docker daemon restart)';
   }
+  const signalName = signalNameForExitCode(input.exitCode);
+  const requested = Date.parse(input.stopRequestedAt);
+  const finished = Date.parse(input.finishedAt);
+  if (
+    (signalName === 'SIGTERM' || signalName === 'SIGKILL') &&
+    Number.isFinite(requested) &&
+    (!Number.isFinite(finished) || requested <= finished) &&
+    !isOomKillOfCommand(input)
+  ) {
+    return `stopped by request (${signalName})`;
+  }
   const fromLog = detectExitReason(input.logTail);
   if (
     fromLog &&
@@ -350,7 +361,6 @@ function resolveExitReason(input) {
     return CGROUP_OOM_EXIT_REASON;
   }
 
-  const signalName = signalNameForExitCode(input.exitCode);
   return signalName
     ? `signal (${signalName}${signalName === 'SIGKILL' ? '; cause unknown' : ''})`
     : null;

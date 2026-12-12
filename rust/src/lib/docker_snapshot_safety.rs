@@ -178,11 +178,7 @@ fn default_containerd_root() -> Result<String, String> {
 pub fn df_free_bytes<R: CommandRunner + ?Sized>(runner: &R, root: &str) -> Result<u64, String> {
     let result = runner.run("df", &["-Pk".into(), root.into()]);
     if !result.success {
-        return Err(format!(
-            "Cannot check free disk at {}: {}",
-            root,
-            result.stderr.trim()
-        ));
+        return Err(daemon_root_unavailable(root));
     }
     result
         .stdout
@@ -198,7 +194,12 @@ pub fn preflight_snapshot<R: CommandRunner + ?Sized>(
     name: &str,
     runner: &R,
 ) -> Result<String, String> {
-    preflight_snapshot_with(name, runner, None, &|root| df_free_bytes(runner, root))
+    let options = PreflightOptions {
+        local_disk: true,
+        ..Default::default()
+    };
+    preflight_snapshot_guarded(name, runner, &options, &|root| df_free_bytes(runner, root))
+        .map_err(|error| error.message)
 }
 
 pub fn preflight_snapshot_with<R: CommandRunner + ?Sized>(
@@ -225,6 +226,8 @@ fn monotonic_seconds() -> f64 {
 
 /// Options of the disk preflight (issue #224).
 pub struct PreflightOptions<'a> {
+    /// Validate that the client can see the daemon's storage before using local disk data.
+    pub local_disk: bool,
     /// Writable-layer size to use instead of `docker inspect --size`.
     pub size_hint: Option<u64>,
     /// Re-check free disk this long instead of refusing at once.
@@ -241,6 +244,7 @@ pub struct PreflightOptions<'a> {
 impl Default for PreflightOptions<'_> {
     fn default() -> Self {
         Self {
+            local_disk: false,
             size_hint: None,
             disk_wait_seconds: 0.0,
             disk_poll_seconds: None,
@@ -285,6 +289,7 @@ fn image_store_roots<R: CommandRunner + ?Sized>(
     runner: &R,
     docker: &str,
     containerd_override: Option<&str>,
+    local_disk: bool,
 ) -> Result<Vec<String>, SnapshotFailure> {
     let result = runner.run(
         docker,
@@ -296,6 +301,31 @@ fn image_store_roots<R: CommandRunner + ?Sized>(
         .and_then(Value::as_str)
         .filter(|root| !root.is_empty() && result.success)
         .ok_or("Cannot determine Docker data root; refusing Docker snapshot resume.")?;
+    if local_disk {
+        let context = std::env::var("DOCKER_CONTEXT")
+            .ok()
+            .filter(|value| !value.is_empty());
+        let host = context
+            .is_none()
+            .then(|| std::env::var("DOCKER_HOST").ok())
+            .flatten();
+        let endpoint = host.filter(|host| !host.is_empty()).unwrap_or_else(|| {
+            let mut args = vec!["context".into(), "inspect".into()];
+            args.extend(context);
+            args.extend(["--format".into(), "{{.Endpoints.docker.Host}}".into()]);
+            runner.run(docker, &args).stdout.trim().to_owned()
+        });
+        if ["tcp://", "ssh://", "http://", "https://"]
+            .iter()
+            .any(|prefix| endpoint.to_ascii_lowercase().starts_with(prefix))
+            || info
+                .get("OperatingSystem")
+                .and_then(Value::as_str)
+                .is_some_and(|os| os.to_ascii_lowercase().contains("docker desktop"))
+        {
+            return Err(daemon_root_unavailable(root).into());
+        }
+    }
     let mut roots = vec![root.to_string()];
     if info
         .get("DriverStatus")
@@ -310,6 +340,10 @@ fn image_store_roots<R: CommandRunner + ?Sized>(
         }
     }
     Ok(roots)
+}
+
+fn daemon_root_unavailable(root: &str) -> String {
+    format!("Docker daemon data root {} is not visible from this client. Run --resume on the daemon host to perform the required Docker snapshot disk check.", root)
 }
 
 /// The first root without `required` free bytes, with what it has.
@@ -343,7 +377,7 @@ pub fn preflight_snapshot_guarded<R: CommandRunner + ?Sized>(
 ) -> Result<String, SnapshotFailure> {
     let docker = docker_command().to_string_lossy().to_string();
     let (size, source) = measure_writable_layer(name, runner, &docker, options.size_hint)?;
-    let roots = image_store_roots(runner, &docker, options.containerd_root)?;
+    let roots = image_store_roots(runner, &docker, options.containerd_root, options.local_disk)?;
     let required = size
         .checked_mul(2)
         .and_then(|n| n.checked_add(10 * GIB))

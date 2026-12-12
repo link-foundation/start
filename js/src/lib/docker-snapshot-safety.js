@@ -154,6 +154,25 @@ function imageStoreRoots(runner, docker, options) {
       'Cannot determine Docker data root; refusing Docker snapshot resume.'
     );
   }
+  if (!options.freeBytes) {
+    const context = process.env.DOCKER_CONTEXT;
+    const host = context ? null : process.env.DOCKER_HOST;
+    const endpoint =
+      host ||
+      runner(docker, [
+        'context',
+        'inspect',
+        ...(context ? [context] : []),
+        '--format',
+        '{{.Endpoints.docker.Host}}',
+      ]).stdout?.trim();
+    if (
+      /^(?:tcp|ssh|https?):\/\//i.test(endpoint || '') ||
+      /docker desktop/i.test(info.OperatingSystem || '')
+    ) {
+      throw daemonRootUnavailable(info.DockerRootDir);
+    }
+  }
   const roots = [info.DockerRootDir];
   if (
     JSON.stringify(info.DriverStatus || []).includes(
@@ -165,6 +184,13 @@ function imageStoreRoots(runner, docker, options) {
   return [...new Set(roots)];
 }
 
+function daemonRootUnavailable(root, cause) {
+  return new Error(
+    `Docker daemon data root ${root} is not visible from this client. Run --resume on the daemon host to perform the required Docker snapshot disk check.`,
+    { cause }
+  );
+}
+
 /** @returns {?object} The first root without enough space, or null */
 function findShortRoot(roots, required, free) {
   for (const root of roots) {
@@ -172,6 +198,9 @@ function findShortRoot(roots, required, free) {
     try {
       available = free(root);
     } catch (error) {
+      if (['ENOENT', 'EACCES', 'EPERM', 'ENOTDIR'].includes(error.code)) {
+        throw daemonRootUnavailable(root, error);
+      }
       throw new Error(
         `Cannot check free disk at ${root}: ${error.message}; refusing Docker snapshot resume.`,
         { cause: error }

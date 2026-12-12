@@ -1,0 +1,108 @@
+#![cfg(unix)]
+
+use std::fs;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::Path;
+use std::process::Command;
+
+fn available(binary: &str, version: &str) -> bool {
+    Command::new(binary)
+        .arg(version)
+        .output()
+        .is_ok_and(|output| output.status.success())
+}
+
+#[test]
+fn interactive_commands_preserve_viewport_input_and_final_frame() {
+    if !available("python3", "--version") {
+        eprintln!("Skipping PTY probe: python3 unavailable");
+        return;
+    }
+    let experiment = Path::new(env!("CARGO_MANIFEST_DIR")).join("../experiments/issue-280");
+    let app = experiment.join("tui.sh");
+    let docker = Command::new("docker")
+        .args(["run", "--rm", "alpine:3.23", "true"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    for (mode, enabled) in [
+        ("direct", true),
+        (
+            "screen",
+            Command::new("screen")
+                .arg("-v")
+                .output()
+                .is_ok_and(|output| {
+                    [&output.stdout, &output.stderr]
+                        .iter()
+                        .any(|bytes| String::from_utf8_lossy(bytes).contains("Screen version"))
+                }),
+        ),
+        ("tmux", available("tmux", "-V")),
+        ("docker", docker),
+    ] {
+        if !enabled {
+            eprintln!("Skipping {mode} PTY probe: backend unavailable");
+            continue;
+        }
+        let root = tempfile::Builder::new()
+            .prefix("start-pty-")
+            .tempdir_in("/tmp")
+            .unwrap();
+        let screen = root.path().join("screen");
+        fs::DirBuilder::new().mode(0o700).create(&screen).unwrap();
+        let transcript = root.path().join("transcript.log");
+        let mut probe = Command::new("python3");
+        probe
+            .arg(experiment.join("probe.py"))
+            .arg("--transcript")
+            .arg(&transcript)
+            .args(["--", env!("CARGO_BIN_EXE_start")])
+            .env("START_APP_FOLDER", root.path().join("app"))
+            .env("START_LOG_DIR", root.path().join("logs"))
+            .env("START_DISABLE_AUTO_ISSUE", "1")
+            .env("START_DISABLE_LOG_UPLOAD", "1")
+            .env("TMUX_TMPDIR", root.path())
+            .env("SCREENDIR", screen)
+            .env_remove("TMUX")
+            .env_remove("STY");
+        if mode != "direct" {
+            probe.args(["-i", mode]);
+        }
+        if mode == "docker" {
+            probe
+                .args([
+                    "--image",
+                    "alpine:3.23",
+                    "--always-cleanup-container",
+                    "--volume",
+                ])
+                .arg(format!(
+                    "{}:/fixture:ro",
+                    experiment.canonicalize().unwrap().display()
+                ));
+        }
+        let output = probe
+            .args(["--", "env", "sh"])
+            .arg(if mode == "docker" {
+                Path::new("/fixture/tui.sh")
+            } else {
+                &app
+            })
+            .output()
+            .unwrap();
+        if mode == "tmux" {
+            let _ = Command::new("tmux")
+                .arg("kill-server")
+                .env("TMUX_TMPDIR", root.path())
+                .env_remove("TMUX")
+                .output();
+        }
+        let bytes = fs::read(&transcript).unwrap_or_default();
+        assert!(
+            output.status.success(),
+            "{mode}: {}\n{}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(4000)..])
+        );
+    }
+}
