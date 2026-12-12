@@ -21,18 +21,20 @@ path = "src/lib/mod.rs"
 [dependencies]
 base64 = "0.23.1"
 sha1 = "0.11.0"
-chrono = "0.4.45"
+chrono = "0.4.46"
 dirs = "7.0.0"
 regex = "1.13.2"
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 uuid = { version = "1.29.3", features = ["v4"] }
-lino-objects-codec = "1.1.0"
+lino-objects-codec = "1.1.1"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
+vt100 = "0.18.1"
+vte = "0.15.0"
 
 # Keep each compiler process small; CI also disables incremental artifacts.
 [profile.dev]
