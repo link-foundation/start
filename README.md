@@ -588,23 +588,27 @@ on a stopped container.
 
 `--resume <id>` continues a **stopped** detached execution:
 
-| Session state                               | What happens                                                                                             |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Container exists, no new command            | `docker start` re-runs the stored command in the same container.                                         |
-| Managed container exists, new command given | A small command script is copied into it and `docker start` reuses its filesystem.                       |
-| Legacy container or changed labels          | A guarded snapshot creates a replacement container.                                                      |
-| Session is gone                             | The command is launched again through the stored isolation options (same image, volumes, env, networks). |
+| Session state                                                                 | What happens                                                                                             |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Writable container exists, no new command                                     | `docker start` re-runs the stored command in the same container.                                         |
+| Managed container exists, new command given                                   | A small command script is copied into it and `docker start` reuses its filesystem.                       |
+| Legacy command replacement, read-only root, changed labels or forced snapshot | A guarded snapshot creates a replacement container.                                                      |
+| Session is gone                                                               | The command is launched again through the stored isolation options (same image, volumes, env, networks). |
 
 `--resume <id> -- <command>` is the form downstream tools need: it runs a
 _different_ command against the same container filesystem, instead of
 `docker start -ai`, which would re-run the original entrypoint from scratch.
 
 New detached containers support a command handoff, so ordinary resumes avoid
-copying their writable layer. Legacy snapshot fallback checks free space for
-twice the writable-layer size plus a 10 GiB reserve in Docker and containerd
-storage, and serializes snapshots with a separate host lock. It refuses to
-commit when those checks cannot establish sufficient capacity. Add
-`--remove-original` to a snapshot resume to remove the stopped predecessor after
+copying their writable layer. An in-place resume keeps the original Docker
+environment from `--env` and `--env-file`, and refreshes the `START_*` execution
+identity through the handoff. Use `--resume <id> --force-snapshot` to re-read the
+stored environment names and files for a replacement container. Snapshot
+resume checks free space for twice the writable-layer size plus a 10 GiB
+reserve in Docker and containerd storage, and serializes snapshots with a
+separate host lock. If the required daemon paths are invisible to the client,
+run the snapshot resume on the daemon host. Add `--remove-original` to a
+snapshot resume to remove the stopped predecessor after
 the replacement starts successfully. The existing container-removal policy also
 removes its wrapper-owned temporary resume image.
 
@@ -613,6 +617,7 @@ snapshot (all options apply only to `--resume`):
 
 | Option                              | Effect                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--force-snapshot`                  | Create a guarded replacement container and refresh its environment, even when the stopped container could resume in place.                                                                                                                                                                                                                               |
 | `--snapshot-wait <seconds>`         | Wait for another resume's snapshot on this host instead of failing at once. Prints `[Resume] Waiting up to <s> for the snapshot of <holder> ...` once. Default: `START_SNAPSHOT_LOCK_WAIT`, else 0.                                                                                                                                                      |
 | `--snapshot-disk-wait <seconds>`    | Re-check free space every `START_SNAPSHOT_DISK_POLL` seconds (default 10) instead of refusing at once. Default: `START_SNAPSHOT_DISK_WAIT`, else 0.                                                                                                                                                                                                      |
 | `--remove-original-after <seconds>` | Implies `--remove-original`, but removes the predecessor only if the replacement is still running after the delay.                                                                                                                                                                                                                                       |
@@ -888,6 +893,12 @@ $ --isolated ssh --endpoint user@remote.server -- npm test
 # Short form with custom session name
 $ -i tmux -s my-session -d bun start
 ```
+
+An attached terminal gives full-screen applications the caller's dimensions and
+passes resizes and input through. On exit, the last alternate-screen frame
+stays in scrollback above the finish block. The same behavior applies to direct
+runs and attached Screen, tmux and Docker isolation. See the [interactive
+OpenCode example](examples/interactive-opencode.md) for all four invocations.
 
 ### User Isolation
 
