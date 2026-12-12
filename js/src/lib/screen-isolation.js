@@ -1,7 +1,8 @@
 /** Screen-specific isolation helpers extracted from isolation.js */
 
-const { execSync, spawnSync } = require('child_process');
+const { execSync, spawn, spawnSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   ensureParentDirectory,
@@ -11,7 +12,7 @@ const {
 const { toShellWords } = require('./shell-utils');
 const {
   hasInteractiveTerminal,
-  spawnInteractiveTerminal,
+  restoreTerminalFrame,
 } = require('./interactive-terminal');
 
 const setTimeout = globalThis.setTimeout;
@@ -364,17 +365,33 @@ function runScreenWithLogCapture(
       const screenEnv = { ...process.env, ...env };
       if (interactive) {
         try {
-          const child = spawnInteractiveTerminal('screen', screenArgs, {
+          // Screen owns the caller's terminal, including resize and termios.
+          const child = spawn('screen', screenArgs, {
             env: screenEnv,
-            frameLog: { path: logFile, start: logStartOffset },
+            stdio: 'inherit',
           });
-          child.once('close', (clientCode) => {
-            const exitCode = readExitCode(clientCode);
+          let launchError;
+          child.once('error', (error) => {
+            launchError = error;
+          });
+          child.once('close', async (clientCode, signal) => {
+            if (!launchError) {
+              await restoreTerminalFrame({
+                path: logFile,
+                start: logStartOffset,
+              });
+            }
+            const signalNumber = os.constants.signals[signal];
+            const exitCode = readExitCode(
+              clientCode ?? (signalNumber ? 128 + signalNumber : 1)
+            );
             cleanupTempFiles();
             resolve({
               success: exitCode === 0,
               sessionName,
-              message: `Screen session "${sessionName}" exited with code ${exitCode}`,
+              message:
+                launchError?.message ||
+                `Screen session "${sessionName}" exited with code ${exitCode}`,
               exitCode,
             });
           });

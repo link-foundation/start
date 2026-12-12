@@ -107,6 +107,22 @@ async function readFrame({ path, start = 0 }, cols, rows) {
   }
 }
 
+function printFrame(frame) {
+  if (frame) {
+    process.stdout.write(`\r\n${frame.replace(/\n/g, '\r\n')}\r\n`);
+  }
+}
+
+async function restoreTerminalFrame(frameLog) {
+  const frame = await readFrame(
+    frameLog,
+    process.stdout.columns || 80,
+    process.stdout.rows || 24
+  );
+  process.stdout.write(TERMINAL_RESET);
+  printFrame(frame);
+}
+
 /** Exposes the pid and exit/close events used by the normal launch path. */
 function spawnInteractiveTerminal(file, args, { env, logPath, frameLog } = {}) {
   const { stdin, stdout } = process;
@@ -193,9 +209,7 @@ function spawnInteractiveTerminal(file, args, { env, logPath, frameLog } = {}) {
           () => {
             restoreInput();
             process.off('exit', emergencyRestore);
-            if (lastFrame) {
-              stdout.write(`\r\n${lastFrame.replace(/\n/g, '\r\n')}\r\n`);
-            }
+            printFrame(lastFrame);
             trace(`exit ${code}${signal ? ` (${signal})` : ''}`);
             if (logError) {
               console.error(
@@ -222,4 +236,8 @@ function spawnInteractiveTerminal(file, args, { env, logPath, frameLog } = {}) {
   return child;
 }
 
-module.exports = { hasInteractiveTerminal, spawnInteractiveTerminal };
+module.exports = {
+  hasInteractiveTerminal,
+  restoreTerminalFrame,
+  spawnInteractiveTerminal,
+};
