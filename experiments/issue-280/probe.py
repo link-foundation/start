@@ -12,7 +12,9 @@ import shlex
 import signal
 import struct
 import sys
+import tempfile
 import termios
+import threading
 import time
 from pathlib import Path
 
@@ -53,7 +55,7 @@ def run_command(command, owner, terminal):
     os._exit(status if status >= 0 else 128 - status)
 
 
-def run(command, transcript):
+def run(command, transcript, docker_race=None):
     owner, terminal = pty.openpty()
     os.set_blocking(owner, False)
 
@@ -63,7 +65,14 @@ def run(command, transcript):
     resize(34, 116)
     pid = os.fork()
     if pid == 0:
+        if docker_race:
+            os.environ.pop('DOCKER_CONTEXT', None)
+            os.environ['DOCKER_HOST'] = f'unix://{docker_race.server_address}'
         run_command(command, owner, terminal)
+    if docker_race:
+        # Start worker threads only after creating the controlling session.
+        proxy_thread = threading.Thread(target=docker_race.serve_forever, args=(0.1,), daemon=True)
+        proxy_thread.start()
 
     output = bytearray()
     limit = 1024**2
@@ -91,8 +100,12 @@ def run(command, transcript):
             while time.monotonic() < deadline and len(output) < limit:
                 if select.select([owner], [], [], 0.1)[0]:
                     read_output(log)
-                if not resized and b'Initial ' in output:
+                docker_ready = not docker_race or docker_race.initial_resize.is_set()
+                if not resized and docker_ready and b'Initial ' in output:
                     resize(42, 137)
+                    if docker_race:
+                        docker_race.viewport_changed.set()
+                        print('Resized the caller while Docker was handling its initial resize', flush=True)
                     os.write(owner, b'size\n')
                     resized = True
                 if resized and not responded and (b'Resized 42 137' in output or b'Observed 42 137' in output):
@@ -123,13 +136,29 @@ def run(command, transcript):
             os.waitpid(pid, 0)
         os.close(terminal)
         os.close(owner)
+        if docker_race:
+            docker_race.shutdown()
+            proxy_thread.join()
+            if status != 7:
+                docker_race.remove_test_container()
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--transcript', required=True)
+    parser.add_argument('--delay-docker-resize', action='store_true')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     arguments = parser.parse_args()
     command = arguments.command[1:] if arguments.command[0] == '--' else arguments.command
     print(shlex.join(command), flush=True)
-    run(command, arguments.transcript)
+    daemon = None
+    if arguments.delay_docker_resize:
+        from docker_resize_race import DockerResizeRace, daemon_socket
+
+        daemon = daemon_socket()
+    if daemon:
+        with tempfile.TemporaryDirectory(prefix='start-docker-pty-', dir='/tmp') as root:
+            with DockerResizeRace(str(Path(root) / 'docker.sock'), daemon) as proxy:
+                run(command, arguments.transcript, proxy)
+    else:
+        run(command, arguments.transcript)

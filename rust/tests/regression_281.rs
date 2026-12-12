@@ -53,9 +53,14 @@ fn interactive_commands_preserve_viewport_input_and_final_frame() {
         let transcript = root.path().join("transcript.log");
         let mut probe = Command::new("python3");
         probe
+            .arg("-B")
             .arg(experiment.join("probe.py"))
             .arg("--transcript")
-            .arg(&transcript)
+            .arg(&transcript);
+        if mode == "docker" {
+            probe.arg("--delay-docker-resize");
+        }
+        probe
             .args(["--", env!("CARGO_BIN_EXE_start")])
             .env("START_APP_FOLDER", root.path().join("app"))
             .env("START_LOG_DIR", root.path().join("logs"))

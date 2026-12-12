@@ -158,7 +158,9 @@ describe('issue #280: interactive command in a real caller terminal', () => {
           const result = spawnSync(
             'python3',
             [
+              '-B',
               path.join(experiment, 'probe.py'),
+              ...(mode === 'docker' ? ['--delay-docker-resize'] : []),
               '--transcript',
               transcript,
               '--',

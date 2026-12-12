@@ -2,6 +2,7 @@
 const { spawnSync } = require('child_process');
 const { EventEmitter } = require('events');
 const fs = require('fs');
+const { clearTimeout, setTimeout } = require('timers');
 
 const ALTERNATE_MODES = [47, 1047, 1049];
 const LEAVE_ALTERNATE_SCREEN = '\x1b[?47;1047;1049l';
@@ -150,13 +151,18 @@ async function restoreTerminalFrame(frameLog) {
 }
 
 /** Exposes the pid and exit/close events used by the normal launch path. */
-function spawnInteractiveTerminal(file, args, { env, logPath, frameLog } = {}) {
+function spawnInteractiveTerminal(
+  file,
+  args,
+  { env, logPath, frameLog, retryResize = false } = {}
+) {
   const { stdin, stdout } = process;
   const cols = stdout.columns || 80;
   const rows = stdout.rows || 24;
   const screen = captureScreen(cols, rows);
   let exited = false;
   let logError;
+  let resizeRetries = [];
   const child = new EventEmitter();
   const raw = Boolean(stdin.isRaw);
 
@@ -166,6 +172,23 @@ function spawnInteractiveTerminal(file, args, { env, logPath, frameLog } = {}) {
     screen.resize(width, height);
     pty.resize(width, height);
     trace(`resize ${width}x${height}`);
+    if (retryResize && process.platform !== 'win32') {
+      // Docker subscribes to SIGWINCH after its initial resize API request.
+      // Resend during that startup window without changing the new size.
+      resizeRetries.forEach(clearTimeout);
+      resizeRetries = [250, 1000].map((delay) =>
+        setTimeout(() => {
+          if (!exited) {
+            try {
+              process.kill(pty.pid, 'SIGWINCH');
+              trace(`retry resize ${width}x${height}`);
+            } catch (error) {
+              trace(`resize retry failed: ${error.message}`);
+            }
+          }
+        }, delay).unref()
+      );
+    }
   };
   const input = (data) => {
     if (!exited) {
@@ -187,6 +210,7 @@ function spawnInteractiveTerminal(file, args, { env, logPath, frameLog } = {}) {
     }
   };
   const restoreInput = () => {
+    resizeRetries.forEach(clearTimeout);
     stdout.off('resize', resize);
     stdin.off('data', input);
     stdin.pause();

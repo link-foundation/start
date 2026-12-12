@@ -776,7 +776,7 @@ pub(crate) fn spawn_attached_docker(
             log_path.map(PathBuf::as_path),
             None,
         )
-        .map(AttachedDockerChild::Terminal);
+        .map(|child| AttachedDockerChild::Terminal(child.with_resize_retry()));
     }
     if log_path.is_none() {
         let child = command

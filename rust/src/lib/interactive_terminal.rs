@@ -9,9 +9,12 @@ mod unix {
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::sync::atomic::{AtomicPtr, Ordering};
+    use std::time::{Duration, Instant};
 
     const LEAVE_ALTERNATE: &[u8] = b"\x1b[?47;1047;1049l";
     const RESET: &[u8] = b"\x1b[?1;9;1000;1002;1003;1004;1005;1006;1015;1016;2004;2026l\x1b[?25h\x1b>\x1b[0m\x1b[>4;0m\x1b[=0u";
+    const DOCKER_RESIZE_RETRIES: [Duration; 2] =
+        [Duration::from_millis(250), Duration::from_secs(1)];
     static SAVED_MODE: AtomicPtr<libc::termios> = AtomicPtr::new(std::ptr::null_mut());
 
     pub(super) struct TerminalMode;
@@ -99,6 +102,7 @@ mod unix {
         log: Option<File>,
         frame_log: Option<(PathBuf, u64)>,
         size: (u16, u16),
+        retry_resize: bool,
     }
 
     impl TerminalChild {
@@ -160,7 +164,13 @@ mod unix {
                 log,
                 frame_log,
                 size,
+                retry_resize: false,
             })
+        }
+
+        pub(crate) fn with_resize_retry(mut self) -> Self {
+            self.retry_resize = true;
+            self
         }
 
         pub fn wait(mut self) -> io::Result<ExitStatus> {
@@ -220,6 +230,7 @@ mod unix {
                 },
             ];
             let mut bytes = [0; 8192];
+            let mut resize_retry: Option<(Instant, usize)> = None;
             loop {
                 let size = terminal_size();
                 if size != self.size {
@@ -229,6 +240,18 @@ mod unix {
                     unsafe {
                         libc::ioctl(self.master.as_raw_fd(), libc::TIOCSWINSZ, &size_arg(size))
                     };
+                    if self.retry_resize {
+                        resize_retry = Some((Instant::now(), 0));
+                    }
+                }
+                if let Some((changed, attempt)) = resize_retry.filter(|(changed, attempt)| {
+                    changed.elapsed() >= DOCKER_RESIZE_RETRIES[*attempt]
+                }) {
+                    // Docker registers for SIGWINCH after its initial resize request.
+                    // The child has not been reaped while this loop is running.
+                    unsafe { libc::kill(self.child.id() as libc::pid_t, libc::SIGWINCH) };
+                    let next = attempt + 1;
+                    resize_retry = (next < DOCKER_RESIZE_RETRIES.len()).then_some((changed, next));
                 }
                 // A short poll interval also handles resize across threads.
                 if unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as _, 100) } < 0 {

@@ -581,6 +581,7 @@ function spawnAttachedDocker(dockerArgs, logPath, env) {
     return spawnInteractiveTerminal(getDockerCommand(), dockerArgs, {
       env,
       logPath,
+      retryResize: true,
     });
   }
   if (!logPath) {

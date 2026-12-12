@@ -43,6 +43,17 @@ read. The probe compares the terminal settings with `PENDIN` masked on macOS.
 [Restoration transcript](https://github.com/link-foundation/start/actions/runs/49036964409/job/150834130128)
 [Darwin terminal implementation](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/tty.c)
 
+The Linux coverage job exposed a second timing issue. The Docker client
+reads the terminal size and sends its first resize request before it
+subscribes to `SIGWINCH`. The resize can be lost while that request is in
+flight. A temporary Unix-socket proxy held the request open and reproduced
+the stale 116×34 viewport with Docker CLI 29.10.1. JavaScript and Rust now
+resend the resize signal on a bounded schedule for attached Docker clients.
+The PTY regressions exercise that startup window with a real daemon.
+[Before](docker-resize-before.log.gz) [After](docker-resize-after.log.gz)
+[Coverage transcript](https://github.com/link-foundation/start/actions/runs/49037805704/job/150836858374)
+[Docker CLI report](https://github.com/docker/cli/issues/7606)
+
 | Run    | Live at 137×42                | Scrollback after exit             | Terminal recording          |
 | ------ | ----------------------------- | --------------------------------- | --------------------------- |
 | Direct | [Screenshot](direct-live.png) | [Screenshot](direct-finished.png) | [asciicast](direct.cast.gz) |
