@@ -11,16 +11,26 @@ import select
 import shlex
 import signal
 import struct
+import sys
 import termios
 import time
 from pathlib import Path
+
+
+def terminal_settings(terminal):
+    settings = termios.tcgetattr(terminal)
+    if sys.platform == 'darwin':
+        # Darwin sets PENDIN when returning to canonical mode and clears it
+        # on the next read. This is kernel input state, not a terminal setting.
+        settings[3] &= ~termios.PENDIN
+    return settings
 
 
 def run_command(command, owner, terminal):
     os.close(owner)
     os.setsid()
     fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
-    initial_attributes = termios.tcgetattr(terminal)
+    initial_attributes = terminal_settings(terminal)
 
     # macOS revokes the controlling terminal when its session leader exits.
     # Keep the session alive until the command exits and we can read its settings.
@@ -34,7 +44,7 @@ def run_command(command, owner, terminal):
         os.execvp(command[0], command)
 
     _, code = os.waitpid(child, 0)
-    final_attributes = termios.tcgetattr(terminal)
+    final_attributes = terminal_settings(terminal)
     if initial_attributes != final_attributes:
         os.write(2, (f'Terminal settings changed after exit\n'
                      f'Before: {initial_attributes!r}\nAfter: {final_attributes!r}\n').encode())

@@ -37,6 +37,12 @@ when the client exits. The probe keeps its controlling session alive through
 the comparison because macOS revokes the terminal when its session leader
 exits. [macOS CI transcript](https://github.com/link-foundation/start/actions/runs/49035837882/job/150830477757)
 
+After restoration, the macOS probe saw only the `PENDIN` bit change. Darwin
+sets that input-state bit when returning to canonical mode and clears it on a
+read. The probe compares the terminal settings with `PENDIN` masked on macOS.
+[Restoration transcript](https://github.com/link-foundation/start/actions/runs/49036964409/job/150834130128)
+[Darwin terminal implementation](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/tty.c)
+
 | Run    | Live at 137×42                | Scrollback after exit             | Terminal recording          |
 | ------ | ----------------------------- | --------------------------------- | --------------------------- |
 | Direct | [Screenshot](direct-live.png) | [Screenshot](direct-finished.png) | [asciicast](direct.cast.gz) |
