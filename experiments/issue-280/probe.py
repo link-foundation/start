@@ -16,10 +16,34 @@ import time
 from pathlib import Path
 
 
+def run_command(command, owner, terminal):
+    os.close(owner)
+    os.setsid()
+    fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
+    initial_attributes = termios.tcgetattr(terminal)
+
+    # macOS revokes the controlling terminal when its session leader exits.
+    # Keep the session alive until the command exits and we can read its settings.
+    child = os.fork()
+    if child == 0:
+        for stream in range(3):
+            os.dup2(terminal, stream)
+        os.close(terminal)
+        resource.setrlimit(resource.RLIMIT_STACK, (8 * 1024**2, 8 * 1024**2))
+        os.environ['TERM'] = 'xterm-256color'
+        os.execvp(command[0], command)
+
+    _, code = os.waitpid(child, 0)
+    if initial_attributes != termios.tcgetattr(terminal):
+        os.write(2, b'Terminal settings changed after exit\n')
+        os._exit(125)
+    status = os.waitstatus_to_exitcode(code)
+    os._exit(status if status >= 0 else 128 - status)
+
+
 def run(command, transcript):
     owner, terminal = pty.openpty()
     os.set_blocking(owner, False)
-    initial_attributes = termios.tcgetattr(terminal)
 
     def resize(rows, columns):
         fcntl.ioctl(terminal, termios.TIOCSWINSZ, struct.pack('HHHH', rows, columns, 0, 0))
@@ -27,15 +51,7 @@ def run(command, transcript):
     resize(34, 116)
     pid = os.fork()
     if pid == 0:
-        os.close(owner)
-        os.setsid()
-        fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
-        for stream in range(3):
-            os.dup2(terminal, stream)
-        os.close(terminal)
-        resource.setrlimit(resource.RLIMIT_STACK, (8 * 1024**2, 8 * 1024**2))
-        os.environ['TERM'] = 'xterm-256color'
-        os.execvp(command[0], command)
+        run_command(command, owner, terminal)
 
     output = bytearray()
     limit = 1024**2
@@ -82,7 +98,6 @@ def run(command, transcript):
         scrollback = re.sub(rb'\x1b\[[0-9;]*m', b'', output[last_screen:])
         assert b'Final frame' in scrollback, 'final frame missing from scrollback'
         assert scrollback.index(b'Final frame') < scrollback.lower().index(b'finish '), 'frame should precede the finish block'
-        assert initial_attributes == termios.tcgetattr(terminal), 'terminal settings changed after exit'
     finally:
         if status is None:
             try:
