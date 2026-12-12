@@ -102,12 +102,14 @@ describe('log sanitization', () => {
     assert.ok(
       rust.includes(
         `PACKAGE: &str = "@link-foundation/sensitive-data-sanitizer@${range}";`
-      )
+      ),
+      `Rust must install the sanitizer range declared in package.json (${range})`
     );
     assert.ok(
       rust.includes(
         `MINIMUM_VERSION: (u64, u64, u64) = (${major}, ${minor}, ${patch});`
-      )
+      ),
+      `Rust must require the minimum sanitizer version declared in package.json (${major}.${minor}.${patch})`
     );
   });
 

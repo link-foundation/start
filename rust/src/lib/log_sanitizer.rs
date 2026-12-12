@@ -23,9 +23,9 @@ pub const BLOCK_SIZE: usize = 64 * 1024;
 const MARKER: &[u8] = b"[REDACTED]";
 const COMMAND: &str = "sensitive-data-sanitizer";
 /// The library version the JavaScript package depends on.
-pub const PACKAGE: &str = "@link-foundation/sensitive-data-sanitizer@^2.2.1";
+pub const PACKAGE: &str = "@link-foundation/sensitive-data-sanitizer@^2.3.0";
 /// Requires the same verification engine as the JavaScript package.
-pub const MINIMUM_VERSION: (u64, u64, u64) = (2, 2, 1);
+pub const MINIMUM_VERSION: (u64, u64, u64) = (2, 3, 0);
 /// Path of the library CLI to use instead of the one on PATH.
 pub const OVERRIDE: &str = "START_SENSITIVE_DATA_SANITIZER";
 const OPTIONS: [&str; 4] = [
