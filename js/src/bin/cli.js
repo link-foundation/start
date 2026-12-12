@@ -34,7 +34,8 @@ const { handleFailure } = require('../lib/failure-handler');
 const { ExecutionStore, ExecutionRecord } = require('../lib/execution-store');
 const { reconcileFinalizedRecord } = require('../lib/detached-finalize');
 const { dispatchQueryCommand, hasQueryMode } = require('../lib/query-commands');
-const { printVersion } = require('../lib/version');
+const { handleVersionGate } = require('../lib/version-gate');
+const { maybeRunShadowMode } = require('../lib/shadow-cli');
 const { createStartBlock, createFinishBlock } = require('../lib/output-blocks');
 const { runWithBunSpawn, runWithNodeSpawn } = require('../lib/spawn-helpers');
 const { resolveChildExitCode } = require('../lib/exit-reason');
@@ -162,34 +163,8 @@ process.on('SIGHUP', () => {
 // Get all arguments passed after the command
 const args = process.argv.slice(2);
 
-// Handle --version flag
-// Support: $ --version, $ -v, $ --version --
-// The trailing -- should be ignored for version check
-// Also support --verbose flag for debugging: $ --version --verbose
-const hasVersionFlag =
-  args.length >= 1 && (args[0] === '--version' || args[0] === '-v');
-
-// Check for --verbose flag in version context
-const hasVerboseWithVersion =
-  hasVersionFlag &&
-  args.some((arg) => arg === '--verbose' || arg === '--debug');
-
-// Determine if this is a version-only call
-// Allow: --version, -v, --version --, --version --verbose, etc.
-const versionRelatedArgs = ['--version', '-v', '--', '--verbose', '--debug'];
-const isVersionOnly =
-  hasVersionFlag &&
-  args.every(
-    (arg) => versionRelatedArgs.includes(arg) || arg === args[0] // Allow the version flag itself
-  );
-
-if (hasVersionFlag && isVersionOnly) {
-  printVersion(hasVerboseWithVersion || config.verbose);
-  process.exit(0);
-}
-
-if (args.length === 0) {
-  printUsage();
+// Handle --version and empty-argument invocations before parsing (issue #22).
+if (handleVersionGate(args, config.verbose)) {
   process.exit(0);
 }
 
@@ -259,6 +234,17 @@ let launch = null;
     });
     process.exit(queryExitCode === null ? 0 : queryExitCode);
   }
+
+  // Shadow mode (issue #284): mirror the task through configured shadow targets.
+  // Mirroring only logs the task (prompt.md plus a log per target); the real
+  // command still runs below, so the shell-command contract is preserved.
+  const shadowRequest = parsedArgs.rawCommand.join(' ');
+  await maybeRunShadowMode({
+    wrapperOptions,
+    request: shadowRequest,
+    note: (message) => console.error(message),
+    report: (message) => console.log(message),
+  });
 
   // An explicit --session-id must not overwrite a tracked execution (#229).
   try {
