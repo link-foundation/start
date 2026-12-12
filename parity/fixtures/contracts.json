@@ -719,6 +719,10 @@
     },
     "text": "Execution Status\n==================================================\nUUID:              123e4567-e89b-42d3-a456-426614174000\nStatus:            executed\nCommand:           echo hello\nExit Code:         0\nPID:               12345\nWorking Directory: /workspace\nShell:             /bin/sh\nPlatform:          linux\nStart Time:        2026-10-10T00:00:00Z\nEnd Time:          2026-10-10T00:00:01Z\nLog Path:          /tmp/start-golden.log"
   },
+  "list-container-removal": {
+    "firstListFormats": [null, "json"],
+    "containerState": "removed"
+  },
   "status-nested-options": {
     "issue": "https://github.com/link-foundation/start/issues/226",
     "record": {

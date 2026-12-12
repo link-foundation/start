@@ -21,7 +21,6 @@ const { describe, it } = require('node:test');
 const assert = require('assert');
 const { execSync, spawnSync } = require('child_process');
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const {
   isCommandAvailable,
@@ -482,7 +481,7 @@ describe('Echo Integration Tests - Issue #55', () => {
 
       it('should show session name in detached tmux mode for reattaching', () => {
         const sessionName = `test-tmux-reattach-${Date.now()}`;
-        const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'start-tmux-'));
+        const directory = fs.mkdtempSync('/tmp/start-tmux-');
         const env = { ...process.env, TMUX_TMPDIR: directory, TMUX: '' };
         try {
           for (let iteration = 0; iteration < 3; iteration++) {
@@ -493,12 +492,14 @@ describe('Echo Integration Tests - Issue #55', () => {
             assert.ok(fast.success, `${fast.output}\n${fast.stderr || ''}`);
           }
           const result = runCli(
-            `--isolated tmux -d --session ${sessionName} -- sleep 30`,
+            `--isolated tmux -d --keep-alive --session ${sessionName} -- echo hi`,
             { env }
           );
           assert.ok(result.success, `${result.output}\n${result.stderr || ''}`);
-          assert.ok(result.output.includes('│ session'));
-          assert.ok(result.output.includes(sessionName));
+          assert.ok(
+            result.output.includes(`│ tmux      ${sessionName}`),
+            'Should show the full tmux session name for reattaching'
+          );
           const live = spawnSync(
             'tmux',
             ['has-session', '-t', `=${sessionName}`],

@@ -19,7 +19,7 @@ const {
   ExecutionStatus,
   ExecutionStore,
 } = require('../src/lib/execution-store');
-const { queryStatus } = require('../src/lib/status-formatter');
+const { listExecutions, queryStatus } = require('../src/lib/status-formatter');
 const {
   DOCKER_CONTAINER_CLEANUP_POLICY,
   buildDetachedDockerCompletionScript,
@@ -29,6 +29,9 @@ const {
   CONTAINER_STATE_REMOVED,
   isDockerNotFound,
 } = require('../src/lib/container-removal');
+const {
+  'list-container-removal': listRemovalContract,
+} = require('../../parity/fixtures/contracts.json');
 
 const tempDirs = [];
 
@@ -152,6 +155,46 @@ describe('issue #225: docker not-found is told apart from docker errors', () => 
       false
     );
   });
+});
+
+describe('issue #283: --list persists a removed container observation', () => {
+  for (const format of listRemovalContract.firstListFormats) {
+    it(`keeps the first observation from ${format ?? 'default'} output`, () => {
+      if (needsPosixShell()) {
+        return;
+      }
+      const record = keptContainerRecord();
+      const store = storeWith(record);
+      withFakeDocker(NOT_FOUND, () => {
+        const first = listExecutions(store, format);
+        expect(first.success).toBe(true);
+
+        const stored = store.get(record.uuid);
+        expect(stored.containerState).toBe(listRemovalContract.containerState);
+        const observedAt = stored.containerRemovedObservedAt;
+        expect(Number.isFinite(Date.parse(observedAt))).toBe(true);
+
+        if (format === 'json') {
+          expect(JSON.parse(first.output).executions[0]).toMatchObject({
+            containerState: listRemovalContract.containerState,
+            containerRemovedObservedAt: observedAt,
+          });
+        } else {
+          expect(first.output).toContain(
+            `containerState ${listRemovalContract.containerState}`
+          );
+          expect(first.output).toContain(observedAt);
+        }
+
+        const next = listExecutions(store, 'json');
+        expect(next.success).toBe(true);
+        expect(JSON.parse(next.output).executions[0]).toMatchObject({
+          containerState: listRemovalContract.containerState,
+          containerRemovedObservedAt: observedAt,
+        });
+      });
+    });
+  }
 });
 
 describe('issue #225: --status reports a removed container', () => {
