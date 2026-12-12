@@ -13,6 +13,38 @@ fn available(binary: &str, version: &str) -> bool {
 }
 
 #[test]
+fn detached_tmux_launch_recovers_from_a_dropped_server_connection() {
+    if !available("python3", "--version") || !available("tmux", "-V") {
+        eprintln!("Skipping tmux startup probe: python3 or tmux unavailable");
+        return;
+    }
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../experiments/issue-280/tmux_startup_race.py");
+    let output = Command::new("python3")
+        .arg("-B")
+        .arg(fixture)
+        .args([
+            "--expect-log",
+            env!("CARGO_BIN_EXE_start"),
+            "-i",
+            "tmux",
+            "--detached",
+            "--keep-alive",
+            "--session",
+            "startup-probe",
+            "--",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn interactive_commands_preserve_viewport_input_and_final_frame() {
     if !available("python3", "--version") {
         eprintln!("Skipping PTY probe: python3 unavailable");

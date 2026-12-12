@@ -7,8 +7,9 @@
 //! - ssh: Remote SSH execution
 
 use std::env;
+use std::io::{self, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 
 use crate::args_parser::generate_session_name;
 pub use crate::docker_cleanup::build_docker_runtime_args;
@@ -249,6 +250,27 @@ fn run_screen_command(
     }
 }
 
+fn prepare_detached_tmux_session(session: &str) -> io::Result<ExitStatus> {
+    // Keep retries separate from the user's command. An abandoned idle pane
+    // exits on its own if the launcher cannot complete setup.
+    let mut create = Command::new("tmux");
+    create
+        .args(["new-session", "-d", "-s", session, "sleep", "30"])
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit());
+    let mut result = create.output()?;
+    if result.status.code() == Some(1)
+        && String::from_utf8_lossy(&result.stderr).trim() == "server exited unexpectedly"
+    {
+        if matches!(env::var("START_DEBUG").as_deref(), Ok("1" | "true")) {
+            eprintln!("[DEBUG] Retrying tmux session creation after server exit");
+        }
+        result = create.output()?;
+    }
+    let _ = io::stderr().write_all(&result.stderr);
+    Ok(result.status)
+}
+
 /// Run command in tmux
 pub fn run_in_tmux(command: &str, options: &IsolationOptions) -> IsolationResult {
     if options.timeout_ms.is_some() {
@@ -280,7 +302,7 @@ fn run_tmux_command(
         .clone()
         .unwrap_or_else(|| generate_session_name(Some("tmux")));
 
-    let (shell, _) = get_shell();
+    let (shell, shell_arg) = get_shell();
     let effective_command = wrap_command_with_user(command, options.user.as_deref());
 
     if options.detached {
@@ -293,48 +315,40 @@ fn run_tmux_command(
                 options.keep_alive,
             )
         } else if options.keep_alive {
-            format!("{}; exec {}", effective_command, shell)
+            format!(
+                "{}; exec {}",
+                effective_command,
+                isolation_log::shell_quote(&shell)
+            )
         } else {
             effective_command.clone()
         };
 
-        let status = if let Some(log_path) = options.log_path.as_ref() {
-            let pipe_command = format!(
-                "cat >> {}",
-                isolation_log::shell_quote(&log_path.to_string_lossy())
-            );
+        let status = prepare_detached_tmux_session(&session_name).and_then(|created| {
+            if !created.success() {
+                return Ok(created);
+            }
             let target = format!("={}:", session_name);
-            Command::new("tmux")
-                .args([
-                    "new-session",
-                    "-d",
-                    "-s",
-                    &session_name,
-                    &shell,
-                    ";",
-                    "pipe-pane",
-                    "-t",
-                    &target,
-                    "-o",
-                    &pipe_command,
-                    ";",
-                    "send-keys",
-                    "-l",
-                    "-t",
-                    &target,
-                    &final_command,
-                    ";",
-                    "send-keys",
-                    "-t",
-                    &target,
-                    "C-m",
-                ])
-                .status()
-        } else {
-            Command::new("tmux")
-                .args(["new-session", "-d", "-s", &session_name, &final_command])
-                .status()
-        };
+            let mut launch = Command::new("tmux");
+            if let Some(log_path) = options.log_path.as_ref() {
+                let pipe_command = format!(
+                    "cat >> {}",
+                    isolation_log::shell_quote(&log_path.to_string_lossy())
+                );
+                launch.args(["pipe-pane", "-t", &target, "-o", &pipe_command, ";"]);
+            }
+            launch.args(["respawn-pane", "-k", "-t", &target]);
+            if options.log_path.is_some() {
+                launch.args([&shell, &shell_arg]);
+            }
+            let status = launch.arg(&final_command).status();
+            if !status.as_ref().is_ok_and(|status| status.success()) {
+                let _ = Command::new("tmux")
+                    .args(["kill-session", "-t", &format!("={session_name}")])
+                    .output();
+            }
+            status
+        });
 
         match status {
             Ok(s) if s.success() => {

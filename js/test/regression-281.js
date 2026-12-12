@@ -104,6 +104,32 @@ describe('issues #277–279: resume and exit evidence', () => {
 describe('issue #280: interactive command in a real caller terminal', () => {
   const cli = path.resolve(__dirname, '../src/bin/cli.js');
   const app = path.join(experiment, 'tui.sh');
+  it.skipIf(!python || !available('tmux', '-V'))(
+    'starts a detached tmux command once after losing the first server connection',
+    () => {
+      const fixture = path.join(experiment, 'tmux_startup_race.py');
+      const result = spawnSync(
+        'python3',
+        [
+          '-B',
+          fixture,
+          '--expect-log',
+          process.execPath,
+          cli,
+          '-i',
+          'tmux',
+          '--detached',
+          '--keep-alive',
+          '--session',
+          'startup-probe',
+          '--',
+        ],
+        { encoding: 'utf8' }
+      );
+      assert.equal(result.status, 0, result.stdout + result.stderr);
+    },
+    30000
+  );
   for (const [mode, enabled, args, script] of [
     ['direct', true, [], app],
     [

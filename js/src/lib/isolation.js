@@ -272,6 +272,33 @@ function runInScreen(command, options = {}) {
   }
 }
 
+function prepareDetachedTmuxSession(sessionName) {
+  // Create an idle pane first so a lost launch acknowledgement can be retried
+  // without running the application twice. The placeholder also expires if
+  // this process cannot finish setting up the pane.
+  const args = ['new-session', '-d', '-s', sessionName, 'sleep', '30'];
+  const options = { encoding: 'utf8', stdio: ['inherit', 'inherit', 'pipe'] };
+  let result = spawnSync('tmux', args, options);
+  if (
+    result.status === 1 &&
+    result.stderr?.trim() === 'server exited unexpectedly'
+  ) {
+    if (DEBUG) {
+      console.error('[DEBUG] Retrying tmux session creation after server exit');
+    }
+    result = spawnSync('tmux', args, options);
+  }
+  if (result.stderr) {
+    process.stderr.write(result.stderr);
+  }
+  if (result.status !== 0) {
+    throw (
+      result.error ||
+      new Error(result.stderr?.trim() || 'tmux could not create the session')
+    );
+  }
+}
+
 /**
  * Run command in tmux
  * @param {string} command - Command to execute
@@ -308,70 +335,54 @@ function runInTmux(command, options = {}) {
   }
 
   const sessionName = options.session || generateSessionName('tmux');
-  const shellInfo = getShell();
-  const { shell } = shellInfo;
+  const { shell, shellArg } = getShell();
 
   // Wrap command with user switch if specified
-  let effectiveCommand = wrapCommandWithUser(command, options.user);
+  const effectiveCommand = wrapCommandWithUser(command, options.user);
 
   try {
     if (options.detached) {
-      if (options.keepAlive && !options.managedCompletion) {
-        effectiveCommand = `${effectiveCommand}; exec ${shell}`;
-      }
-
       if (DEBUG) {
         console.log(
-          `[DEBUG] Running: tmux new-session -d -s "${sessionName}" "${effectiveCommand}"`
+          `[DEBUG] Preparing detached tmux session "${sessionName}" for "${effectiveCommand}"`
         );
         console.log(`[DEBUG] keepAlive: ${options.keepAlive || false}`);
       }
 
-      if (options.logPath) {
-        const loggedCommand = options.managedCompletion
-          ? `exec ${effectiveCommand}`
-          : wrapCommandWithLogFooter(effectiveCommand, {
-              shell,
-              keepAlive: options.keepAlive,
-            });
-        // Keep setup on one server connection while a previous empty server
-        // can be exiting, and install the log pipe before running the command.
-        execFileSync(
-          'tmux',
-          [
-            'new-session',
-            '-d',
-            '-s',
-            sessionName,
-            shell,
-            ';',
+      prepareDetachedTmuxSession(sessionName);
+      const target = `=${sessionName}:`;
+      const launch = ['respawn-pane', '-k', '-t', target];
+      try {
+        if (options.logPath) {
+          const loggedCommand = options.managedCompletion
+            ? `exec ${effectiveCommand}`
+            : wrapCommandWithLogFooter(effectiveCommand, {
+                shell,
+                keepAlive: options.keepAlive,
+              });
+          // Keep the logger setup and application launch in the same tmux queue.
+          launch.unshift(
             'pipe-pane',
             '-t',
-            `=${sessionName}:`,
+            target,
             '-o',
             `cat >> ${shellQuote(options.logPath)}`,
-            ';',
-            'send-keys',
-            '-l',
-            '-t',
-            `=${sessionName}:`,
-            loggedCommand,
-            ';',
-            'send-keys',
-            '-t',
-            `=${sessionName}:`,
-            'C-m',
-          ],
-          { stdio: 'inherit' }
-        );
-      } else {
-        execFileSync(
-          'tmux',
-          ['new-session', '-d', '-s', sessionName, effectiveCommand],
-          {
-            stdio: 'inherit',
-          }
-        );
+            ';'
+          );
+          launch.push(shell, shellArg, loggedCommand);
+        } else {
+          launch.push(
+            options.keepAlive && !options.managedCompletion
+              ? `${effectiveCommand}; exec ${shellQuote(shell)}`
+              : effectiveCommand
+          );
+        }
+        execFileSync('tmux', launch, { stdio: 'inherit' });
+      } catch (error) {
+        spawnSync('tmux', ['kill-session', '-t', `=${sessionName}`], {
+          stdio: 'ignore',
+        });
+        throw error;
       }
 
       let message = `Command started in detached tmux session: ${sessionName}`;
