@@ -124,7 +124,7 @@ mod unix {
                     &mut master,
                     &mut slave,
                     std::ptr::null_mut(),
-                    std::ptr::null(),
+                    std::ptr::null_mut(),
                     std::ptr::addr_of_mut!(dimensions),
                 )
             } == -1
@@ -145,7 +145,7 @@ mod unix {
             unsafe {
                 command.pre_exec(|| {
                     if libc::setsid() == -1
-                        || libc::ioctl(libc::STDIN_FILENO, libc::TIOCSCTTY, 0) == -1
+                        || libc::ioctl(libc::STDIN_FILENO, libc::TIOCSCTTY as _, 0) == -1
                     {
                         return Err(io::Error::last_os_error());
                     }

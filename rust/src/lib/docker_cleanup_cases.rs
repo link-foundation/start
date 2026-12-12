@@ -83,11 +83,11 @@ fn kept_footer_does_not_assert_a_bare_oom_false_for_self_aborts() {
 
 #[test]
 #[cfg(unix)]
-fn kept_footer_stays_plain_for_other_exits_and_real_oom_kills() {
+fn kept_footer_marks_unattributed_container_oom_as_sticky() {
     assert_eq!(evaluate_reason("1", "false"), "exitCode=1 oomKilled=false");
     assert_eq!(
         evaluate_reason("137", "true"),
-        "exitCode=137 oomKilled=true"
+        "exitCode=137 oomKilled=true (container-wide, sticky flag without exit-time attribution)"
     );
 }
 

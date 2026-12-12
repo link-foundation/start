@@ -320,16 +320,17 @@ fn marks_a_stop_so_the_watcher_does_not_resume_it() {
     assert!(!result.success);
     assert!(!failed.stored().options.contains_key("stopRequestedAt"));
 
-    // Sessions without recovery are left untouched.
+    // The marker also attributes the exit for sessions without recovery.
     let plain = RecoveryFixture::new(json!({ "onKillResume": null, "recoveryCommand": null }));
     let runner = FakeRunner::new(updated_host_config());
-    control_execution_with_runner(
+    let result = control_execution_with_runner(
         Some(&plain.store),
         &plain.record.uuid,
         ControlAction::Stop,
         &runner,
     );
-    assert!(!plain.stored().options.contains_key("stopRequestedAt"));
+    assert!(result.success, "{:?}", result.error);
+    assert!(plain.stored().options.contains_key("stopRequestedAt"));
 }
 
 // ---------------------------------------------------------------------------

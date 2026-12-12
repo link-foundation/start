@@ -694,7 +694,14 @@ fn snapshot_disk_shortage_restores_the_original_without_commit_or_remove() {
     );
     assert!(!result.success);
     assert!(result.error.unwrap().contains("Insufficient disk"));
-    assert!(runner.base.calls.borrow().is_empty());
+    let calls = runner.base.calls.borrow();
+    assert!(
+        calls
+            .iter()
+            .all(|call| call.get(1).map(String::as_str) == Some("context")
+                && call.get(2).map(String::as_str) == Some("inspect")),
+        "expected only read-only Docker context checks before aborting: {calls:?}"
+    );
     assert_eq!(
         store.get(&record.uuid).unwrap().options.get("sessionName"),
         Some(&json!("box"))
