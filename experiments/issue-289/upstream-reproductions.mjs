@@ -16,6 +16,119 @@ import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../../js/src/bin/cli.js', import.meta.url));
 
+async function reproducePtyByteLoss() {
+  const { openTerminal } = await import(
+    Bun.resolveSync(
+      'command-stream',
+      fileURLToPath(new URL('../../js', import.meta.url))
+    )
+  );
+  const child = ['python3', '-c', 'import os; os.write(1, b"BEGIN\\xffEND")'];
+  const expected = '424547494eff454e44';
+  const session = await openTerminal({
+    file: child[0],
+    args: child.slice(1),
+    cols: 80,
+    rows: 24,
+    recording: false,
+    autoReply: false,
+    timeoutMilliseconds: 2000,
+  });
+  let commandStream;
+  try {
+    const result = await session.exited;
+    assert.equal(result.exitCode, 0);
+    commandStream = {
+      hex: Buffer.from(session.output).toString('hex'),
+      pid: session.process.pid ?? null,
+    };
+  } finally {
+    await session.dispose();
+  }
+
+  const chunks = [];
+  const direct = Bun.spawn(child, {
+    terminal: {
+      cols: 80,
+      rows: 24,
+      data(_, bytes) {
+        chunks.push(Buffer.from(bytes));
+      },
+    },
+  });
+  try {
+    assert.equal(await direct.exited, 0);
+    const native = {
+      hex: Buffer.concat(chunks).toString('hex'),
+      pid: direct.pid,
+    };
+    console.log(JSON.stringify({ expected, commandStream, native }));
+    assert.equal(native.hex, expected);
+    assert.notEqual(commandStream.hex, expected);
+    assert.equal(commandStream.pid, null);
+  } finally {
+    direct.terminal.close();
+  }
+}
+
+async function reproduceDockerDetachStatus() {
+  const name = `start-detach-escape-${process.pid}`;
+  const docker = (...args) =>
+    execFileSync('docker', args, { encoding: 'utf8' });
+  const childScript =
+    'for i in 1 2 3 4 5 6 7 8 9 10; do echo ready; sleep 1; done';
+  docker(
+    'run',
+    '--rm',
+    '-dit',
+    '--name',
+    name,
+    'alpine:3.23',
+    'sh',
+    '-c',
+    childScript
+  );
+
+  let output = '';
+  let child;
+  try {
+    child = Bun.spawn(['docker', 'attach', name], {
+      terminal: {
+        cols: 80,
+        rows: 24,
+        data(_, bytes) {
+          output += Buffer.from(bytes).toString();
+        },
+      },
+    });
+    for (let poll = 0; poll < 20 && !output.includes('ready'); poll++) {
+      await Bun.sleep(100);
+    }
+    assert.match(output, /ready/);
+    child.terminal.write('\x10\x11');
+    const exitCode = await child.exited;
+    const running = docker(
+      'inspect',
+      '--format',
+      '{{.State.Running}}',
+      name
+    ).trim();
+    console.log(JSON.stringify({ exitCode, running, output }));
+    assert.equal(running, 'true');
+    assert.equal(exitCode, 1);
+    assert.match(output, /read escape sequence/);
+  } finally {
+    if (child) {
+      if (child.exitCode === null) {
+        child.kill();
+        await child.exited;
+      }
+      child.terminal.close();
+    }
+    Bun.spawnSync({ cmd: ['docker', 'rm', '-f', name], stderr: 'ignore' });
+  }
+}
+
 async function reproduceCodecComments() {
   const { stripComments } =
     await import('../../js/node_modules/links-notation/dist/index.js');
@@ -171,7 +284,9 @@ function verifyStackedScreen(binary, backends, endpoints = null) {
     assert.equal(stdout.match(/^│ start +/gm)?.length, backends.length);
     if (endpoints) {
       const entered = Array.from(
-        stdout.matchAll(/^│ start +[^\r\n]+\r*\n│\r*\n│ isolation ([^\r\n]+)/gm),
+        stdout.matchAll(
+          /^│ start +[^\r\n]+\r*\n│\r*\n│ isolation ([^\r\n]+)/gm
+        ),
         ([, backend]) => backend
       );
       assert.deepEqual(entered, backends);
@@ -465,6 +580,12 @@ switch (process.argv[2]) {
   case 'command-stream':
     compareCommandStream(process.argv[3]);
     break;
+  case 'pty-bytes':
+    await reproducePtyByteLoss();
+    break;
+  case 'docker-detach-status':
+    await reproduceDockerDetachStatus();
+    break;
   case 'stacked-screen':
     verifyStackedScreen(process.argv[3], ['screen', 'screen']);
     break;
@@ -492,7 +613,7 @@ switch (process.argv[2]) {
     break;
   default:
     console.error(
-      'Choose codec-comments, bun-node-version, command-stream, formal-ai-preservation, linked-records, shadow-live-read, stacked-screen, stacked-screen-docker, stacked-screen-nine, or stacked-mixed.'
+      'Choose codec-comments, bun-node-version, command-stream, docker-detach-status, formal-ai-preservation, linked-records, pty-bytes, shadow-live-read, stacked-screen, stacked-screen-docker, stacked-screen-nine, or stacked-mixed.'
     );
     process.exitCode = 2;
 }
