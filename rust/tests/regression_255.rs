@@ -72,9 +72,7 @@ fn rejects_combinations_the_experimental_mode_does_not_support() {
         let error = parse_args(&strings(args)).unwrap_err();
         assert!(
             error.contains("--use-formal-ai cannot be combined with"),
-            "{:?}: {}",
-            args,
-            error
+            "The error should explain the unsupported combination for {args:?}"
         );
     }
 }

@@ -75,15 +75,14 @@ fn rejects_missing_negative_fractional_and_textual_values() {
         vec!["--stop", UUID, "--stop-timeout", "-5"],
     ] {
         let error = parse_args(&args(&argv)).err().unwrap();
-        assert!(error.contains("requires a number of seconds"), "{}", error);
+        assert!(error.contains("requires a number of seconds"), "{argv:?}");
     }
     for value in ["1.5", "ten", "10s", ""] {
         let flag = format!("--stop-timeout={}", value);
         let error = parse_args(&args(&["--stop", UUID, &flag])).err().unwrap();
         assert!(
             error.contains("non-negative whole number of seconds"),
-            "{}",
-            error
+            "The error should reject {flag}"
         );
     }
 }
@@ -98,9 +97,7 @@ fn rejects_the_flag_outside_stop_and_docker_launches() {
         let error = parse_args(&args(&argv)).err().unwrap();
         assert!(
             error.contains("only valid with --stop or when isolation stack includes docker"),
-            "{:?}: {}",
-            argv,
-            error
+            "The error should explain the invalid context for {argv:?}"
         );
     }
 }
