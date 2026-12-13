@@ -7,6 +7,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const FAKE_SERVER = path.join(import.meta.dirname, 'fake-server.js');
 const CLI = path.join(
@@ -90,7 +91,7 @@ function fakeCheckout({ version = '0.355.27' } = {}) {
   const root = tempDir('checkout');
   populate(root, {
     'rust/Cargo.toml': `[package]\nname = "formal-ai"\nversion = "${version}"\n\n[dependencies]\nserde = { version = "1.0.0" }\n`,
-    'js/server/main.mjs': `import { createRequire } from 'module';\ncreateRequire(import.meta.url)(${JSON.stringify(FAKE_SERVER)});\n`,
+    'js/server/main.mjs': `import ${JSON.stringify(pathToFileURL(FAKE_SERVER).href)};\n`,
   });
   return root;
 }
