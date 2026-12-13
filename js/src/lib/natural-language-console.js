@@ -275,16 +275,68 @@ function sessionHeaderLines(target, detail) {
  * The session footer (single style): the result marker first, then
  * bar-prefixed metadata lines repeating the agent name once with the verdict
  * and the round count (or the failure text when the session failed).
+/**
+ * Normalize a footer verdict argument: `true`/`false` map to
+ * 'succeeded'/'failed' (the settled shape), strings pass through so a verdict
+ * can name the work actually done ('succeeded', 'failed', 'no progress').
+ * @param {boolean|string} verdict - Verdict name or settled boolean
+ * @returns {string} The verdict name
+ */
+function normalizeVerdict(verdict) {
+  if (typeof verdict === 'string') {
+    return verdict;
+  }
+  return verdict === true ? 'succeeded' : 'failed';
+}
+
+/**
+ * The verdict of an agent session, reflecting actual work instead of mere
+ * settling: succeeded only with real work — at least one successful tool call
+ * or a non-empty final answer, and never for a session made only of failed
+ * tool calls; failed with a work note when the session ran only failing tool
+ * calls; no progress when it settles with no tool calls and no speech. The
+ * settled detail stays on the line.
+ * @param {boolean} ok - Whether the receipt settled successfully
+ * @param {object} [progress] - {okCalls, failedCalls, speech} from the run
+ * @param {string|null} detail - Settled detail (e.g. 'settled after 2 round(s)')
+ * @returns {{verdict: string, detail: string|null}} The verdict and its detail
+ */
+function agentVerdict(ok, progress, detail) {
+  if (ok !== true) {
+    return { verdict: 'failed', detail };
+  }
+  const okCalls = progress?.okCalls ?? 0;
+  const failedCalls = progress?.failedCalls ?? 0;
+  const speech = String(progress?.speech ?? '').trim();
+  if (okCalls > 0) {
+    return { verdict: 'succeeded', detail };
+  }
+  if (failedCalls > 0) {
+    const note = `all ${failedCalls} tool call(s) failed`;
+    return { verdict: 'failed', detail: detail ? `${note}, ${detail}` : note };
+  }
+  if (speech !== '') {
+    return { verdict: 'succeeded', detail };
+  }
+  return { verdict: 'no progress', detail };
+}
+
+/**
+ * The session footer (single style): the result marker first, then
+ * bar-prefixed metadata lines repeating the agent name once with the verdict
+ * and the round count (or the failure text when the session failed).
  * @param {string} target - Agent name
- * @param {boolean} ok - Whether the agent's run settled successfully
- * @param {string} detail - Round detail or failure text
+ * @param {boolean|string} verdict - `true`/`false` for the settled shape, or
+ *   an explicit verdict name ('succeeded', 'failed', 'no progress') that
+ *   reflects the work the target actually did
+ * @param {string} detail - Round detail, work note or failure text
  * @returns {string[]} The rendered footer lines
  */
-function sessionFooterLines(target, ok, detail) {
-  const exitCode = ok ? 0 : 1;
-  const label = ok ? 'verdict' : 'error';
-  const verdict = ok ? 'succeeded' : 'failed';
-  const value = detail ? `${verdict} — ${detail}` : verdict;
+function sessionFooterLines(target, verdict, detail) {
+  const name = normalizeVerdict(verdict);
+  const exitCode = name === 'succeeded' ? 0 : 1;
+  const label = name === 'failed' ? 'error' : 'verdict';
+  const value = detail ? `${name} — ${detail}` : name;
   return [
     getResultMarker(exitCode),
     createTimelineLine('agent', target),
@@ -585,15 +637,16 @@ function nestedSpeechLines(text) {
  * the agent name once, with the verdict (or failure text) on the continuation
  * line indented under the elbow.
  * @param {string} target - Agent name
- * @param {boolean} ok - Whether the agent's run settled successfully
- * @param {string} detail - Round detail or failure text
+ * @param {boolean|string} verdict - Verdict name or settled boolean, naming
+ *   the work actually done ('succeeded', 'failed', 'no progress')
+ * @param {string} detail - Round detail, work note or failure text
  * @returns {string[]} The rendered elbow footer lines
  */
-function nestedSessionFooterLines(target, ok, detail) {
-  const exitCode = ok ? 0 : 1;
-  const label = ok ? 'verdict' : 'error';
-  const verdict = ok ? 'succeeded' : 'failed';
-  const value = detail ? `${verdict} — ${detail}` : verdict;
+function nestedSessionFooterLines(target, verdict, detail) {
+  const name = normalizeVerdict(verdict);
+  const exitCode = name === 'succeeded' ? 0 : 1;
+  const label = name === 'failed' ? 'error' : 'verdict';
+  const value = detail ? `${name} — ${detail}` : name;
   return [
     `${FOOTER_ELBOW} ${getResultMarker(exitCode)} agent     ${target}`,
     `   ${label.padEnd(10)}${value}`,
@@ -716,6 +769,7 @@ function renderAgentTranscript(agent) {
 }
 
 module.exports = {
+  agentVerdict,
   createRenderers,
   spineGuardedNote,
   handoffSeparatorLines,

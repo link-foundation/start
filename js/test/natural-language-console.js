@@ -116,6 +116,32 @@ describe('natural-language-console rendering', () => {
       ['✗', '│ agent     qwen', '│ error     failed — endpoint not configured'],
     ],
     [
+      'footer failed-only session with the work note',
+      sessionFooterLines(
+        'formal-ai',
+        'failed',
+        'all 1 tool call(s) failed, settled after 2 round(s)'
+      ),
+      [
+        '✗',
+        '│ agent     formal-ai',
+        '│ error     failed — all 1 tool call(s) failed, settled after 2 round(s)',
+      ],
+    ],
+    [
+      'footer no progress',
+      sessionFooterLines(
+        'formal-ai',
+        'no progress',
+        'settled after 1 round(s)'
+      ),
+      [
+        '✗',
+        '│ agent     formal-ai',
+        '│ verdict   no progress — settled after 1 round(s)',
+      ],
+    ],
+    [
       'single-line result breaks the spine',
       toolResultLines('shell', JSON.stringify({ command: 'echo hi' }), {
         ok: true,
@@ -428,6 +454,71 @@ describe('natural-language-mode console narration', () => {
     expect(notes[handoffIndex]).toBe('│──');
     // Only one handoff: between the two agent sections.
     expect(notes.filter((line) => line === '│──')).toHaveLength(1);
+    globalThis.fetch = realFetch;
+    cleanup(tmp);
+    cleanup(logDir);
+  });
+
+  it('renders a failed-only session as failed, not succeeded', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const realFetch = globalThis.fetch;
+    // Round 1: a fabricated command fails with exit 127. Round 2 settles with
+    // no speech — no real work, so the verdict must not claim success.
+    globalThis.fetch = async (_url, init) =>
+      JSON.parse(init.body).messages.length === 1
+        ? toolCallResponse('c1', 'run_shell_command', {
+            command: 'nl-fabricated-command',
+          })
+        : stopResponse('');
+    const notes = [];
+    const summary = await runNaturalLanguageMode({
+      request: 'run the fabricated command',
+      config: {
+        ...plainConfig(logDir),
+        targets: ['formal-ai'],
+        agentTargets: ['formal-ai'],
+        formalAiBaseUrl: 'http://formal-ai.test/v1',
+        timeoutMs: 5000,
+      },
+      cwd: tmp,
+      note: (m) => notes.push(m),
+    });
+    expect(summary.succeeded).toBe(false);
+    expect(notes).toContain(
+      '│ error     failed — all 1 tool call(s) failed, settled after 2 round(s)'
+    );
+    expect(notes).toContain('│ verdict   failed');
+    expect(notes).toContain('│ authority formal-ai (failed)');
+    globalThis.fetch = realFetch;
+    cleanup(tmp);
+    cleanup(logDir);
+  });
+
+  it('renders no progress when a session settles with no work at all', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () => stopResponse('');
+    const notes = [];
+    const summary = await runNaturalLanguageMode({
+      request: 'do nothing useful',
+      config: {
+        ...plainConfig(logDir),
+        targets: ['formal-ai'],
+        agentTargets: ['formal-ai'],
+        formalAiBaseUrl: 'http://formal-ai.test/v1',
+        timeoutMs: 5000,
+      },
+      cwd: tmp,
+      note: (m) => notes.push(m),
+    });
+    expect(summary.succeeded).toBe(false);
+    expect(notes).toContain(
+      '│ verdict   no progress — settled after 1 round(s)'
+    );
+    expect(notes).toContain('│ verdict   failed');
+    expect(notes).toContain('│ authority formal-ai (no progress)');
     globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);

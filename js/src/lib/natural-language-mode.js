@@ -45,6 +45,7 @@ const {
 // transcript) live in the sibling module so this client stays within the line
 // budget.
 const {
+  agentVerdict,
   createRenderers,
   renderAgentTranscript,
   sessionHeaderLines,
@@ -456,7 +457,7 @@ function assistantMessageOf(body) {
  * @param {object|null} [options.traceMessage] - Trace of the previous agent
  *   target, placed before the user task message so the target does not recheck
  *   work already done
- * @returns {Promise<object>} {receipt, rounds, executed, settled}
+ * @returns {Promise<object>} {receipt, rounds, executed, settled, progress}
  */
 async function runAgentTarget(baseUrl, target, request, options = {}) {
   const {
@@ -480,6 +481,11 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   messages.push({ role: 'user', content: request });
   const rounds = [];
   const executed = [];
+  // Per-target progress: successful and failed tool call counts plus the
+  // final speech, so the verdict reflects actual work.
+  let okCalls = 0;
+  let failedCalls = 0;
+  let finalSpeech = '';
   // The loop always runs at least once and assigns receipt before it is read.
   let receipt;
   // Settled: ok receipt with no tool calls; else unsettled.
@@ -524,6 +530,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
         : '';
     if (!receipt.ok || calls.length === 0) {
       settled = receipt.ok && calls.length === 0;
+      finalSpeech = speech;
       // A settled round that produced neither speech nor tool calls gets the
       // explicit no-output marker inside the spine, so the emptiness is
       // visible instead of a bare verdict (new spec, part 2).
@@ -560,6 +567,11 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
         arguments: args,
         ok: result.ok,
       });
+      if (result.ok) {
+        okCalls += 1;
+      } else {
+        failedCalls += 1;
+      }
       round.toolResults.push({
         tool_call_id: call?.id ?? null,
         name,
@@ -598,7 +610,13 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       content: continuationNudge(target, request),
     });
   }
-  return { receipt, rounds, executed, settled };
+  return {
+    receipt,
+    rounds,
+    executed,
+    settled,
+    progress: { okCalls, failedCalls, speech: finalSpeech },
+  };
 }
 
 /**
@@ -740,7 +758,16 @@ async function runNaturalLanguageMode(options) {
               agent?.settled === true
                 ? `settled after ${agent.rounds?.length ?? 0} round(s)`
                 : 'time budget elapsed without settling';
-            closeSession(target, receipt?.ok === true, detail);
+            // The verdict reflects actual work: succeeded only with real
+            // work, failed for failed-only sessions (with the work note),
+            // no progress when the session settled without any work. The
+            // settled detail stays on the line.
+            const verdict = agentVerdict(
+              receipt?.ok === true,
+              agent?.progress,
+              detail
+            );
+            closeSession(target, verdict.verdict, verdict.detail);
           }
         } catch {
           // Rendering failures are swallowed; the receipt stands.
@@ -849,6 +876,7 @@ async function runNaturalLanguageMode(options) {
         ranAsAgent: Boolean(receipt.agent),
         settled: receipt.agent?.settled ?? false,
         executed: receipt.agent?.executed ?? [],
+        progress: receipt.agent?.progress ?? null,
       });
     } catch (error) {
       note(renderer.noteLine('error', error.message));
@@ -856,19 +884,24 @@ async function runNaturalLanguageMode(options) {
   }
 
   // Corrector semantics: targets run in configured order and the last agent
-  // target is the final authority. It succeeds when settled: an ok receipt
-  // with a final answer (not an exhausted budget), and either no tool calls
-  // or at least one successful one. Exploratory and earlier-target failures
+  // target is the final authority. Its verdict reflects actual work — the
+  // same rule as the session footer: at least one successful tool call or a
+  // non-empty final answer, so the final verdict never claims success for a
+  // failed-only or no-work session. Exploratory and earlier-target failures
   // are dataset backlog, not command failures. With no agent target, the
   // established contract holds: only rejected targets or failed tool calls
   // fail the command.
   const authority = [...results].reverse().find((result) => result.ranAsAgent);
   const executed = results.flatMap((result) => result.executed ?? []);
-  const authorityWorked =
-    (authority?.executed ?? []).length === 0 ||
-    (authority?.executed ?? []).some((entry) => entry.ok);
+  const authorityVerdict = authority
+    ? agentVerdict(
+        authority.ok && authority.settled === true,
+        authority.progress,
+        null
+      ).verdict
+    : 'failed';
   const succeeded = authority
-    ? authority.ok && authority.settled === true && authorityWorked
+    ? authorityVerdict === 'succeeded'
     : failures === 0 && executed.every((entry) => entry.ok);
 
   // Console rendering: a final summary block closes the timeline after all
@@ -878,7 +911,6 @@ async function runNaturalLanguageMode(options) {
   // re-printed: the mode is the single source of console rendering), and the
   // log directory path. Rendering only — receipts and log files are untouched.
   const okCalls = executed.filter((entry) => entry.ok).length;
-  const authorityVerdict = succeeded ? 'succeeded' : 'failed';
   for (const line of renderer.summary({
     verdict: succeeded ? 'succeeded' : 'failed',
     total: executed.length,

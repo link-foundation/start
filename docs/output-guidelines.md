@@ -52,11 +52,21 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
    and below, so the handoff between agents is unmistakable while the spine
    column continues down the left edge.
 
-7. **`embedJson` keeps raw JSON rendering.** By default narration is
+7. **Verdicts reflect actual work.** An agent target verdict may only say
+   `succeeded` when the target did real work — at least one successful tool
+   call or a non-empty final answer. A session made only of failed tool calls
+   with empty speech renders `failed` with a work note such as
+   `all 1 tool call(s) failed`, and a session that settles with no work at
+   all renders `no progress`. The `settled after N round(s)` detail stays on
+   the line. The summary block applies the same rule to the final authority
+   line, so the final verdict never claims success for a failed-only or
+   no-work session.
+
+8. **`embedJson` keeps raw JSON rendering.** By default narration is
    human-readable and raw JSON is stripped; when `embedJson` is true, the raw
    JSON rendering is kept instead.
 
-8. **The mode is the single source of console rendering.** The
+9. **The mode is the single source of console rendering.** The
    natural-language mode streams every session, the summary block and the
    final authority answer itself; the CLI never re-prints what the mode
    already streamed — no duplicate answer or calls summary lines.
@@ -100,6 +110,14 @@ marker inside the spine:
 
 ```
 │ (no output)
+```
+
+Session verdict footers name the work actually done, never a false success:
+
+```
+│ verdict   succeeded — settled after 2 round(s)
+│ error     failed — all 1 tool call(s) failed, settled after 2 round(s)
+│ verdict   no progress — settled after 1 round(s)
 ```
 
 Between one agent section and the next agent header, the T-shaped handoff

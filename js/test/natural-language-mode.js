@@ -721,6 +721,59 @@ describe('natural-language-mode agent target integration', () => {
     cleanup(logDir);
   });
 
+  it('a failed-only session renders failed, never a false success', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    // Round 1: the agent runs a fabricated command that fails with exit 127;
+    // round 2 settles with no speech. No real work happened, so the verdict
+    // reflects the failure with the work note and keeps the round detail.
+    globalThis.fetch = async (_url, init) =>
+      JSON.parse(init.body).messages.length === 1
+        ? toolCallResponse('c1', 'run_shell_command', {
+            command: 'nl-fabricated-command',
+          })
+        : stopResponse('');
+    const notes = [];
+    const summary = await runNaturalLanguageMode({
+      request: 'ship it',
+      config: {
+        ...agentConfig(logDir, ['formal-ai']),
+        formalAiBaseUrl: 'http://example.test/v1',
+      },
+      cwd: tmp,
+      note: (m) => notes.push(m),
+    });
+    expect(summary.succeeded).toBe(false);
+    expect(notes).toContain(
+      '│ error     failed — all 1 tool call(s) failed, settled after 2 round(s)'
+    );
+    expect(notes).toContain('│ verdict   failed');
+    expect(notes).toContain('│ authority formal-ai (failed)');
+    cleanup(tmp);
+    cleanup(logDir);
+  });
+
+  it('a session that settles with no work renders no progress', async () => {
+    const logDir = tempDir();
+    globalThis.fetch = async () => stopResponse('');
+    const notes = [];
+    const summary = await runNaturalLanguageMode({
+      request: 'say nothing useful',
+      config: {
+        ...agentConfig(logDir, ['formal-ai']),
+        formalAiBaseUrl: 'http://example.test/v1',
+      },
+      note: (m) => notes.push(m),
+    });
+    expect(summary.succeeded).toBe(false);
+    expect(notes).toContain(
+      '│ verdict   no progress — settled after 1 round(s)'
+    );
+    expect(notes).toContain('│ verdict   failed');
+    expect(notes).toContain('│ authority formal-ai (no progress)');
+    cleanup(logDir);
+  });
+
   it('falls back to the established contract when no agent target ran', async () => {
     const logDir = tempDir();
     // No agent target ran (endpoints unconfigured): there is no corrector
