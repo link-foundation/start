@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -211,9 +212,19 @@ function withExampleTools(context) {
       { mode: 0o700 }
     );
   }
+  writeFileSync(
+    join(bin, 'gh'),
+    '#!/bin/sh\nexec "$START_DOC_RUNTIME" "$START_DOC_GH_FIXTURE" "$@"\n',
+    { mode: 0o700 }
+  );
   return {
     ...context,
-    env: { ...context.env, PATH: [bin, context.env.PATH].join(delimiter) },
+    env: {
+      ...context.env,
+      PATH: [bin, context.env.PATH].join(delimiter),
+      START_DOC_RUNTIME: process.execPath,
+      START_DOC_GH_FIXTURE: join(root, 'js/test/fixtures/fake-upload-gh.mjs'),
+    },
   };
 }
 
@@ -294,6 +305,82 @@ function verifyExecutionHistory(implementation, context) {
   assert.equal(continuation.status, 'executed');
   assert.ok(run(status).split('\n').includes('  aliases'));
   console.log(`${implementation}: verified the documented execution history`);
+  const uploaded = captureUpload(implementation, context, [
+    '--upload-log',
+    name,
+  ]);
+  const events = uploaded
+    .split('\n')
+    .filter((line) => line.startsWith('[Start Command Lifecycle] '))
+    .map((line) => JSON.parse(line.slice('[Start Command Lifecycle] '.length)))
+    .filter(({ event }) => event === 'continuation');
+  assert.deepEqual(
+    events.map(({ uuid }) => uuid),
+    [first, second]
+  );
+}
+
+function captureUpload(implementation, context, argv) {
+  const capture = mkdtempSync(join(context.cwd, 'upload-'));
+  const output = runCommand(implementation, argv, {
+    ...context,
+    env: {
+      ...context.env,
+      GH_CONFIG_DIR: capture,
+      GH_UPLOAD_BRANCH: 'main',
+      GH_UPLOAD_DRY_MODE: 'false',
+      GH_UPLOAD_REPOSITORY: 'octocat/private-logs',
+      START_SENSITIVE_DATA_SANITIZER: join(
+        root,
+        'js/node_modules/.bin/sensitive-data-sanitizer'
+      ),
+      UPLOAD_CAPTURE: capture,
+    },
+  });
+  assert.match(
+    output,
+    /^Uploaded log: https:\/\/github\.com\/octocat\/private-logs\/blob\/main\/start-upload-/m
+  );
+  const parts = readdirSync(capture)
+    .filter((name) => /^part-\d+\.log$/.test(name))
+    .sort();
+  assert.ok(parts.length > 0);
+  assert.match(
+    readFileSync(join(capture, 'README.md'), 'utf8'),
+    /This upload contains/
+  );
+  return parts
+    .map((name) => readFileSync(join(capture, name), 'utf8'))
+    .join('');
+}
+
+function verifyLogUpload(implementation, context) {
+  const argv = manifest.uploadLog;
+  assertReferenceExists({ file: 'README.md', text: `$ ${argv.join(' ')}` });
+  const id = argv[1];
+  const token = ['gh', 'p_', 'a'.repeat(36)].join('');
+  const payload = `GITHUB_TOKEN=${token}`;
+  runCommand(
+    implementation,
+    ['--session-id', id, '--', 'echo', payload],
+    context
+  );
+  const { logPath } = JSON.parse(
+    runCommand(
+      implementation,
+      ['--status', id, '--output-format', 'json'],
+      context
+    )
+  );
+  const before = readFileSync(logPath, 'utf8');
+  assert.ok(before.includes(payload));
+  const uploaded = captureUpload(implementation, context, argv);
+  assert.match(uploaded, /^GITHUB_TOKEN=\[REDACTED\]\r?$/m);
+  assert.ok(!uploaded.includes(token));
+  assert.equal(readFileSync(logPath, 'utf8'), before);
+  console.log(
+    `${implementation}: verified the documented private and continuation log uploads`
+  );
 }
 
 async function verifyNamedScreen(run, context, implementation) {
@@ -515,6 +602,7 @@ for (const implementation of implementations) {
       const toolsContext = withExampleTools(context);
       verifyAliasExamples(implementation, toolsContext);
       verifyExecutionHistory(implementation, toolsContext);
+      verifyLogUpload(implementation, toolsContext);
       console.log(
         `${implementation}: verified documented stdin and quoted pipelines`
       );
