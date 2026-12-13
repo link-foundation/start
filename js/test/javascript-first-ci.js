@@ -8,6 +8,7 @@ import { checkJavaScriptFirst } from '../../scripts/check-javascript-first.mjs';
 import {
   checkFeatureChanges,
   checkRegressionPairs,
+  withoutModuleMigration,
 } from '../../scripts/check-feature-parity.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -47,6 +48,27 @@ describe('JavaScript first CI gate', () => {
       (files) => {
         files['js.yml'].jobs['rust-stage'].if =
           "${{ !cancelled() && needs.pipeline-status.result == 'success' || true }}";
+      },
+    ],
+    [
+      'a JavaScript dependency on main Rust',
+      (files) => {
+        files['js.yml'].jobs['rust-main'].needs = ['pipeline-status'];
+      },
+    ],
+    [
+      'main Rust admitting pull requests',
+      (files) => {
+        files['js.yml'].jobs['rust-main'].if =
+          "${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}";
+      },
+    ],
+    [
+      'a Node project script in a new workflow',
+      (files) => {
+        files['new.yml'] = {
+          jobs: { checks: { steps: [{ run: 'node scripts/example.mjs' }] } },
+        };
       },
     ],
     [
@@ -136,6 +158,16 @@ describe('JavaScript first CI gate', () => {
         files['js.yml'].jobs.parity.if = 'false';
       },
     ],
+    [
+      'skipped pull-request checks in the JavaScript gate',
+      (files) => {
+        const step = files['js.yml'].jobs['pipeline-status'].steps.at(-1);
+        step.run = step.run.replace(
+          '--required-on-pr detect-changes,version-check,dependency-freshness',
+          ''
+        );
+      },
+    ],
   ]) {
     it(`rejects ${name}`, () => {
       const files = workflows();
@@ -175,6 +207,41 @@ describe('JavaScript first CI gate', () => {
       }
     );
     assert.equal(check.status, 0);
+  });
+
+  it('requires applicable pull-request checks and allows unrelated changesets to skip', () => {
+    const required = (changed, version, changeset) =>
+      spawnSync(
+        process.execPath,
+        [
+          resolve(root, 'scripts/check-stage-status.mjs'),
+          '--required',
+          'test',
+          '--required-on-pr',
+          'detect-changes,version-check',
+          '--required-on-js-change',
+          'changeset-check',
+        ],
+        {
+          env: {
+            ...process.env,
+            IS_PULL_REQUEST: 'true',
+            NEEDS_JSON: JSON.stringify({
+              test: { result: 'success' },
+              'detect-changes': {
+                result: 'success',
+                outputs: { 'any-js-code-changed': changed },
+              },
+              'version-check': { result: version },
+              'changeset-check': { result: changeset },
+            }),
+          },
+        }
+      ).status;
+    assert.equal(required('true', 'success', 'success'), 0);
+    assert.equal(required('false', 'success', 'skipped'), 0);
+    assert.equal(required('true', 'success', 'skipped'), 1);
+    assert.equal(required('false', 'skipped', 'skipped'), 1);
   });
 
   const releaseCheck = (isMain, release, test = 'success') =>
@@ -260,6 +327,24 @@ describe('JavaScript first CI gate', () => {
     );
   });
 
+  it('excludes module-only changes and retains edits on either side of the migration', () => {
+    const paths = [
+      'js/before.js',
+      'js/module.js',
+      'js/after.js',
+      'rust/evidence.rs',
+    ];
+    assert.deepEqual(
+      withoutModuleMigration(
+        paths,
+        ['js/before.js'],
+        ['js/before.js', 'js/module.js', 'js/after.js'],
+        ['js/after.js']
+      ),
+      ['js/before.js', 'js/after.js', 'rust/evidence.rs']
+    );
+  });
+
   it('keeps both halves of a regression test under one feature', () => {
     const feature = (id, js, rust) => ({
       id,
@@ -290,7 +375,7 @@ describe('JavaScript first CI gate', () => {
     assert.deepEqual(checkRegressionPairs(manifest.features), []);
   });
 
-  it('makes Rust callable only after the complete JavaScript stage', () => {
+  it('gates Rust on pull requests and starts both suites on main', () => {
     const files = workflows();
     assert.deepEqual(Object.keys(files['rust.yml'].on), ['workflow_call']);
     const call = files['js.yml'].jobs['rust-stage'];
@@ -298,6 +383,11 @@ describe('JavaScript first CI gate', () => {
     assert.deepEqual(call.needs, ['pipeline-status']);
     assert.match(call.if, /needs\.pipeline-status\.result == 'success'/);
     assert.equal(call.concurrency['cancel-in-progress'], false);
+    const mainCall = files['js.yml'].jobs['rust-main'];
+    assert.equal(mainCall.uses, call.uses);
+    assert.equal(mainCall.needs, undefined);
+    assert.match(mainCall.if, /github\.ref == 'refs\/heads\/main'/);
+    assert.match(mainCall.if, /github\.event_name != 'pull_request'/);
   });
 
   it('always runs JavaScript and its behavioral parity gate on Rust-only changes', () => {

@@ -1,8 +1,8 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Bump version in Cargo.toml and the matching Cargo.lock entry
- * Usage: node scripts/bump-version.mjs --bump-type <major|minor|patch> [--dry-run]
+ * Usage: bun scripts/bump-version.mjs --bump-type <major|minor|patch> [--dry-run]
  *
  * Uses link-foundation libraries:
  * - use-m: Dynamic package loading without package.json dependencies
@@ -41,7 +41,7 @@ const { bumpType, dryRun } = config;
 
 if (!bumpType || !['major', 'minor', 'patch'].includes(bumpType)) {
   console.error(
-    'Usage: node scripts/bump-version.mjs --bump-type <major|minor|patch> [--dry-run]'
+    'Usage: bun scripts/bump-version.mjs --bump-type <major|minor|patch> [--dry-run]'
   );
   process.exit(1);
 }

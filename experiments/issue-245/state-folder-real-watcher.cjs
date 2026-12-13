@@ -1,4 +1,4 @@
-// Real-Docker check for experiments/issue-236/state-folder.cjs: a detached
+// Real-Docker check for experiments/issue-236/state-folder.mjs: a detached
 // launch leaves a completion watcher that inherits START_APP_FOLDER; the
 // cleanup must see it, wait for it to finalize, and only then remove the
 // folder (nothing may recreate it afterwards).
@@ -11,7 +11,7 @@ const { spawnSync } = require('node:child_process');
 const {
   processesUsing,
   removeStateFolder,
-} = require('../issue-236/state-folder.cjs');
+} = require('../issue-236/state-folder.mjs');
 
 const root = path.resolve(__dirname, '../..');
 const edition = process.argv[2] || 'rust';

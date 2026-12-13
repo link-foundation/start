@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Self-healing release detection.
@@ -13,8 +13,8 @@
  * tag was pushed). The registry is the source of truth for users.
  *
  * Usage:
- *   node scripts/check-release-needed.mjs --working-dir js --registry npm
- *   node scripts/check-release-needed.mjs --working-dir rust --registry crates.io
+ *   bun scripts/check-release-needed.mjs --working-dir js --registry npm
+ *   bun scripts/check-release-needed.mjs --working-dir rust --registry crates.io
  *
  * Env (optional):
  *   HAS_FRAGMENTS  'true' if changelog fragments / changesets exist

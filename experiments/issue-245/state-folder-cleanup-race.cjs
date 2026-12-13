@@ -1,4 +1,4 @@
-// Reproduces the #245 CI flake of experiments/issue-236/docker-smoke.cjs
+// Reproduces the #245 CI flake of experiments/issue-236/docker-smoke.mjs
 // without Docker: "ENOTEMPTY, Directory not empty" from fs.rmSync on the
 // START_APP_FOLDER while a detached watcher still finalizes the record.
 //
@@ -18,7 +18,7 @@ const { spawn } = require('node:child_process');
 const {
   processesUsing,
   removeStateFolder,
-} = require('../issue-236/state-folder.cjs');
+} = require('../issue-236/state-folder.mjs');
 
 const trials = Number(process.argv[2] || 20);
 const WRITER = `

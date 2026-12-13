@@ -2,7 +2,7 @@
 
 /**
  * Create GitHub Release from a changelog entry.
- * Usage: node scripts/create-github-release.mjs --release-version <version> --repository <repository> [--prefix <prefix>] [--changelog-file <path>] [--badge-type <npm|crates> --package-name <name>]
+ * Usage: bun scripts/create-github-release.mjs --release-version <version> --repository <repository> [--prefix <prefix>] [--changelog-file <path>] [--badge-type <npm|crates> --package-name <name>]
  *   release-version: Version number (e.g., 1.0.0)
  *   repository:      GitHub repository (e.g., owner/repo)
  *   prefix:          Optional language/package prefix added to the tag and
@@ -56,7 +56,7 @@ function parseArgs(argv) {
 function usageAndExit() {
   console.error('Error: Missing required arguments');
   console.error(
-    'Usage: node scripts/create-github-release.mjs --release-version <version> --repository <repository> [--prefix <prefix>] [--changelog-file <path>] [--badge-type <npm|crates> --package-name <name>]'
+    'Usage: bun scripts/create-github-release.mjs --release-version <version> --repository <repository> [--prefix <prefix>] [--changelog-file <path>] [--badge-type <npm|crates> --package-name <name>]'
   );
   process.exit(1);
 }

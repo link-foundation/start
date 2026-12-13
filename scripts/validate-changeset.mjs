@@ -1,9 +1,9 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Validate changeset for CI - ensures exactly one valid changeset exists
  *
- * Usage: node scripts/validate-changeset.mjs [--working-dir <dir>]
+ * Usage: bun scripts/validate-changeset.mjs [--working-dir <dir>]
  *
  * IMPORTANT: Update the package name below to match your package.json
  */
@@ -102,7 +102,7 @@ try {
   // Ensure exactly one changeset file exists
   if (changesetCount === 0) {
     console.error(
-      "::error::No changeset found. Please add a changeset by running 'npm run changeset' and commit the result."
+      "::error::No changeset found. Please add a changeset by running 'bun run changeset' and commit the result."
     );
     process.exit(1);
   } else if (changesetCount > 1) {

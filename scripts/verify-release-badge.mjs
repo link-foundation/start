@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Verify that a freshly created GitHub Release contains the expected
@@ -9,7 +9,7 @@
  * but visually looks unbumped because the badge wasn't injected.
  *
  * Usage:
- *   node scripts/verify-release-badge.mjs \
+ *   bun scripts/verify-release-badge.mjs \
  *     --repository link-foundation/start \
  *     --tag rust-v0.14.1 \
  *     --badge-type crates \
@@ -50,7 +50,7 @@ const {
 
 if (!repository || !tag || !badgeType || !packageName || !releaseVersion) {
   console.error(
-    'Usage: node scripts/verify-release-badge.mjs --repository <owner/repo> --tag <tag> --badge-type <npm|crates> --package-name <name> --release-version <version>'
+    'Usage: bun scripts/verify-release-badge.mjs --repository <owner/repo> --tag <tag> --badge-type <npm|crates> --package-name <name> --release-version <version>'
   );
   process.exit(1);
 }

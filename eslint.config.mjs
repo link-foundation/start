@@ -19,6 +19,7 @@ export default [
       'rust/**',
       // Throwaway reproduction scripts; kept as evidence, not as shipped code.
       'experiments/**',
+      'docs/case-studies/**/data/**',
       // Collected CI logs and analysis artefacts.
       'dev/**',
       'node_modules/**',

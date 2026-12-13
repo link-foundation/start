@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /** Optional local Rust verification: one shared target, two jobs, finite disk. */
 import {
   readdirSync,

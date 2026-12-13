@@ -1,11 +1,16 @@
 #!/usr/bin/env bun
-/** Parse all workflow YAML, including new files, to guard the only Rust entry. */
+/** Parse all workflow YAML, including new files, to guard the coordinated Rust entries. */
 import { YAML } from 'bun';
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
+const RUST_WORKFLOW = './.github/workflows/rust.yml';
+const PULL_REQUEST_RUST = 'rust-stage';
+const MAIN_RUST = 'rust-main';
+const rustCallers = new Set([PULL_REQUEST_RUST, MAIN_RUST]);
+const compact = (expression) => String(expression).replace(/\s/g, '');
 const asList = (value) =>
   value === undefined ? [] : Array.isArray(value) ? value : [value];
 
@@ -41,25 +46,56 @@ export function checkJavaScriptFirst(workflows) {
     }
   }
   const gate = js.jobs?.['pipeline-status'];
-  const call = js.jobs?.['rust-stage'];
+  const call = js.jobs?.[PULL_REQUEST_RUST];
+  const mainCall = js.jobs?.[MAIN_RUST];
   if (
     !call ||
-    call.uses !== './.github/workflows/rust.yml' ||
+    call.uses !== RUST_WORKFLOW ||
+    call.name !== 'Rust CI/CD' ||
     asList(call.needs).join(',') !== 'pipeline-status' ||
-    String(call.if).replace(/\s/g, '') !==
-      "${{!cancelled()&&needs.pipeline-status.result=='success'}}" ||
+    compact(call.if) !==
+      "${{!cancelled()&&(github.ref!='refs/heads/main'||github.event_name=='pull_request')&&needs.pipeline-status.result=='success'}}" ||
     call.concurrency?.['cancel-in-progress'] !== false
   ) {
     errors.push(
-      'Rust caller must require successful pipeline-status and never cancel Rust'
+      'Rust on pull requests must require successful pipeline-status and never cancel Rust'
     );
+  }
+  if (
+    !mainCall ||
+    mainCall.uses !== RUST_WORKFLOW ||
+    asList(mainCall.needs).length !== 0 ||
+    compact(mainCall.if) !==
+      "${{github.ref=='refs/heads/main'&&github.event_name!='pull_request'}}" ||
+    mainCall.concurrency?.['cancel-in-progress'] !== false
+  ) {
+    errors.push(
+      'Default-branch Rust must start without JavaScript dependencies'
+    );
+  }
+  if (
+    !js.jobs?.['syntax-check']?.steps?.some(
+      (step) => step.run === 'bun scripts/check-js-syntax.mjs'
+    )
+  ) {
+    errors.push('JavaScript syntax must be checked with Bun');
   }
   if (!gate || gate.name !== 'JavaScript Stage' || gate.if !== 'always()') {
     errors.push(
       'JavaScript Stage must aggregate results even after cancellation'
     );
   }
-  const required = ['syntax-check', 'lint', 'test', 'coverage', 'parity'];
+  const required = [
+    'syntax-check',
+    'lint',
+    'test',
+    'coverage',
+    'parity',
+    'dependency-freshness',
+    'detect-changes',
+    'version-check',
+    'changeset-check',
+  ];
   const gateSteps = JSON.stringify(gate?.steps || []);
   for (const name of required) {
     if (!asList(gate?.needs).includes(name) || !js.jobs?.[name]) {
@@ -69,7 +105,12 @@ export function checkJavaScriptFirst(workflows) {
   if (
     !gateSteps.includes(
       'check-stage-status.mjs --required syntax-check,lint,test,coverage,parity'
-    )
+    ) ||
+    !gateSteps.includes(
+      '--required-on-pr detect-changes,version-check,dependency-freshness'
+    ) ||
+    !gateSteps.includes('--required-on-js-change changeset-check') ||
+    !gateSteps.includes("github.event_name == 'pull_request'")
   ) {
     errors.push(
       'JavaScript Stage must reject skipped/cancelled required checks'
@@ -93,11 +134,25 @@ export function checkJavaScriptFirst(workflows) {
     for (const [name, job] of Object.entries(workflow.jobs || {})) {
       if (
         filename === 'js.yml' &&
-        name !== 'rust-stage' &&
+        !rustCallers.has(name) &&
         name !== 'pipeline-status' &&
         !asList(gate?.needs).includes(name)
       ) {
         errors.push(`JavaScript Stage must collect ${name}`);
+      }
+      const allowedNodeJob =
+        filename === 'js.yml' &&
+        ['release', 'instant-release', 'dependency-freshness'].includes(name);
+      for (const step of job.steps || []) {
+        if (step.uses?.startsWith('actions/setup-node@') && !allowedNodeJob) {
+          errors.push(`${filename}/${name}: set up Bun for project JavaScript`);
+        }
+        if (
+          /\bnode\s+(?:\.\.\/)?(?:scripts|experiments|js)\//.test(step.run) ||
+          /\b(?:npm\s+(?:ci|install|run|audit)|npx)\b/.test(step.run)
+        ) {
+          errors.push(`${filename}/${name}: run project JavaScript with Bun`);
+        }
       }
       const serialized = JSON.stringify(job);
       if (
@@ -125,7 +180,7 @@ export function checkJavaScriptFirst(workflows) {
       }
       if (
         job.uses?.includes('/rust.yml') &&
-        !(filename === 'js.yml' && name === 'rust-stage')
+        !(filename === 'js.yml' && rustCallers.has(name))
       ) {
         errors.push(
           `${filename}/${name} is an unauthorized Rust workflow caller`
@@ -175,13 +230,19 @@ if (resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
       ])
   );
   const errors = checkJavaScriptFirst(workflows);
+  const pkg = JSON.parse(
+    readFileSync(resolve(root, 'js/package.json'), 'utf8')
+  );
+  if (pkg.type !== 'module' || !pkg.engines?.bun) {
+    errors.push('The JavaScript package must declare ESM and Bun support');
+  }
   for (const error of errors) {
     console.error(`::error::${error}`);
   }
   process.exitCode = errors.length ? 1 : 0;
   if (!errors.length) {
     console.log(
-      'Every Rust job uses the successful JavaScript stage on the same commit.'
+      'Pull requests gate Rust on JavaScript success. Main runs both suites together.'
     );
   }
 }

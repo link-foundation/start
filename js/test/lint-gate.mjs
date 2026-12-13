@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const jsRoot = join(import.meta.dir, '..');
-const eslint = join(jsRoot, 'node_modules', '.bin', 'eslint');
+const eslint = join(jsRoot, 'node_modules', 'eslint', 'bin', 'eslint.js');
 const pkg = JSON.parse(readFileSync(join(jsRoot, 'package.json'), 'utf8'));
 
 // Prettier-clean, so the only finding is the require-await warning.
@@ -15,12 +15,14 @@ const warningOnly = 'export async function f() {\n  return 1;\n}\n';
 
 /** Run an `eslint ...` command on stdin in place of the paths it lints. */
 function lintWarningOnly(command, cwd, filename) {
-  const [bin, ...args] = command.trim().split(/\s+/);
-  expect(bin).toBe('eslint');
-  const flags = args.filter((arg) => arg !== '.');
+  const args = /^(?:bunx --bun --no-install )?eslint\s+(.+)$/.exec(
+    command.trim()
+  );
+  expect(args).not.toBeNull();
+  const flags = args[1].split(/\s+/).filter((arg) => arg !== '.');
   return spawnSync(
-    eslint,
-    [...flags, '--stdin', '--stdin-filename', filename],
+    process.execPath,
+    [eslint, ...flags, '--stdin', '--stdin-filename', filename],
     { cwd, input: warningOnly, encoding: 'utf8' }
   );
 }

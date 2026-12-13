@@ -12,7 +12,7 @@
  *   manual:    Bump Cargo.toml with a manual description and any fragments
  *
  * Usage:
- *   node scripts/version-and-commit.mjs --mode <changeset|instant|changelog|manual> [--bump-type <type>] [--description <desc>] [--working-dir <dir>]
+ *   bun scripts/version-and-commit.mjs --mode <changeset|instant|changelog|manual> [--bump-type <type>] [--description <desc>] [--working-dir <dir>]
  */
 
 import {
@@ -98,19 +98,19 @@ if (args.length > 0 && !args[0].startsWith('--')) {
   console.error('Usage:');
   console.error('  JS changeset mode:');
   console.error(
-    '    node scripts/version-and-commit.mjs --mode changeset --working-dir js'
+    '    bun scripts/version-and-commit.mjs --mode changeset --working-dir js'
   );
   console.error('  JS instant mode:');
   console.error(
-    '    node scripts/version-and-commit.mjs --mode instant --working-dir js --bump-type <major|minor|patch> [--description <desc>]'
+    '    bun scripts/version-and-commit.mjs --mode instant --working-dir js --bump-type <major|minor|patch> [--description <desc>]'
   );
   console.error('  Rust changelog mode:');
   console.error(
-    '    node scripts/version-and-commit.mjs --mode changelog --working-dir rust --bump-type <major|minor|patch>'
+    '    bun scripts/version-and-commit.mjs --mode changelog --working-dir rust --bump-type <major|minor|patch>'
   );
   console.error('  Rust manual mode:');
   console.error(
-    '    node scripts/version-and-commit.mjs --mode manual --working-dir rust --bump-type <major|minor|patch> [--description <desc>]'
+    '    bun scripts/version-and-commit.mjs --mode manual --working-dir rust --bump-type <major|minor|patch> [--description <desc>]'
   );
   process.exit(1);
 }
@@ -456,18 +456,18 @@ async function main() {
       );
       if (description) {
         await checked(
-          $`node ${instantScript} --bump-type ${bumpType} --description ${description}`,
+          $`bun ${instantScript} --bump-type ${bumpType} --description ${description}`,
           'instant-version-bump.mjs'
         );
       } else {
         await checked(
-          $`node ${instantScript} --bump-type ${bumpType}`,
+          $`bun ${instantScript} --bump-type ${bumpType}`,
           'instant-version-bump.mjs'
         );
       }
     } else if (mode === 'changeset') {
       console.log('Running changeset version...');
-      await checked($`npm run changeset:version`, 'npm run changeset:version');
+      await checked($`bun run changeset:version`, 'bun run changeset:version');
     } else {
       console.log(`Running Rust ${mode} version bump...`);
       await runRustVersionBump(oldVersion);

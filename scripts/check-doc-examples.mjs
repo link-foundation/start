@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 import { spawnSync } from 'child_process';
 import { existsSync, readFileSync } from 'fs';

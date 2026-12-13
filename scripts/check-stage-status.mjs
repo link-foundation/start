@@ -1,11 +1,20 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /** Fail closed: cancelled or skipped required checks cannot open the next stage. */
 const needs = JSON.parse(process.env.NEEDS_JSON || '{}');
 const option = (name) => {
   const index = process.argv.indexOf(name);
   return index < 0 ? '' : process.argv[index + 1] || '';
 };
-const required = option('--required').split(',').filter(Boolean);
+const requiredOptions = [option('--required')];
+if (process.env.IS_PULL_REQUEST === 'true') {
+  requiredOptions.push(option('--required-on-pr'));
+  if (needs['detect-changes']?.outputs?.['any-js-code-changed'] === 'true') {
+    requiredOptions.push(option('--required-on-js-change'));
+  }
+}
+const required = requiredOptions
+  .flatMap((list) => list.split(','))
+  .filter(Boolean);
 // `--release <job>:<need>,<need>` names a release job and the jobs its `if`
 // requires. A main push whose needs all succeeded must not skip it (#240).
 const releases = option('--release')

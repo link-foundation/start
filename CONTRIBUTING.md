@@ -15,7 +15,7 @@ Run JavaScript checks locally by default. For focused parity checks from the rep
 
 ```sh
 bun scripts/check-javascript-first.mjs
-node scripts/check-feature-parity.mjs --manifest-only
+bun scripts/check-feature-parity.mjs --manifest-only
 bun test ./js/test/shared-golden.js ./js/test/javascript-first-ci.js
 node scripts/setup-translation.mjs
 bun scripts/generate-rust.mjs --check
@@ -43,6 +43,6 @@ The default memory limit is 2 GiB **per process**, not a combined cgroup budget;
 
 For multi-agent work, designate one CI/CD agent to own all pushes. Drafting agents never push. The owner waits for all drafts, runs local JavaScript checks, verifies the branch, and makes one push. It waits for **all** jobs from that run to finish, saves every failed/cancelled log under `ci-logs/`, reports exact errors, coordinates a bulk fix and makes one next push. It never pushes while an older run on those branch commits is queued or in progress.
 
-All Rust jobs, including audits and Rust CodeQL, run only through the relative same-commit reusable Rust workflow after `JavaScript Stage` succeeds. Required jobs cannot pass by being skipped or cancelled. Optional release/check jobs may be skipped, but failures or cancellations still fail the stage. Rust has one per-branch non-cancelling entry group. Main checks and all main writers never cancel one another; writers remain serialized across languages.
+All Rust jobs, including audits and Rust CodeQL, run through the relative same-commit reusable workflow. On pull requests it starts after `JavaScript Stage` succeeds, including dependency freshness and the version and changeset checks that apply to the pull request. On main both stages start independently. A skipped or cancelled required check fails its stage. Both Rust entry jobs and all main checks are non-cancelling. Release jobs require their own stage's tests and share a concurrency group that serializes changes to main.
 
 Before marking a draft ready, review the complete diff against the issue, check current main ancestry, a clean worktree, release fragments, both required stage checks and every other CI check. Preserve commit history and document reproduction, tests and material limits in the pull request.

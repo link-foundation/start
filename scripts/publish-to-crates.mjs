@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Publish one Cargo package to crates.io.
@@ -8,7 +8,7 @@
  * of attempting a duplicate publish.
  *
  * Usage:
- *   node scripts/publish-to-crates.mjs --working-dir rust
+ *   bun scripts/publish-to-crates.mjs --working-dir rust
  */
 
 import { spawnSync } from 'node:child_process';

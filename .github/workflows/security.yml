@@ -27,7 +27,7 @@ jobs:
   # that nobody touched. These two jobs audit the committed lockfiles on every
   # push, pull request and weekly schedule (issue #168).
   npm-audit:
-    name: NPM Audit
+    name: JavaScript Dependency Audit
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     concurrency:
@@ -40,15 +40,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26.x'
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
-      # --package-lock-only audits the committed tree without installing it, so
-      # this stays fast and cannot be influenced by install scripts.
-      - name: Audit committed package-lock.json
+      - name: Audit the committed Bun lockfile
         working-directory: js
-        run: npm audit --package-lock-only --audit-level=high
+        run: bun audit --audit-level=high
 
   codeql:
     name: CodeQL (${{ matrix.language }})
@@ -131,8 +127,8 @@ jobs:
           comment-summary-in-pr: on-failure
 
   # === SECRETS SCAN ===
-  # Language-agnostic credential scan; runs via npx so no Node dependency is
-  # committed. Best practice #11 of docs/CI-CD-BEST-PRACTICES.md.
+  # Language-agnostic credential scan. Best practice #11 of
+  # docs/CI-CD-BEST-PRACTICES.md.
   secrets-scan:
     name: Secrets Scan
     runs-on: ubuntu-26.04
@@ -147,8 +143,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
       - name: Run secretlint
-        run: npx --yes -p secretlint@14.1.0 secretlint --secretlintignore .gitignore "**/*"
+        run: bunx --bun secretlint@14.1.0 --secretlintignore .gitignore "**/*"
 
   # === PIPELINE STATUS ===
   pipeline-status:

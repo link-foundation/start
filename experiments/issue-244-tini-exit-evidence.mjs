@@ -10,18 +10,18 @@
 //   3. `docker stop`: tini forwards SIGTERM, so a command without a handler
 //      ends with 143 at once instead of 137 after the grace period.
 //
-// Usage: node experiments/issue-244-tini-exit-evidence.js
+// Usage: bun experiments/issue-244-tini-exit-evidence.js
 // Exits 1 when a result differs from the expectation above. A daemon that
 // cannot apply --memory (rootless, nested cgroup v2 in threaded mode) reports
 // the OOM case as skipped instead, unless ISSUE_244_REQUIRE_OOM=1 (CI).
 // Bounded: every container sleeps 30 s at most, uses --memory 32m in the OOM
 // case, and is removed on exit.
-const { spawnSync } = require('child_process');
-const { collectExitEvidence, recentDockerOom } = require('../js/src/lib/exit-evidence');
-const {
+import { spawnSync } from 'node:child_process';
+import { collectExitEvidence, recentDockerOom } from '../js/src/lib/exit-evidence.js';
+import {
   resolveExitReason,
   resolveMemoryExhaustion,
-} = require('../js/src/lib/exit-reason');
+} from '../js/src/lib/exit-reason.js';
 
 const image = process.env.IMAGE || 'alpine:3.23';
 const tag = `t244-${process.pid}`;

@@ -267,7 +267,9 @@ describe('CI workflow invariants', () => {
           );
           assert.strictEqual(
             cancel,
-            name === 'rust.yml' || job.name === 'rust-stage'
+            name === 'rust.yml' ||
+              job.name === 'rust-stage' ||
+              job.name === 'rust-main'
               ? 'false'
               : "${{ github.ref != 'refs/heads/main' }}",
             `${name}: checks must preserve main and the gated Rust stage`
@@ -280,7 +282,7 @@ describe('CI workflow invariants', () => {
   it('uses !cancelled() rather than always() outside the status job', () => {
     for (const name of workflows) {
       for (const job of parseJobs(readWorkflow(name))) {
-        if (job.name === 'pipeline-status' || job.name === 'rust-stage') {
+        if (job.name === 'pipeline-status') {
           continue;
         }
         assert.doesNotMatch(
@@ -303,7 +305,10 @@ describe('CI workflow invariants', () => {
         `${name}: pipeline-status must run even when jobs are cancelled`
       );
       for (const job of jobs) {
-        if (job.name === 'pipeline-status' || job.name === 'rust-stage') {
+        if (
+          job.name === 'pipeline-status' ||
+          jobKey(job.body, 'uses')?.startsWith('./.github/workflows/rust.yml')
+        ) {
           continue;
         }
         assert.match(
@@ -456,7 +461,11 @@ describe('CI workflow invariants', () => {
     assert.ok(parseJobs(security).some((job) => job.name === 'npm-audit'));
     assert.ok(parseJobs(rust).some((job) => job.name === 'cargo-audit'));
     assert.match(rust, /cargo audit/, 'cargo-audit job must run cargo audit');
-    assert.match(security, /npm audit/, 'npm-audit job must run npm audit');
+    assert.match(
+      security,
+      /bun audit/,
+      'JavaScript must audit the Bun lockfile'
+    );
   });
 
   it('lints the repository-level scripts/ directory', () => {

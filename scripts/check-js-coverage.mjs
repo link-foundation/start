@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Parse Bun's text coverage report and enforce a minimum line coverage.
@@ -16,7 +16,7 @@
  * coverage gate a permanent false negative (issue #158), so parsing lives here
  * where it is unit tested and a missing/unparsable report is a hard failure.
  *
- * Usage: node scripts/check-js-coverage.mjs <coverage.txt> [--threshold 45]
+ * Usage: bun scripts/check-js-coverage.mjs <coverage.txt> [--threshold 45]
  */
 
 import { readFileSync } from 'fs';
@@ -100,7 +100,7 @@ function main() {
   const { file, threshold } = parseArgs(process.argv.slice(2));
   if (!file) {
     console.error(
-      'Usage: node scripts/check-js-coverage.mjs <coverage.txt> [--threshold 45]'
+      'Usage: bun scripts/check-js-coverage.mjs <coverage.txt> [--threshold 45]'
     );
     process.exit(2);
   }

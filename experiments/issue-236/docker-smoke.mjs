@@ -1,12 +1,12 @@
 // Finite real-Docker check: tiny commands, 256 MiB hard cap, no stress load.
-// Run from the repository root with: bun experiments/issue-236/docker-smoke.cjs
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { removeStateFolder } = require('./state-folder.cjs');
-const root = path.resolve(__dirname, '../..');
+// Run from the repository root with: bun experiments/issue-236/docker-smoke.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { removeStateFolder } from './state-folder.mjs';
+const root = path.resolve(import.meta.dirname, '../..');
 const edition = process.argv[2] || 'js';
 assert.ok(['js', 'rust'].includes(edition));
 const images = new Set();

@@ -8,8 +8,8 @@
 // which turned a passing smoke test red (issue #245 CI). So first wait, for a
 // bounded time, until no process still has this folder as START_APP_FOLDER,
 // then remove it, retrying the errors a late writer can still cause.
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
 const RETRYABLE = new Set(['ENOTEMPTY', 'EBUSY', 'EPERM']);
 
@@ -71,7 +71,7 @@ function removeStateFolder(folder, options = {}) {
   return removeWithRetries(folder, options);
 }
 
-module.exports = {
+export {
   processesUsing,
   waitUntilUnused,
   removeWithRetries,

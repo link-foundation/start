@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { resolveCommand } from './log-uploader.js';
 
 const BLOCK_SIZE = 64 * 1024;
@@ -51,20 +52,13 @@ function isFile(filePath) {
 }
 
 function findBundledCli() {
-  // Walk up node_modules directories the way require() does; the package
-  // exports only ESM, so require.resolve() cannot locate its files.
-  const relative = path.join(PACKAGE, 'bin', `${COMMAND}.js`);
-  let directory = import.meta.dirname;
-  for (;;) {
-    const candidate = path.join(directory, 'node_modules', relative);
-    if (isFile(candidate)) {
-      return candidate;
-    }
-    const parent = path.dirname(directory);
-    if (parent === directory) {
-      return null;
-    }
-    directory = parent;
+  try {
+    // The dependency exports src/index.js and its executable lives in bin/.
+    const entry = import.meta.resolve(PACKAGE);
+    const candidate = fileURLToPath(new URL(`../bin/${COMMAND}.js`, entry));
+    return isFile(candidate) ? candidate : null;
+  } catch {
+    return null;
   }
 }
 

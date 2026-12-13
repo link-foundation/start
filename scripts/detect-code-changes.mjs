@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Detect code changes for CI/CD pipeline
@@ -20,7 +20,7 @@
  * - examples/ folder (example scripts)
  *
  * Usage:
- *   node scripts/detect-code-changes.mjs
+ *   bun scripts/detect-code-changes.mjs
  *
  * Environment variables (set by GitHub Actions):
  *   - GITHUB_EVENT_NAME: 'pull_request' or 'push'
@@ -212,14 +212,14 @@ function detectChanges() {
   console.log('');
 
   // Check if any Rust code files changed
-  const rustCodePattern = /^rust\/.*\.(rs|toml)$/;
+  const rustCodePattern = /^rust\/.*\.(rs|toml|lino)$/;
   const anyRustCodeChanged = codeChangedFiles.some((file) =>
     rustCodePattern.test(file)
   );
   setOutput('any-rust-code-changed', anyRustCodeChanged ? 'true' : 'false');
 
   // Check if any JS code files changed
-  const jsCodePattern = /^js\/.*\.(js|cjs|mjs|json)$/;
+  const jsCodePattern = /^js\/.*\.(js|cjs|mjs|json|lino)$/;
   const anyJsCodeChanged = codeChangedFiles.some((file) =>
     jsCodePattern.test(file)
   );
@@ -227,7 +227,7 @@ function detectChanges() {
 
   // Check if any code files changed (.rs, .toml, .mjs, .js, .yml, .yaml, or workflow files)
   const codePattern =
-    /\.(rs|toml|mjs|js|cjs|json|yml|yaml)$|\.github\/workflows\//;
+    /\.(rs|toml|mjs|js|cjs|json|lino|yml|yaml)$|\.github\/workflows\//;
   const codeChanged = codeChangedFiles.some((file) => codePattern.test(file));
   setOutput('any-code-changed', codeChanged ? 'true' : 'false');
 

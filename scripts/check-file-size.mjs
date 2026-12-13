@@ -1,10 +1,10 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Check for files exceeding the maximum allowed line count
  * Exits with error code 1 if any files exceed the limit
  *
- * Usage: node scripts/check-file-size.mjs [--type <js|rust>]
+ * Usage: bun scripts/check-file-size.mjs [--type <js|rust>]
  */
 
 import { readdir, readFile } from 'fs/promises';
