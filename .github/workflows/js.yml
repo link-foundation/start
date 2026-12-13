@@ -389,7 +389,9 @@ jobs:
 
       - name: Verify the memory limit on automatic OOM recovery (Linux)
         if: runner.os == 'Linux'
-        run: bun experiments/issue-289/docker-oom-recovery.mjs js
+        run: |
+          bun test ./experiments/issue-289/docker-oom-recovery.test.mjs
+          bun experiments/issue-289/docker-oom-recovery.mjs js
 
       # Test both execution modes (default and command-stream)
       - name: Test default execution mode

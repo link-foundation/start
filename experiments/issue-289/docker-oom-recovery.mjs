@@ -115,7 +115,7 @@ async function verifyRecovery(attempt) {
     console.log(log.trim());
     assert.equal(result.status, 'executed');
     assert.equal(result.options.recoveryAttempts, 1);
-    assert.match(result.options.recoveryHistory[0], /exit 137, oomKilled=true/);
+    const history = result.options.recoveryHistory[0];
     // Status can reconcile the container exit before Start's detached watcher
     // has drained its output. Docker's retained log shows both startup caps.
     const containerLog = run('docker', ['logs', session]);
@@ -127,7 +127,16 @@ async function verifyRecovery(attempt) {
     const restartedUnderOldCap = /^recovery cap at startup: 33554432\r?$/m.test(
       containerLog
     );
-    if (!loggedLimitUpdate && restartedUnderOldCap) {
+    const unobservedKill =
+      /^1: exit 137, oomKilled=false(?:, oomEvents=0)?(?:, oomKills=0)?, resumed at /.test(
+        history
+      ) && /^Exit evidence: unavailable \(/m.test(log);
+    if (
+      unobservedKill &&
+      !loggedLimitUpdate &&
+      restartedUnderOldCap &&
+      result.exitCode === 1
+    ) {
       const events = run('docker', [
         'events',
         '--since',
@@ -141,12 +150,28 @@ async function verifyRecovery(attempt) {
         '--format',
         '{{.Time}}',
       ]);
-      if (!events && !/Exit evidence: main-oom/.test(log)) {
-        console.log(`Docker had no OOM event for attempt ${attempt}`);
+      if (!events) {
+        console.log(
+          `Docker had no OOM event for attempt ${attempt}. ${history}`
+        );
+        const daemon = run(
+          'docker',
+          [
+            'info',
+            '--format',
+            'Docker {{.ServerVersion}}; cgroup driver {{.CgroupDriver}} v{{.CgroupVersion}}; containerd {{.ContainerdCommit.ID}}',
+          ],
+          true
+        );
+        if (daemon) console.log(daemon);
         return false;
       }
+      console.log(
+        `Docker reported OOM events for attempt ${attempt}: ${events}`
+      );
     }
 
+    assert.match(history, /exit 137, oomKilled=true/);
     assert.match(log, recoveryLine, 'recovery logged the old and new caps');
     assert.match(containerLog, /^recovery cap at startup: 67108864\r?$/m);
     assert.equal(result.exitCode, 0);
