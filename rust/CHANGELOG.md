@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [0.45.0] - 2026-12-13
+
+Manual minor release.
+
 ## [0.44.0] - 2026-12-13
 
 Add global Formal AI and Qwen shadow mode, matching JavaScript configuration,
