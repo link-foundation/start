@@ -1,6 +1,13 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { YAML } from 'bun';
 import { spawnSync } from 'node:child_process';
@@ -29,6 +36,57 @@ describe('JavaScript first CI gate', () => {
   it('validates every current workflow using parsed YAML', () => {
     assert.deepEqual(checkJavaScriptFirst(workflows()), []);
   });
+
+  it('runs the dependency graph probe on pull requests and main pushes', () => {
+    const dependencyReview =
+      workflows()['security.yml'].jobs['dependency-review'];
+    assert.equal(
+      dependencyReview.if,
+      "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+    );
+  });
+
+  it(
+    'reports an unavailable dependency graph as an error on main',
+    { skip: process.platform === 'win32' },
+    () => {
+      const dependencyReview =
+        workflows()['security.yml'].jobs['dependency-review'];
+      const probe = dependencyReview.steps.find((step) => step.id === 'graph');
+      assert.ok(probe, 'dependency review must check graph access');
+      const fakeApi = `gh() {
+      printf 'HTTP/2.0 %s\n' "$MOCK_HTTP_STATUS"
+      test "$MOCK_HTTP_STATUS" = 200
+    }`;
+      const directory = mkdtempSync(resolve(tmpdir(), 'start-graph-test-'));
+      const workflowOutput = resolve(directory, 'output');
+      try {
+        for (const [event, http, expectedStatus, output] of [
+          ['pull_request', '200', 0, 'enabled=true'],
+          ['pull_request', '403', 0, 'enabled=false'],
+          ['push', '403', 1, 'Enable Dependency graph under Settings'],
+          ['pull_request', '503', 1, 'Dependency graph API failed'],
+        ]) {
+          writeFileSync(workflowOutput, '');
+          const result = spawnSync('bash', ['-c', `${fakeApi}\n${probe.run}`], {
+            encoding: 'utf8',
+            env: {
+              ...process.env,
+              GITHUB_EVENT_NAME: event,
+              GITHUB_OUTPUT: workflowOutput,
+              GITHUB_REPOSITORY: 'owner/repo',
+              MOCK_HTTP_STATUS: http,
+            },
+          });
+          assert.equal(result.status, expectedStatus, result.output?.join(''));
+          const details = result.stdout + readFileSync(workflowOutput, 'utf8');
+          assert.ok(details.includes(output), details);
+        }
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
+    }
+  );
 
   for (const [name, mutate] of [
     [

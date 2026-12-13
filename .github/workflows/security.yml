@@ -82,7 +82,7 @@ jobs:
 
   dependency-review:
     name: Dependency Review
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     concurrency:
@@ -96,31 +96,35 @@ jobs:
         with:
           persist-credentials: false
 
-      # The dependency graph is an owner-level setting. When it is off, the
-      # review action fails with "Dependency review is not supported on this
-      # repository", which is a configuration gap, not a vulnerability. Detect
-      # it explicitly and warn loudly instead of either hiding the gate behind
-      # continue-on-error or reporting a false vulnerability failure (#158).
+      # On PRs, the Bun audit still covers dependencies if GitHub denies access
+      # to the dependency graph. Main reports the repository setting as an error.
       - name: Check whether the dependency graph is enabled
         id: graph
         env:
           GH_TOKEN: ${{ github.token }}
+          COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          COMPARE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -o pipefail
           status=$(gh api \
-            "repos/${{ github.repository }}/dependency-graph/compare/${{ github.event.pull_request.base.sha }}...${{ github.event.pull_request.head.sha }}" \
-            --silent -i 2>/dev/null | head -n 1 | awk '{print $2}' || true)
+            "repos/${GITHUB_REPOSITORY}/dependency-graph/compare/${COMPARE_BASE}...${COMPARE_HEAD}" \
+            --silent --include 2>/dev/null | awk '/^HTTP\// { status = $2 } END { print status }' || true)
+          graph_help="Enable Dependency graph under Settings > Code security and analysis for ${GITHUB_REPOSITORY}."
           if [ "$status" = "200" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
-          else
+          elif [ "$status" = "403" ] && [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Dependency review skipped: the dependency graph is \
-            disabled for ${{ github.repository }} (API returned ${status:-error}). \
-            Enable it under Settings > Code security to activate this gate."
+            echo "::warning::GitHub denied dependency graph access (HTTP 403). ${graph_help} The Bun audit still runs."
+          elif [ "$status" = "403" ]; then
+            echo "::error::GitHub denied dependency graph access (HTTP 403). ${graph_help}"
+            exit 1
+          else
+            echo "::error::Dependency graph API failed for the commit range (${status:-connection error})."
+            exit 1
           fi
 
       - name: Review dependency changes
-        if: steps.graph.outputs.enabled == 'true'
+        if: github.event_name == 'pull_request' && steps.graph.outputs.enabled == 'true'
         uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high

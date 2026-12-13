@@ -419,6 +419,17 @@ fn security_workflow_scans_code_dependencies_and_secrets() {
         security.contains("dependency-review-action"),
         "no dependency review"
     );
+    let dependency_review = parse_jobs(&security)
+        .into_iter()
+        .find(|job| job.name == "dependency-review")
+        .expect("security.yml has no dependency-review job");
+    assert_eq!(
+        job_key(&dependency_review.body, "if").as_deref(),
+        Some(
+            "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+        )
+    );
+    assert!(dependency_review.body.contains("Enable Dependency graph"));
     assert!(security.contains("secretlint"), "no secret scanning");
     for language in ["javascript-typescript", "actions"] {
         assert!(
