@@ -116,11 +116,18 @@ async function verifyRecovery(attempt) {
     assert.equal(result.status, 'executed');
     assert.equal(result.options.recoveryAttempts, 1);
     assert.match(result.options.recoveryHistory[0], /exit 137, oomKilled=true/);
-    assert.match(log, /^initial cap at startup: 33554432\r?$/m);
-    const recoveryLine = log.match(
-      /^Recovery memory limit: --memory=33554432 -> 67108864 \(64m\)\r?$/m
+    // Status can reconcile the container exit before Start's detached watcher
+    // has drained its output. Docker's retained log shows both startup caps.
+    const containerLog = run('docker', ['logs', session]);
+    console.log(containerLog);
+    assert.match(containerLog, /^initial cap at startup: 33554432\r?$/m);
+    const recoveryLine =
+      /^Recovery memory limit: --memory=(?:32m|33554432) -> 67108864 \(64m\)\r?$/m;
+    const loggedLimitUpdate = recoveryLine.test(log);
+    const restartedUnderOldCap = /^recovery cap at startup: 33554432\r?$/m.test(
+      containerLog
     );
-    if (!recoveryLine && /^recovery cap at startup: 33554432\r?$/m.test(log)) {
+    if (!loggedLimitUpdate && restartedUnderOldCap) {
       const events = run('docker', [
         'events',
         '--since',
@@ -140,8 +147,8 @@ async function verifyRecovery(attempt) {
       }
     }
 
-    assert.ok(recoveryLine, 'recovery logged the old and new caps');
-    assert.match(log, /^recovery cap at startup: 67108864\r?$/m);
+    assert.match(log, recoveryLine, 'recovery logged the old and new caps');
+    assert.match(containerLog, /^recovery cap at startup: 67108864\r?$/m);
     assert.equal(result.exitCode, 0);
     assert.equal(result.logPath, initial.logPath);
     assert.equal(result.options.resourceLimitSpecs.memory, '64m');
