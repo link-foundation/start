@@ -77,16 +77,16 @@ describe('output-blocks module', () => {
       expect(isCommandLine('│')).toBe(false);
     });
 
-    it('keeps the block shape: speech inside the spine, empty line before the command', () => {
+    it('keeps the block shape: speech inside the spine, command attached to the spine', () => {
       const drawn = [];
       const guarded = createSpineGuardedNote((line) => drawn.push(line));
       // marker → closing spine → speech group (empty spine lines around bar
-      // lines) → the command block's own empty line → command: the block's
-      // leading empty line separates the command, so no lead-in is drawn.
-      for (const line of ['✓', '│', '│', '│ done', '│', '', '$ ls']) {
+      // lines) → command: the command line attaches to the spine line above
+      // it, so the guard draws no lead-in.
+      for (const line of ['✓', '│', '│', '│ done', '│', '$ ls', '', 'ls']) {
         guarded(line);
       }
-      expect(drawn).toEqual(['✓', '│', '│', '│ done', '│', '', '$ ls']);
+      expect(drawn).toEqual(['✓', '│', '│', '│ done', '│', '$ ls', '', 'ls']);
     });
 
     it('draws the T-shaped handoff separator between agent sections', () => {
@@ -225,16 +225,21 @@ describe('output-blocks module', () => {
     });
 
     it('should keep the marker off the command line and adjacent to the spine line', () => {
+      // The command line attaches to the spine line above it and the empty
+      // line sits between it and the output: command, empty, output, empty,
+      // marker, spine.
       const block = [
         createCommandLine('echo hi'),
+        '',
         ...createCommandBlockClosing(['hi'], 0),
       ];
       expect(block[0]).toBe('$ echo hi');
-      expect(block[1]).toBe('hi');
-      expect(block[2]).toBe('');
-      expect(block[3]).toBe('✓');
+      expect(block[1]).toBe('');
+      expect(block[2]).toBe('hi');
+      expect(block[3]).toBe('');
+      expect(block[4]).toBe('✓');
       // No empty line between the marker and the spine resume.
-      expect(block[4]).toBe('│');
+      expect(block[5]).toBe('│');
     });
   });
 

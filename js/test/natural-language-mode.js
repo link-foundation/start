@@ -563,6 +563,9 @@ describe('natural-language-mode runAgentTarget', () => {
     });
     const joined = notes.join('\n');
     expect(joined).toMatch(/\$ exit 7/);
+    // The command line attaches to the spine line above it (no empty line
+    // between them) and exactly one empty line separates it from the output.
+    expect(joined).toMatch(/^\$ exit 7\n\n/);
     expect(joined).not.toContain('run_shell_command');
     // The failure marker note is parenthesized: cross, space, exit in parens.
     expect(joined).toContain('✗ (exit 7)');

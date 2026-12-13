@@ -19,20 +19,22 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
    the command in a shell. Read and write file calls keep their plain tool
    labels (`$ read <path>`, `$ write <path>`).
 
-3. **Command blocks break the spine.** A command block is preceded by a
-   completely empty line, then the dollar command line, then the output
-   lines, then one empty line, then the result marker on its own line, and
-   the spine resumes immediately with a bar line (`│`) — the marker is
-   directly adjacent to the spine line with no empty line between them. The
-   empty lines sit outside the block: the block never carries content on its
-   edges. The result marker (`✓` / `✗`) stands alone on its own line — never
-   on the command line and never immediately after it. A failed result
-   carries its exit note in parentheses on the marker line (`✗ (exit 3)`):
-   the failure cross, a space, then the exit code in parentheses. Success
-   markers stay bare (`✓`). When a result has no output the block reads:
-   empty line, dollar command, empty line, marker, bar spine line. Speech
-   never sits between the marker and the spine resume — the closing sequence
-   is emitted in one piece.
+3. **Command blocks break the spine.** A command block opens with the dollar
+   command line, which attaches directly to the spine line above it — no empty
+   line between them — then exactly one empty line, then the output lines, then
+   exactly one empty line, then the result marker on its own line, and the
+   spine resumes immediately with a bar line (`│`) — the marker is directly
+   adjacent to the spine line with no empty line between them. The empty lines
+   sit inside the block, around the output: the block never carries content on
+   its edges and the command line is never separated from the spine above it.
+   The result marker (`✓` / `✗`) stands alone on its own line — never on the
+   command line and never immediately after it. A failed result carries its
+   exit note in parentheses on the marker line (`✗ (exit 3)`): the failure
+   cross, a space, then the exit code in parentheses. Success markers stay bare
+   (`✓`). When a result has no output the block reads: dollar command, one
+   empty line, marker, bar spine line — the single empty line serves both
+   separations. Speech never sits between the marker and the spine resume — the
+   closing sequence is emitted in one piece.
 
 4. **Speech inside the spine.** The assistant text an agent emits is drawn
    inside the spine: one line per text line, each prefixed with a bar and a
@@ -83,18 +85,19 @@ A tool call block breaks the spine and resumes it — the marker is directly
 adjacent to the spine line:
 
 ```
-<empty>
+<spine line above>         (no empty line between it and the command)
 $ <command>
+<empty>
 <output lines>
 <empty>
 <result marker>            (bare `✓` on success; `✗ (exit 3)` on failure)
 │                          (bar spine — timeline resumes immediately)
 ```
 
-When the result has no output:
+When the result has no output, one empty line carries both separations:
 
 ```
-<empty>
+<spine line above>         (no empty line between it and the command)
 $ <command>
 <empty>
 <result marker>
@@ -137,8 +140,10 @@ separator sits between bar spine lines (never completely empty lines):
 ```
 
 These rules are implemented by `createCommandBlockClosing` (output lines,
-empty line, marker line, bar spine line — marker adjacent to the spine) and
-`createHandoffSeparatorLine` (tee connector `├` plus 49 dashes, 50
+empty line, marker line, bar spine line — marker adjacent to the spine) and by
+`toolResultLines` (the command line attached straight to the spine above it,
+then the empty line between it and the output) in
+`js/src/lib/natural-language-console.js`, and by `createHandoffSeparatorLine` (tee connector `├` plus 49 dashes, 50
 characters total) in `js/src/lib/output-blocks.js`, and by `spineSpeechLines`
 (bar-prefixed speech inside empty spine lines), `noOutputLine`
 (`│ (no output)`) and `handoffSeparatorLines` (bar spine line, T-shaped

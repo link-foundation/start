@@ -148,7 +148,7 @@ describe('natural-language-console rendering', () => {
         ok: true,
         output: 'first',
       }),
-      ['', '$ echo hi', 'first', '', '✓', '│'],
+      ['$ echo hi', '', 'first', '', '✓', '│'],
     ],
     [
       'multi-line result blank-lined inside the block',
@@ -156,7 +156,7 @@ describe('natural-language-console rendering', () => {
         ok: true,
         output: 'first\nsecond',
       }),
-      ['', '$ echo hi', 'first', 'second', '', '✓', '│'],
+      ['$ echo hi', '', 'first', 'second', '', '✓', '│'],
     ],
     [
       'failed result',
@@ -164,7 +164,7 @@ describe('natural-language-console rendering', () => {
         ok: false,
         output: 'ENOENT: absent.txt',
       }),
-      ['', '$ read absent.txt', 'ENOENT: absent.txt', '', '✗', '│'],
+      ['$ read absent.txt', '', 'ENOENT: absent.txt', '', '✗', '│'],
     ],
     [
       'failed result exit code, receipt stripped',
@@ -172,7 +172,7 @@ describe('natural-language-console rendering', () => {
         ok: false,
         output: '{"exit_code":3}',
       }),
-      ['', '$ exit 3', '', '✗ (exit 3)', '│'],
+      ['$ exit 3', '', '✗ (exit 3)', '│'],
     ],
     [
       'empty success receipt stripped',
@@ -180,7 +180,7 @@ describe('natural-language-console rendering', () => {
         ok: true,
         output: '{"exit_code":0}',
       }),
-      ['', '$ true', '', '✓', '│'],
+      ['$ true', '', '✓', '│'],
     ],
     [
       'embedded JSON keeps the raw receipt',
@@ -190,7 +190,7 @@ describe('natural-language-console rendering', () => {
         { ok: false, output: '{"exit_code":3}' },
         { embedJson: true }
       ),
-      ['', '$ exit 3', '{"exit_code":3}', '', '✗ (exit 3)', '│'],
+      ['$ exit 3', '', '{"exit_code":3}', '', '✗ (exit 3)', '│'],
     ],
     [
       'failed round',
@@ -294,15 +294,18 @@ describe('natural-language-console rendering', () => {
   });
 
   it('emits the command block as one piece so speech never wedges the marker', () => {
-    // Part 3 of the new spec: the closing sequence (output, empty, marker,
-    // spine resume — marker adjacent to the spine) is emitted in one
-    // array, so no speech block can sit between the marker and the spine.
+    // Part 3 of the new spec: the command line attaches to the spine line
+    // above it (no empty line before it), then the empty line separates it
+    // from the output, and the closing sequence (output, empty, marker, spine
+    // resume — marker adjacent to the spine) is emitted in one array, so no
+    // speech block can sit between the marker and the spine.
     const block = toolResultLines('shell', JSON.stringify({ command: 'ls' }), {
       ok: true,
       output: 'out',
     });
-    expect(block[0]).toBe('');
-    expect(block[1]).toBe('$ ls');
+    expect(block[0]).toBe('$ ls');
+    expect(block[1]).toBe('');
+    expect(block[2]).toBe('out');
     expect(block.at(-1)).toBe('│');
     const markerIndex = block.indexOf('✓');
     // No empty line between the marker and the spine resume.
@@ -362,6 +365,8 @@ describe('natural-language-console rendering', () => {
     // itself is never truncated.
     expect(longResult[2]).toContain('y'.repeat(500));
     expect(longResult[2]).not.toContain('…');
+    // The empty line separating the command from its output sits at index 1.
+    expect(longResult[1]).toBe('');
   });
 });
 
@@ -371,7 +376,7 @@ describe('natural-language-console nested timeline style', () => {
     expect(r.call('run_shell_command', '{"command":"ls"}')).toBe('├─ $ ls');
     expect(
       r.result('shell', '{"command":"ls"}', { ok: true, output: 'out' })
-    ).toEqual(['│    ', '│    $ ls', '│    out', '│    ', '│    ✓', '│ └─ │']);
+    ).toEqual(['│    $ ls', '│    ', '│    out', '│    ', '│    ✓', '│ └─ │']);
     expect(r.footer('qwen', true, 'settled')).toEqual([
       '└─ ✓ agent     qwen',
       '   verdict   succeeded — settled',
@@ -399,11 +404,11 @@ describe('natural-language-mode console narration', () => {
   const streamedBlock = (target, short, url) => [
     `│ agent     ${target}`,
     `│ endpoint  ${url}`,
-    // The command block breaks the spine: empty line, dollar command, output,
-    // empty line, marker, spine resume — marker adjacent to the spine
-    // (new spec, part 3).
-    '',
+    // The command block breaks the spine: the dollar command attaches to the
+    // spine line above it, then empty line, output, empty line, marker, spine
+    // resume — marker adjacent to the spine (new spec, part 3).
     `$ write ${short}.txt`,
+    '',
     `${short}.txt (1 bytes written)`,
     '',
     '✓',
@@ -735,38 +740,40 @@ describe('natural-language-console issue-96 timeline spacing', () => {
       note: (m) => notes.push(m),
     });
     // The documented shape, block by block: header metadata lines, the
-    // command block breaking the spine (empty line, command, output, empty
-    // line, marker, spine resume — marker adjacent to the spine), then the
-    // speech inside the spine; the footer metadata lines and the summary
-    // follow (asserted by the narration tests above).
-    expect(notes.slice(0, 8)).toEqual([
+    // command block breaking the spine (command attached straight to the
+    // spine line above it, empty line, output, empty line, marker, spine
+    // resume — marker adjacent to the spine), then the speech inside the
+    // spine; the footer metadata lines and the summary follow (asserted by
+    // the narration tests above).
+    expect(notes.slice(0, 7)).toEqual([
       '│ agent     formal-ai',
       '│ endpoint  http://formal-ai.test/v1',
-      '',
       '$ echo a.lino',
+      '',
       'a.lino',
       '',
       '✓',
-      '│',
     ]);
     globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
 
-  it('blank-lines the command block and resumes the spine', () => {
+  it('attaches the command line to the spine and resumes after the marker', () => {
+    // The command line attaches straight to the spine line above it: no empty
+    // line before it; the empty line sits between the command and the output.
     expect(sessionSeparator()).toBe('');
     expect(
       toolResultLines('shell', JSON.stringify({ command: 'echo hi' }), {
         ok: true,
         output: 'first',
       })
-    ).toEqual(['', '$ echo hi', 'first', '', '✓', '│']);
+    ).toEqual(['$ echo hi', '', 'first', '', '✓', '│']);
     expect(
       toolResultLines('shell', JSON.stringify({ command: 'seq 3' }), {
         ok: true,
         output: JSON.stringify({ stdout: 'l1\nl2\nl3' }),
       })
-    ).toEqual(['', '$ seq 3', 'l1', 'l2', 'l3', '', '✓', '│']);
+    ).toEqual(['$ seq 3', '', 'l1', 'l2', 'l3', '', '✓', '│']);
   });
 });

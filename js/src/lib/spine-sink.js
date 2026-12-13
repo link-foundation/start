@@ -1,15 +1,16 @@
 /**
  * Spine-continuity wrapper for the timeline narration sink (docs/output-guidelines.md).
  *
- * In the new spine model, command blocks break the spine: a completely empty
- * line precedes every dollar-prefixed command line, so the block itself
- * separates the command from whatever came before. `createSpineGuardedNote`
- * is the safety net for the remaining seams: when the last line drawn is a
- * bare non-spine, non-empty line (a result marker, failure text, or a
- * footer) and a dollar-prefixed command line follows, one bar spine line is
- * emitted first so the timeline never jumps from a bare line into a command.
- * When the previous line is already a spine line or the block's own leading
- * empty line, no extra line is drawn, so the clean shape is unchanged.
+ * In the new spine model, command blocks break the spine: the dollar command
+ * line attaches directly to the spine line above it, so the block needs no
+ * lead-in of its own — the empty line sits between the command and the output
+ * instead. `createSpineGuardedNote` is the safety net for the remaining seams:
+ * when the last line drawn is a bare non-spine, non-empty line (a result
+ * marker, failure text, or a footer) and a dollar-prefixed command line
+ * follows, one bar spine line is emitted first so the timeline never jumps
+ * from a bare line into a command. When the previous line is already a spine
+ * line or an empty line, no extra line is drawn, so the clean shape is
+ * unchanged.
  */
 
 // Alias for backward compatibility

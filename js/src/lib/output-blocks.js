@@ -8,11 +8,13 @@
  *
  * 1. A metadata line carries the bar marker (`│`) and a 10-char padded label.
  * 2. A command line carries the dollar prefix (`$ `) and nothing else.
- * 3. One truly empty line is drawn before and after the command output.
+ * 3. One truly empty line is drawn between the command line and the output,
+ *    and one truly empty line is drawn after the output.
  * 4. The result marker (`✓` / `✗`) is drawn after the output on its own
  *    line — never on the command line and never immediately after it.
- * 5. A command block breaks the spine: one truly empty line precedes the
- *    dollar command line, the output lines follow, then one truly empty
+ * 5. A command block breaks the spine: the dollar command line attaches
+ *    directly to the spine line above it (no empty line between them), then
+ *    exactly one truly empty line, the output lines, exactly one truly empty
  *    line, the result marker on its own line, and the spine resumes
  *    immediately with a bar line (`│`) — the marker is directly adjacent to
  *    the spine line with no empty line between them. Speech never sits

@@ -427,13 +427,15 @@ function toolCallLine(name, args, options = {}) {
 
 /**
  * Narrate one executed tool call as a command block that breaks the spine
- * (part 3 of the new spec). The block is: a completely empty line, the
- * dollar command line, the output lines, an empty line, the result marker on
- * its own line (with the parenthesized exit note on failure, e.g.
- * `✗ (exit 3)`), then the spine resumes immediately with a bar line — the
- * marker is directly adjacent to the spine line. Speech never sits between
- * the marker and the spine resume — the closing sequence is emitted in one
- * piece.
+ * (part 3 of the new spec). The block is: the dollar command line, which
+ * attaches directly to the spine line above it (no empty line between them),
+ * exactly one empty line, the output lines, exactly one empty line, the
+ * result marker on its own line (with the parenthesized exit note on failure,
+ * e.g. `✗ (exit 3)`), then the spine resumes immediately with a bar line —
+ * the marker is directly adjacent to the spine line. When the result has no
+ * output the two empty lines coincide, so the block reads command, empty
+ * line, marker, bar spine line. Speech never sits between the marker and the
+ * spine resume — the closing sequence is emitted in one piece.
  * @param {string} name - Tool name (the command label under the dollar)
  * @param {string|null} args - Raw arguments JSON from the tool call
  * @param {{ok: boolean, output: string}} result - Execution result
@@ -448,14 +450,16 @@ function toolResultLines(name, args, result, options = {}) {
       : null;
   // createResultMarkerLine renders the failure note in parentheses, so the
   // marker line reads `✗ (exit 3)`; success markers stay bare.
+  const output = outputLines(result?.output, options.embedJson === true);
+  // createCommandBlockClosing renders output lines, one empty line, marker,
+  // spine resume. The empty separator between the command line and the output
+  // is drawn here; with no output lines it would land on the same line as the
+  // closing empty line, so the duplicate is dropped to keep exactly one.
+  const closing = createCommandBlockClosing(output, exitCode, exitNote);
   return [
-    '',
     toolCallLine(name, args, options),
-    ...createCommandBlockClosing(
-      outputLines(result?.output, options.embedJson === true),
-      exitCode,
-      exitNote
-    ),
+    '',
+    ...(output.length === 0 ? closing.slice(1) : closing),
   ];
 }
 
