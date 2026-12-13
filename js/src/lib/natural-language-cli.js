@@ -13,6 +13,7 @@
 
 const { loadNaturalLanguageConfig } = require('./natural-language-config');
 const { runNaturalLanguageMode } = require('./natural-language-mode');
+const { sessionNoteLine } = require('./natural-language-console');
 
 /**
  * Wire natural language mode into the CLI dispatch. The --natural-language
@@ -80,15 +81,29 @@ function createNaturalLanguageRunner(wrapperOptions, request) {
           const executed = result.executed ?? [];
           if (executed.length > 0) {
             // The client-side execution record is the truth about what ran,
-            // independent of the target's final narrative.
+            // independent of the target's final narrative. Drawn on the
+            // timeline; the agent name is carried by the session header.
             const okCount = executed.filter((entry) => entry.ok).length;
+            const calls = executed
+              .map((entry) => `${entry.name}${entry.ok ? '' : ' (failed)'}`)
+              .join(', ');
             report(
-              `[natural-language] ${result.target} executed ${executed.length} tool call(s), ` +
-                `${okCount} ok: ${executed.map((entry) => `${entry.name}${entry.ok ? '' : ' (failed)'}`).join(', ')}`
+              sessionNoteLine(
+                'calls',
+                `${executed.length} (${okCount} ok): ${calls}`
+              )
             );
           }
           if (result.text) {
-            report(`[natural-language] ${result.target}: ${result.text}`);
+            // What the agent said, as plain un-prefixed lines.
+            for (const line of String(result.text).split('\n')) {
+              report(line);
+            }
+          }
+          if (!result.ok) {
+            report(
+              sessionNoteLine('error', result.error || 'no answer received')
+            );
           }
         }
         report(

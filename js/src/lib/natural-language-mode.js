@@ -30,14 +30,39 @@ const {
   DEFAULT_TIMEOUT_MS,
   DEFAULT_AGENT_TARGETS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
+  SLUG_BYTE_LIMIT,
+  TRUNCATION_MARKER,
+  slugifyRequest,
+  slugTruncated,
+  targetEnvFor,
 } = require('./natural-language-config');
-
-const { AbortController, setTimeout, clearTimeout } = globalThis;
-
-const DEFAULT_CHAT_PATH = '/chat/completions';
-const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-const SLUG_BYTE_LIMIT = 255;
-const TRUNCATION_MARKER = '-_-';
+// Rendering helpers (single-layer timeline console narration + byte-exact log
+// transcript) live in the sibling module so this client stays within the line
+// budget.
+const {
+  createRenderers,
+  renderAgentTranscript,
+  sessionHeaderLines,
+} = require('./natural-language-console');
+// Chat-completions request helpers live in the sibling module so this client
+// stays within the line budget; trace handoff helpers likewise.
+const {
+  postChatCompletion,
+  postChatMessages,
+} = require('./natural-language-chat');
+const { handoffMessage } = require('./natural-language-trace');
+// Task-folder storage (prompt/log layout and publish-once claims) lives in the
+// sibling module so this client stays within the line budget.
+const {
+  claimTaskDir,
+  fileStamp,
+  publishNewFile,
+  promptFolderName,
+  promptMarkdown,
+  resolveLogDir,
+  resolveTaskDir,
+  timestamp,
+} = require('./natural-language-store');
 
 // Agentic execution bounds. The plan-execute-feed loop is bounded only by the
 // per-agent wall-clock budget (DEFAULT_AGENT_TIME_BUDGET_MS, 24h by default);
@@ -122,106 +147,6 @@ const READ_TOOL_NAMES = new Set([
 const WRITE_TOOL_NAMES = new Set(['write_file', 'write', 'create_file']);
 
 /**
- * Current timestamp in the start log format.
- * @returns {string}
- */
-function timestamp() {
-  return new Date().toISOString().replace('T', ' ').substring(0, 23);
-}
-
-/**
- * Filesystem-safe timestamp used in log file names.
- * @returns {string}
- */
-function fileStamp() {
-  return new Date().toISOString().replace(/[:.]/g, '-');
-}
-
-/**
- * Resolve the single collection folder natural-language logs are written to.
- * @param {object} config - Natural-language configuration
- * @param {string} cwd - Working directory
- * @returns {string}
- */
-function resolveLogDir(config, cwd) {
-  if (config.prDir && (!config.logDir || !path.isAbsolute(config.logDir))) {
-    return config.logDir
-      ? path.join(config.prDir, config.logDir)
-      : config.prDir;
-  }
-  return config.logDir || path.join(cwd, '.start-nl');
-}
-
-/**
- * Turn a task into a kebab-case folder name ('list me files' -> 'list-me-files').
- * The name is kept in full unless it would exceed the 255-byte filename limit;
- * then the leading and trailing words are kept, the middle is omitted, and the
- * omission is marked with '-_-'.
- * @param {string} request - Task text
- * @returns {string}
- */
-function slugifyRequest(request) {
-  const text = request === undefined || request === null ? '' : String(request);
-  const slug = text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (slug.length === 0) {
-    return 'task';
-  }
-  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(slug)) {
-    return `task-${slug}`;
-  }
-  if (Buffer.byteLength(slug, 'utf8') <= SLUG_BYTE_LIMIT) {
-    return slug;
-  }
-  return slugTruncated(slug);
-}
-
-/**
- * Shorten an over-long slug to the 255-byte filename limit by keeping the
- * leading and trailing words and omitting the middle, marked with '-_-'.
- * @param {string} slug - kebab-case slug over the byte limit
- * @returns {string} the shortened slug
- */
-function slugTruncated(slug) {
-  const words = slug.split('-');
-  for (let keep = Math.floor(words.length / 2); keep > 0; keep -= 1) {
-    const candidate = `${words.slice(0, keep).join('-')}${TRUNCATION_MARKER}${words.slice(words.length - keep).join('-')}`;
-    if (Buffer.byteLength(candidate, 'utf8') <= SLUG_BYTE_LIMIT) {
-      return candidate;
-    }
-  }
-  const limit = SLUG_BYTE_LIMIT - TRUNCATION_MARKER.length;
-  return Buffer.from(slug, 'utf8').subarray(0, limit).toString('utf8');
-}
-
-/**
- * Return a free folder name: base when free, else base-2, base-3, ...
- * @param {string} base - Desired folder name
- * @param {Function} isTaken - Predicate reporting whether a name is taken
- * @returns {string}
- */
-function promptFolderName(base, isTaken) {
-  let name = base;
-  let n = 2;
-  while (isTaken(name)) {
-    name = `${base}-${n}`;
-    n += 1;
-  }
-  return name;
-}
-
-/**
- * The prompt recorded as Markdown inside the task folder.
- * @param {string} request - Task text
- * @returns {string}
- */
-function promptMarkdown(request) {
-  return `# ${request}\n\n\`\`\`text\n${request}\n\`\`\`\n`;
-}
-
-/**
  * Endpoint URL for a target.
  * @param {string} target - Target name
  * @param {object} config - Natural-language configuration
@@ -289,72 +214,6 @@ function responseText(body) {
     // Not JSON; the endpoint returned plain text.
   }
   return body.trim();
-}
-
-/**
- * POST one chat completion to a target endpoint with a time and size limit.
- * @param {string} baseUrl - Target base URL
- * @param {string} target - Target model
- * @param {Array<object>} messages - Conversation messages
- * @param {object} [options] - Options
- * @param {number} [options.timeoutMs] - Request time limit
- * @param {Array<object>} [options.tools] - Advertised tool set (agentic mode)
- * @param {string} [options.toolChoice] - Tool choice ('auto' enables planning)
- * @returns {Promise<object>} Receipt {ok, status, body, error}
- */
-async function postChatMessages(baseUrl, target, messages, options = {}) {
-  const { timeoutMs = DEFAULT_TIMEOUT_MS, tools, toolChoice } = options;
-  const url = `${baseUrl.replace(/\/+$/, '')}${DEFAULT_CHAT_PATH}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const payload = { model: target, messages };
-    if (Array.isArray(tools) && tools.length > 0) {
-      payload.tools = tools;
-      payload.tool_choice = toolChoice || 'auto';
-    }
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(payload),
-      signal: controller.signal,
-    });
-    const chunks = [];
-    let bytes = 0;
-    if (response.body) {
-      for await (const chunk of response.body) {
-        bytes += chunk.length;
-        if (bytes > MAX_RESPONSE_BYTES) {
-          controller.abort();
-          throw new Error('response too large');
-        }
-        chunks.push(chunk);
-      }
-    }
-    const body = new globalThis.TextDecoder().decode(Buffer.concat(chunks));
-    return { ok: response.ok, status: response.status, body, error: null };
-  } catch (error) {
-    return { ok: false, status: null, body: '', error: error.message };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
- * POST one single-turn chat completion to a target endpoint.
- * @param {string} baseUrl - Target base URL
- * @param {string} target - Target model
- * @param {string} request - Task text
- * @param {object} [options] - Options (see postChatMessages)
- * @returns {Promise<object>} Receipt {ok, status, body, error}
- */
-function postChatCompletion(baseUrl, target, request, options = {}) {
-  return postChatMessages(
-    baseUrl,
-    target,
-    [{ role: 'user', content: request }],
-    options
-  );
 }
 
 /**
@@ -587,6 +446,10 @@ function assistantMessageOf(body) {
  * @param {number} [options.timeBudgetMs] - Per-agent wall-clock budget for the loop
  * @param {string} [options.cwd] - Working directory tool calls run in
  * @param {Function} [options.note] - Progress note sink
+ * @param {object} [options.renderer] - Console renderer set from config
+ * @param {object|null} [options.traceMessage] - Trace of the previous agent
+ *   target, placed before the user task message so the target does not recheck
+ *   work already done
  * @returns {Promise<object>} {receipt, rounds, executed, settled}
  */
 async function runAgentTarget(baseUrl, target, request, options = {}) {
@@ -596,8 +459,15 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     timeBudgetMs = DEFAULT_AGENT_TIME_BUDGET_MS,
     cwd = process.cwd(),
     note = () => {},
+    renderer = createRenderers({}),
+    traceMessage: trace = null,
+    env = null,
   } = options;
-  const messages = [{ role: 'user', content: request }];
+  const messages = [];
+  if (trace) {
+    messages.push(trace);
+  }
+  messages.push({ role: 'user', content: request });
   const rounds = [];
   const executed = [];
   // The loop always runs at least once and assigns receipt before it is read.
@@ -612,6 +482,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       timeoutMs,
       tools: AGENT_TOOLS,
       toolChoice: 'auto',
+      env,
     });
     const message = receipt.ok ? assistantMessageOf(receipt.body) : null;
     const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
@@ -627,25 +498,43 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       toolResults: [],
     };
     rounds.push(round);
+    // A failed round receipt is narrated on the timeline before breaking: a
+    // cross marker with the failure text, so it is visible in the console.
+    if (!receipt.ok) {
+      for (const line of renderer.roundFailure(
+        roundNumber,
+        receipt.error || 'no error text'
+      )) {
+        note(line);
+      }
+    }
     if (!receipt.ok || calls.length === 0) {
       settled = receipt.ok && calls.length === 0;
       break;
     }
+    const speech = typeof message.content === 'string' ? message.content : '';
     messages.push({
       role: 'assistant',
-      content: typeof message.content === 'string' ? message.content : '',
+      content: speech,
       tool_calls: calls,
     });
+    // Intermediate assistant speech between rounds is shown as plain
+    // un-prefixed lines as it happens (rendering only).
+    for (const line of renderer.speech(speech)) {
+      note(line);
+    }
     for (const call of calls) {
       const name = call?.function?.name ?? 'unknown';
-      note(
-        `[natural-language] ${target} executes ${name}: ${String(call?.function?.arguments ?? '').slice(0, 200)}`
-      );
+      const args = call?.function?.arguments ?? null;
+      note(renderer.call(name, args));
       const result = executeToolCall(call, cwd, commandTimeoutMs);
+      for (const line of renderer.result(result)) {
+        note(line);
+      }
       executed.push({
         round: roundNumber,
         name,
-        arguments: call?.function?.arguments ?? null,
+        arguments: args,
         ok: result.ok,
       });
       round.toolResults.push({
@@ -690,135 +579,6 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
 }
 
 /**
- * Resolve the per-task folder for a request. The same prompt reuses its folder
- * (logs accumulate); a different task that maps to the same slug gets the next
- * free numbered name.
- * @param {string} logDir - Collection folder
- * @param {string} request - Task text
- * @returns {{dir: string, name: string, reused: boolean}}
- */
-function resolveTaskDir(logDir, request) {
-  const base = slugifyRequest(request);
-  const markdown = promptMarkdown(request);
-  let name = base;
-  let n = 2;
-  for (;;) {
-    const dir = path.join(logDir, name);
-    const promptFile = path.join(dir, 'prompt.md');
-    try {
-      const prompt = fs.lstatSync(promptFile, { throwIfNoEntry: false });
-      if (!prompt) {
-        return { dir, name, reused: false };
-      }
-      if (prompt.isFile() && fs.readFileSync(promptFile, 'utf8') === markdown) {
-        return { dir, name, reused: true };
-      }
-    } catch (error) {
-      if (error.code === 'ENOENT') {
-        return { dir, name, reused: false };
-      }
-      if (error.code !== 'ENOTDIR') {
-        throw error;
-      }
-      // Only a collision at this candidate can be resolved with a suffix.
-      fs.lstatSync(dir);
-    }
-    name = `${base}-${n}`;
-    n += 1;
-  }
-}
-
-function publishNewFile(destination, text) {
-  const temporary = path.join(
-    path.dirname(destination),
-    `.${randomUUID()}.tmp`
-  );
-  const fd = fs.openSync(temporary, 'wx');
-  try {
-    try {
-      fs.writeFileSync(fd, text);
-    } finally {
-      fs.closeSync(fd);
-    }
-    fs.linkSync(temporary, destination);
-  } finally {
-    fs.unlinkSync(temporary);
-  }
-}
-
-// Publish a complete prompt without replacing another process's claim.
-function claimTaskDir(logDir, request) {
-  for (;;) {
-    const task = resolveTaskDir(logDir, request);
-    if (task.reused) {
-      return task;
-    }
-    fs.mkdirSync(task.dir, { recursive: true });
-    try {
-      publishNewFile(path.join(task.dir, 'prompt.md'), promptMarkdown(request));
-      return task;
-    } catch (error) {
-      if (error.code !== 'EEXIST') {
-        throw error;
-      }
-    }
-  }
-}
-
-/**
- * Render the byte-exact agentic transcript for a target log: every round's
- * request, response, planned tool calls and executed results.
- * @param {object} agent - {rounds, executed} from runAgentTarget
- * @returns {string[]} Log lines
- */
-function renderAgentTranscript(agent) {
-  const lines = ['', '=== Agentic execution transcript ==='];
-  for (const round of agent.rounds ?? []) {
-    lines.push('', `--- Round ${round.round} ---`);
-    lines.push('Request messages:');
-    for (const message of round.request.messages) {
-      if (message.role === 'tool') {
-        lines.push(
-          `  [tool ${message.name} -> ${message.tool_call_id}] ${message.content}`
-        );
-      } else if (Array.isArray(message.tool_calls)) {
-        lines.push(`  [${message.role}] ${message.content}`);
-        for (const call of message.tool_calls) {
-          lines.push(
-            `    tool_call ${call.function.name}(${call.function.arguments})`
-          );
-        }
-      } else {
-        lines.push(`  [${message.role}] ${message.content}`);
-      }
-    }
-    lines.push(
-      `Response status: ${round.receipt.ok ? round.receipt.status : 'error'}`
-    );
-    if (round.receipt.error) {
-      lines.push(`Response error: ${round.receipt.error}`);
-    }
-    if (round.receipt.body) {
-      lines.push('Response body:');
-      lines.push(round.receipt.body);
-    }
-    for (const result of round.toolResults) {
-      lines.push(
-        `Executed ${result.name} (id ${result.tool_call_id}) ok=${result.ok}:`
-      );
-      lines.push(result.output);
-    }
-  }
-  lines.push('', `Executed tool calls: ${(agent.executed ?? []).length}`);
-  for (const entry of agent.executed ?? []) {
-    lines.push(
-      `  round ${entry.round}: ${entry.name} ok=${entry.ok} args=${entry.arguments}`
-    );
-  }
-  return lines;
-}
-
-/**
  * Run natural-language mode for one task across the configured targets.
  * Sequential (the default) runs Formal AI first, then Qwen double-checks the
  * same task; parallel runs both at once when configured.
@@ -826,6 +586,8 @@ function renderAgentTranscript(agent) {
  * @param {string} options.request - Task text
  * @param {object} options.config - Natural-language configuration (loadNaturalLanguageConfig())
  * @param {string} [options.cwd] - Working directory
+ * @param {boolean} [options.handoffTrace] - When true, the next target's
+ *   request carries a compact trace of the previous agent target
  * @param {Promise<void>} [options.waitForCommand] - Signals command completion
  * @param {Function} [options.note] - Progress note sink (stderr)
  * @returns {Promise<object>} Summary {logDir, taskDir, taskName, reused,
@@ -840,33 +602,136 @@ async function runNaturalLanguageMode(options) {
     waitForCommand,
     note = () => {},
   } = options;
+  const handoffTrace = options.handoffTrace ?? config.handoffTrace ?? false;
+  // Renderer set selected from config: timelineStyle (single default, nested
+  // alternative) and embedJson (default false). Receipts/logs unchanged.
+  const renderer = createRenderers(config);
   const startedAt = timestamp();
   const stamp = `${fileStamp()}-${randomUUID()}`;
   const agentTargets = Array.isArray(config.agentTargets)
     ? config.agentTargets
     : DEFAULT_AGENT_TARGETS;
+  // Compact trace of the previous agent target, handed to the NEXT target as a
+  // system message before its user task message so it does not recheck the
+  // work already done. Only agent-target traces are handed off; plain target
+  // receipts stay as they are (no trace is built for them).
+  let previousAgentTrace = null;
+  const rememberAgentTrace = (receipt) => {
+    if (handoffTrace && receipt.agent) {
+      previousAgentTrace = handoffMessage(
+        receipt.target,
+        receipt.agent,
+        responseText(receipt.body),
+        receipt.agent.settled === true
+      );
+    }
+  };
+
+  // Each session streams live in configured order: the header metadata lines
+  // open it, tool calls and result markers narrate as they happen, and closing
+  // the session here prints the agent's speech as plain lines and the verdict
+  // footer. An empty bar line separates sessions, and nothing is re-rendered
+  // at the end, so no line is printed twice.
+  let sessionBlocks = 0;
+  const separateSessions = () => {
+    if (sessionBlocks > 0) {
+      note(renderer.separator());
+    }
+    sessionBlocks += 1;
+  };
+  const closeSession = (target, ok, detail) => {
+    for (const line of renderer.footer(target, ok, detail)) {
+      note(line);
+    }
+  };
+  const openSession = (target, detail) => {
+    for (const line of sessionHeaderLines(target, detail)) {
+      note(line);
+    }
+    // The issue-96 timeline example puts an empty bar line between the session
+    // header metadata and the first command line, so the header block and the
+    // command / output / marker / footer block read as separate beats.
+    note(renderer.separator());
+  };
 
   const callTarget = async (target) => {
     const baseUrl = targetBaseUrl(target, config);
-    note(`[natural-language] ${target}: ${baseUrl || '(not configured)'}`);
+    // The agent name is printed exactly once in the session header metadata
+    // and once in the footer metadata. An unconfigured endpoint is rendered
+    // exactly once here, as a failed session block (no header — nothing ran).
     if (!baseUrl) {
-      return { target, baseUrl, ok: false, error: 'endpoint not configured' };
+      const failure = 'endpoint not configured';
+      separateSessions();
+      // Rendered exactly once as a failed session block: the header metadata
+      // (agent name once, error detail), then the failed footer. Nothing ran,
+      // so no calls or speech sit between them.
+      openSession(target, failure);
+      closeSession(target, false, failure);
+      return { target, baseUrl, ok: false, error: failure };
     }
+    separateSessions();
+    openSession(target, baseUrl);
     if (agentTargets.includes(target)) {
       // Agent targets execute: the task is posted with the agentic tool set,
       // planned tool calls run here, and results are fed back until the target
-      // stops planning. The loop transcript is logged with the receipt.
-      const agent = await runAgentTarget(baseUrl, target, request, {
-        timeoutMs: config.timeoutMs,
-        timeBudgetMs: config.agentTimeBudgetMs,
-        cwd,
-        note,
-      });
-      return { target, baseUrl, ...agent.receipt, agent };
+      // stops planning. The loop transcript is logged with the receipt. When
+      // handoff is enabled, the previous agent's trace rides along as a system
+      // message before the task.
+      let agent;
+      try {
+        agent = await runAgentTarget(baseUrl, target, request, {
+          timeoutMs: config.timeoutMs,
+          timeBudgetMs: config.agentTimeBudgetMs,
+          cwd,
+          note,
+          renderer,
+          traceMessage: previousAgentTrace,
+          env: targetEnvFor(target, config),
+        });
+      } finally {
+        // The session closes with the agent's final speech as plain lines and
+        // the verdict footer, even when the loop threw. Rendering must never
+        // change the receipt or the run.
+        try {
+          const receipt = agent?.receipt;
+          if (receipt?.error) {
+            closeSession(target, false, `receipt error: ${receipt.error}`);
+          } else {
+            for (const line of renderer.speech(responseText(receipt?.body))) {
+              note(line);
+            }
+            const detail =
+              agent?.settled === true
+                ? `settled after ${agent.rounds?.length ?? 0} round(s)`
+                : 'time budget elapsed without settling';
+            closeSession(target, receipt?.ok === true, detail);
+          }
+        } catch {
+          // Rendering failures are swallowed; the receipt stands.
+        }
+      }
+      const result = { target, baseUrl, ...agent.receipt, agent };
+      rememberAgentTrace(result);
+      return result;
     }
     const receipt = await postChatCompletion(baseUrl, target, request, {
       timeoutMs: config.timeoutMs,
+      traceMessage: previousAgentTrace,
+      env: targetEnvFor(target, config),
     });
+    // The session closes with the answer as plain lines and the verdict
+    // footer, even when the request threw.
+    try {
+      for (const line of renderer.speech(responseText(receipt.body))) {
+        note(line);
+      }
+      const detail = receipt.error
+        ? `receipt error: ${receipt.error}`
+        : `status ${receipt.status}`;
+      closeSession(target, receipt.ok === true, detail);
+    } catch {
+      // Rendering failures are swallowed; the receipt stands.
+    }
     return { target, baseUrl, ...receipt };
   };
 
@@ -897,12 +762,17 @@ async function runNaturalLanguageMode(options) {
   } = claimTaskDir(logDir, request);
   const results = [];
   let failures = 0;
-  for (const result of settled) {
+  for (const [index, result] of settled.entries()) {
     if (result.status === 'rejected') {
       failures += 1;
-      note(
-        `[natural-language] could not get target receipt: ${result.reason.message}`
-      );
+      const failure = result.reason.message;
+      // A rejected target's session never streamed live, so it is rendered
+      // exactly once here as a failed session block: the failed footer plus a
+      // bar-prefixed note carrying the failure text, preceded by an empty bar
+      // separator line when a session came before it.
+      separateSessions();
+      closeSession(config.targets[index], false, failure);
+      note(renderer.noteLine('error', failure));
       continue;
     }
     const receipt = result.value;
@@ -945,7 +815,7 @@ async function runNaturalLanguageMode(options) {
         executed: receipt.agent?.executed ?? [],
       });
     } catch (error) {
-      note(`[natural-language] could not write target log: ${error.message}`);
+      note(renderer.noteLine('error', error.message));
     }
   }
 
@@ -965,6 +835,31 @@ async function runNaturalLanguageMode(options) {
     ? authority.ok && authority.settled === true && authorityWorked
     : failures === 0 && executed.every((entry) => entry.ok);
 
+  // Console rendering: a final summary block closes the timeline after all
+  // sessions — bar-prefixed metadata lines for the final verdict, total tool
+  // calls with ok and failed counts, and the log directory path. Rendering
+  // only — receipts and log files are untouched.
+  const okCalls = executed.filter((entry) => entry.ok).length;
+  for (const line of renderer.summary({
+    verdict: succeeded ? 'succeeded' : 'failed',
+    total: executed.length,
+    ok: okCalls,
+    failed: executed.length - okCalls,
+    logDir,
+  })) {
+    note(line);
+  }
+
+  // End-of-output self-sufficiency: the final authority answer is the very
+  // last plain block, so reading only the end gives the complete answer.
+  const finalAnswer = authority?.text ? authority.text.trim() : '';
+  if (finalAnswer) {
+    note(renderer.separator());
+    for (const line of renderer.speech(finalAnswer)) {
+      note(line);
+    }
+  }
+
   return {
     logDir,
     taskDir,
@@ -979,13 +874,15 @@ async function runNaturalLanguageMode(options) {
 
 module.exports = {
   AGENT_TOOLS,
-  DEFAULT_CHAT_PATH,
   DEFAULT_AGENT_TIME_BUDGET_MS,
   SLUG_BYTE_LIMIT,
+  slugTruncated,
   TRUNCATION_MARKER,
+  claimTaskDir,
   executeToolCall,
+  fileStamp,
+  publishNewFile,
   parseToolCallArguments,
-  postChatMessages,
   promptFolderName,
   promptMarkdown,
   renderAgentTranscript,
@@ -996,4 +893,5 @@ module.exports = {
   runNaturalLanguageMode,
   slugifyRequest,
   targetBaseUrl,
+  timestamp,
 };

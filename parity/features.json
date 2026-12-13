@@ -8,13 +8,18 @@
         "implementation": [
           "js/src/lib/natural-language-config.js",
           "js/src/lib/natural-language-mode.js",
-          "js/src/lib/natural-language-cli.js"
+          "js/src/lib/natural-language-cli.js",
+          "js/src/lib/natural-language-console.js",
+          "js/src/lib/natural-language-trace.js",
+          "js/src/lib/natural-language-store.js"
         ],
         "tests": [
           "js/test/natural-language-config.js",
           "js/test/natural-language-mode.js",
           "js/test/regression-286.js",
-          "js/test/regression-255-cli.js"
+          "js/test/regression-255-cli.js",
+          "js/test/natural-language-console.js",
+          "js/test/natural-language-trace.js"
         ]
       },
       "rust": {

@@ -21,7 +21,12 @@ either no tool calls at all or at least one successful call — exploratory
 failures inside the authority's run are dataset backlog, not command failures.
 The request timeout for both targets is raised from 30 s to
 5 minutes (300000 ms), configurable via `START_NL_TIMEOUT_MS` / `timeoutMs`,
-so complex agentic tasks can finish.
+so complex agentic tasks can finish. A new boolean option `handoffTrace` /
+`START_NL_HANDOFF_TRACE` (default false) hands the next target a compact trace
+of what the previous agent target did — executed tool calls with their ok or
+failed status, the truncated final answer, and any failure text — as a system
+message before the user task message, so it does not recheck the work already
+done; plain target receipts stay as they are.
 
 The globally installed start command now exposes three interchangeable entry
 points: `$`, `s`, and `start` — all linking to the same CLI. `s` is the short

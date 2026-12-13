@@ -40,6 +40,48 @@ const DEFAULT_TIMEOUT_MS = 300000;
 // file) like the request timeout.
 const DEFAULT_AGENT_TIME_BUDGET_MS = 24 * 60 * 60 * 1000;
 
+// Whether the next target's request carries a compact trace of what the
+// previous agent target did (executed tool calls, final answer, failures), so
+// it does not recheck work already done. Off by default: the shared golden
+// contract pins the plain request shape; operators enable it via the
+// `handoffTrace` config key or START_NL_HANDOFF_TRACE. Only agent-target
+// traces are handed off; plain receipts stay as they are.
+const DEFAULT_HANDOFF_TRACE = false;
+
+// How the console timeline is drawn. 'single' (default) is the current
+// one-layer timeline built on the output-blocks.js helpers; 'nested' restores
+// the git-log-graph style renderer: a bar spine with branch connectors, the
+// session header on the bar, tool call lines on a branch, each result one
+// level deeper under a nested connector, speech indented, and an elbow
+// footer carrying the verdict. Rendering only — receipts and logs are the
+// same either way.
+const TIMELINE_STYLES = Object.freeze(['single', 'nested']);
+const DEFAULT_TIMELINE_STYLE = 'single';
+
+// Whether console call/result lines embed raw JSON. False (default) renders
+// human-readable lines with no raw JSON: shell calls show the command string,
+// file calls the path, other tools their most meaningful argument value, and
+// results the plain first line of stdout/stderr from the JSON receipt (the
+// exit-code note stays on failure), truncated near 200 characters. True keeps
+// the raw JSON rendering. Receipts, log files and handoff behavior are
+// byte-identical either way.
+const DEFAULT_EMBED_JSON = false;
+
+// Per-target environment variables. Each target may declare an `env` object of
+// environment variables (for example formal-ai granting workspace permissions
+// via FORMAL_AI_INSTALL_GRANT=workspace), sent to the target with its chat
+// request so the target's server-side work runs with those permissions.
+// Validated: every key must be a non-empty string and every value a string;
+// invalid entries are dropped rather than sent. Default is empty, so no
+// environment is declared unless an operator opts in.
+const DEFAULT_TARGET_ENV = Object.freeze({});
+
+// Slug conventions shared by the config module (the truncation marker) and the
+// mode module's task-folder naming, kept together so the two stay pinned to
+// the same convention.
+const SLUG_BYTE_LIMIT = 255;
+const TRUNCATION_MARKER = '-_-';
+
 // How the configured targets are run. Sequential is the default so the
 // operational order holds (Formal AI answers first, then Qwen double-checks the
 // same task); parallel is opt-in for operators who want both at once.
@@ -101,7 +143,7 @@ function parseTargets(value, fallback) {
   if (value === undefined || value === null || value === '') {
     return fallback;
   }
-  const list = Array.isArray(value) ? value : String(value).split(/[,\s]+/);
+  const list = Array.isArray(value) ? value : String(value).split(/[,\\s]+/);
   const targets = list
     .filter((target) => typeof target === 'string')
     .map((target) => target.trim().toLowerCase());
@@ -144,6 +186,49 @@ function parseExecutionMode(value, fallback) {
 }
 
 /**
+ * Interpret a timeline style, falling back when it is absent or unknown.
+ * @param {unknown} value - Raw value (string)
+ * @param {string} fallback - Style used when `value` is absent/unknown
+ * @returns {string} 'single' or 'nested'
+ */
+function parseTimelineStyle(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  return TIMELINE_STYLES.includes(normalized) ? normalized : fallback;
+}
+
+/**
+ * Validate a per-target `env` declaration: an object of string keys to string
+ * values. Keys are trimmed and kept in declaration order; entries that are not
+ * a non-empty string key paired with a string value are dropped. Absent or
+ * invalid declarations fall back to the given default (empty).
+ * @param {unknown} value - Raw declaration (object, or undefined/null)
+ * @param {object} [fallback] - Value used when `value` is absent/invalid
+ * @returns {object} The validated environment variable map
+ */
+function parseTargetEnv(value, fallback = DEFAULT_TARGET_ENV) {
+  if (value === undefined || value === null || typeof value !== 'object') {
+    return fallback;
+  }
+  if (Array.isArray(value)) {
+    return fallback;
+  }
+  const env = {};
+  let accepted = 0;
+  for (const [rawKey, rawValue] of Object.entries(value)) {
+    const key = String(rawKey ?? '').trim();
+    if (key === '' || typeof rawValue !== 'string') {
+      continue;
+    }
+    env[key] = rawValue;
+    accepted += 1;
+  }
+  return accepted > 0 ? env : { ...fallback };
+}
+
+/**
  * Read the optional JSON config file, tolerating a missing or malformed file.
  * @param {string} file - Config file path
  * @returns {object} Parsed config, or an empty object
@@ -167,7 +252,7 @@ function readFileConfig(file) {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string, handoffTrace: boolean, timelineStyle: string, embedJson: boolean, targetEnv: object}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(configFilePath(env));
@@ -204,18 +289,139 @@ function loadNaturalLanguageConfig(env = process.env) {
       env.START_NL_EXECUTION_MODE,
       parseExecutionMode(fileConfig.executionMode, DEFAULT_EXECUTION_MODE)
     ),
+    handoffTrace: parseEnabled(
+      env.START_NL_HANDOFF_TRACE,
+      parseEnabled(fileConfig.handoffTrace, DEFAULT_HANDOFF_TRACE)
+    ),
+    timelineStyle: parseTimelineStyle(
+      env.START_NL_TIMELINE_STYLE,
+      parseTimelineStyle(fileConfig.timelineStyle, DEFAULT_TIMELINE_STYLE)
+    ),
+    embedJson: parseEnabled(
+      env.START_NL_EMBED_JSON,
+      parseEnabled(fileConfig.embedJson, DEFAULT_EMBED_JSON)
+    ),
+    targetEnv: parseTargetEnvMap(fileConfig.targetEnv),
   };
+}
+
+/**
+ * Turn a task into a kebab-case folder name ('list me files' -> 'list-me-files').
+ * The name is kept in full unless it would exceed the 255-byte filename limit;
+ * then the leading and trailing words are kept, the middle is omitted, and the
+ * omission is marked with '-_-'.
+ * @param {string} request - Task text
+ * @returns {string}
+ */
+function slugifyRequest(request) {
+  const text = request === undefined || request === null ? '' : String(request);
+  const slug = text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (slug.length === 0) {
+    return 'task';
+  }
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(slug)) {
+    return `task-${slug}`;
+  }
+  if (Buffer.byteLength(slug, 'utf8') <= SLUG_BYTE_LIMIT) {
+    return slug;
+  }
+  return slugTruncated(slug);
+}
+
+/**
+ * Shorten an over-long slug to the 255-byte filename limit by keeping the
+ * leading and trailing words and omitting the middle, marked with '-_-'.
+ * @param {string} slug - kebab-case slug over the byte limit
+ * @returns {string} the shortened slug
+ */
+function slugTruncated(slug) {
+  const words = slug.split('-');
+  for (let keep = Math.floor(words.length / 2); keep > 0; keep -= 1) {
+    const candidate = `${words.slice(0, keep).join('-')}${TRUNCATION_MARKER}${words.slice(words.length - keep).join('-')}`;
+    if (Buffer.byteLength(candidate, 'utf8') <= SLUG_BYTE_LIMIT) {
+      return candidate;
+    }
+  }
+  const limit = SLUG_BYTE_LIMIT - TRUNCATION_MARKER.length;
+  return Buffer.from(slug, 'utf8').subarray(0, limit).toString('utf8');
+}
+
+/**
+ * Normalize the config file's per-target env map: a target name paired with an
+ * object of environment variables. Targets whose declaration is not an object
+ * are dropped, and each kept declaration is validated entry by entry.
+ * @param {unknown} value - Raw `targetEnv` declaration (object or anything else)
+ * @returns {object} Map of target name to its validated environment variables
+ */
+function parseTargetEnvMap(value) {
+  if (value === undefined || value === null || typeof value !== 'object') {
+    return {};
+  }
+  if (Array.isArray(value)) {
+    return {};
+  }
+  const map = {};
+  for (const [rawTarget, declared] of Object.entries(value)) {
+    const target = String(rawTarget ?? '')
+      .trim()
+      .toLowerCase();
+    if (target === '') {
+      continue;
+    }
+    map[target] = parseTargetEnv(declared);
+  }
+  return map;
+}
+
+/**
+ * The validated environment variables one target declares, empty when the
+ * target declares none. Only the config file declares target env (it is not an
+ * environment-variable override), so no target ever inherits the host's
+ * environment implicitly.
+ * @param {string} target - Target name
+ * @param {object} config - Natural-language configuration
+ * @returns {object} The target's environment variables (possibly empty)
+ */
+function targetEnvFor(target, config) {
+  const declared = config?.targetEnv;
+  if (
+    declared === undefined ||
+    declared === null ||
+    typeof declared !== 'object'
+  ) {
+    return { ...DEFAULT_TARGET_ENV };
+  }
+  return parseTargetEnv(
+    Object.prototype.hasOwnProperty.call(declared, target)
+      ? declared[target]
+      : null
+  );
 }
 
 module.exports = {
   KNOWN_TARGETS,
+  SLUG_BYTE_LIMIT,
+  TRUNCATION_MARKER,
   DEFAULT_TARGETS,
   DEFAULT_AGENT_TARGETS,
   DEFAULT_TIMEOUT_MS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
+  DEFAULT_HANDOFF_TRACE,
+  DEFAULT_TIMELINE_STYLE,
+  DEFAULT_EMBED_JSON,
+  DEFAULT_TARGET_ENV,
+  TIMELINE_STYLES,
   EXECUTION_MODES,
   DEFAULT_EXECUTION_MODE,
   configDirectory,
   configFilePath,
+  parseTargetEnv,
+  parseTargetEnvMap,
   loadNaturalLanguageConfig,
+  slugifyRequest,
+  slugTruncated,
+  targetEnvFor,
 };
