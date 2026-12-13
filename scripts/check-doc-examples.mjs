@@ -211,6 +211,7 @@ function verifyPipeExamples(run) {
   const pipeline = 'printf "%s\\n" "quoted pipeline" | cat';
   assertReferenceExists({ file, text: "printf 'from stdin\\n' | $ cat" });
   assertReferenceExists({ file, text: `$ '${pipeline}'` });
+  assertReferenceExists({ file: 'docs/USAGE.md', text: `$ '${pipeline}'` });
   assert.match(run(['cat'], 'from stdin\n'), /^from stdin\r?$/m);
   assert.match(run([pipeline]), /^quoted pipeline\r?$/m);
 }
@@ -220,20 +221,18 @@ function verifyArgumentExamples(implementation, context) {
   const run = (argv) =>
     runCommand(implementation, argv, {
       ...context,
-      env: { ...context.env, HOME: home },
+      env: { ...context.env, HOME: home, START_DISABLE_TRACKING: '1' },
     });
   const usage = 'docs/USAGE.md';
+  const bunExample = `$ bun -e "console.log('hi')"`;
+  assertReferenceExists({ file: 'README.md', text: bunExample });
   const examples = [
     [
       "$ printf '<%s>\\n' -- 'a b' ''",
       ['printf', '<%s>\\n', '--', 'a b', ''],
       /^<-->\r?\n<a b>\r?\n<>\r?$/m,
     ],
-    [
-      '$ bun -e "console.log(\'hi\')"',
-      ['bun', '-e', "console.log('hi')"],
-      /^hi\r?$/m,
-    ],
+    [bunExample, ['bun', '-e', "console.log('hi')"], /^hi\r?$/m],
     ['$ echo "a  b"', ['echo', 'a  b'], /^a {2}b\r?$/m],
     ["$ bash -c 'echo $((1+1))'", ['bash', '-c', 'echo $((1+1))'], /^2\r?$/m],
     ["$ 'echo $HOME'", ['echo $HOME'], /^\/start-example-home\r?$/m],
@@ -265,6 +264,7 @@ function verifyArgumentExamples(implementation, context) {
     ['test -f output.txt && cat output.txt', /^data\r?$/m],
     ['false || echo "fallback succeeded"', /^fallback succeeded\r?$/m],
     ['printf "<%s>\\n" *.txt', /^<output\.txt>\r?$/m],
+    ['sleep 0.1 && echo "done" &', /^done\r?$/m],
   ]) {
     assertReferenceExists({ file: usage, text: `$ '${script}'` });
     assert.match(run([script]), expected);
@@ -287,6 +287,15 @@ function verifyArgumentExamples(implementation, context) {
     runCommand(implementation, ['cat'], context, `${quotedText}\n`),
     /^hello 'world'\r?$/m
   );
+  const help = run([]);
+  for (const example of [
+    '--isolated-user -- whoami',
+    '--isolated-user --keep-user -- whoami',
+    '--session-id <uuid> --append-attempt -- bun test',
+    '--continues <uuid> -- bun test',
+  ]) {
+    assert.ok(help.includes(example), example);
+  }
   console.log(
     `${implementation}: verified documented argument boundaries, redirection, logic, and expansion`
   );
@@ -384,9 +393,9 @@ function verifyExecutionHistory(implementation, context) {
   const run = (argv) => runCommand(implementation, argv, context);
   const firstId = launch[1];
   const name = rename[2];
-  assert.match(run(launch), /^doc-tool <npm> <test>\r?$/m);
+  assert.match(run(launch), /^documented Bun test ran\r?$/m);
   assert.match(run(rename), /Renamed execution/);
-  assert.match(run(follow), /^doc-tool <npm> <test>\r?$/m);
+  assert.match(run(follow), /^documented Bun test ran\r?$/m);
   const record = JSON.parse(run([...status, '--output-format', 'json']));
   assert.equal(record.uuid, firstId);
   assert.deepEqual(record.aliases, [firstId, name]);
@@ -936,7 +945,7 @@ for (const implementation of implementations) {
         run: (argv, scoped) => runCommand(implementation, argv, scoped),
         assertReference: assertReferenceExists,
       });
-      await verifyWorkspaceExamples({
+      const workspace = await verifyWorkspaceExamples({
         implementation,
         context,
         run: (argv, scoped) => runCommand(implementation, argv, scoped),
@@ -947,7 +956,10 @@ for (const implementation of implementations) {
       verifyArgumentExamples(implementation, context);
       const toolsContext = withExampleTools(context);
       verifyAliasExamples(implementation, toolsContext);
-      verifyExecutionHistory(implementation, toolsContext);
+      verifyExecutionHistory(implementation, {
+        ...toolsContext,
+        cwd: workspace,
+      });
       verifyAppendAttempt(run, implementation);
       verifyLogUpload(implementation, toolsContext);
       console.log(

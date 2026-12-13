@@ -174,7 +174,7 @@ how pipelines, redirection and operators are passed through:
 
 ```bash
 $ 'cat file.txt | grep pattern'
-$ "npm install && npm test"
+$ 'bun test && echo "tests passed"'
 ```
 
 The two forms do not mix: in the multi-argument form an operator you quoted is
@@ -247,7 +247,7 @@ git log | $ reviewer
 
 # Alternative: quote the entire pipeline
 $ 'cat file.txt | grep pattern'
-$ 'ps aux | grep node'
+$ 'printf "%s\n" "quoted pipeline" | cat'
 ```
 
 ### Commands with Redirection (Quoting Required)
@@ -268,8 +268,7 @@ $ 'false || echo "fallback succeeded"'
 ### Commands with Background Processes (Quoting Required)
 
 ```bash
-$ 'npm start &'
-$ 'sleep 10 && echo "done" &'
+$ 'sleep 0.1 && echo "done" &'
 ```
 
 ### Commands with Variables

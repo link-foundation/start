@@ -23,11 +23,11 @@
       "--session-id",
       "23200000-0000-4000-8000-00000000000a",
       "--",
-      "npm",
+      "bun",
       "test"
     ],
     ["--rename", "23200000-0000-4000-8000-00000000000a", "nightly"],
-    ["--continues", "nightly", "--", "npm", "test"],
+    ["--continues", "nightly", "--", "bun", "test"],
     ["--status", "nightly"]
   ],
   "appendAttemptReferences": [

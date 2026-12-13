@@ -40,7 +40,7 @@ $ bun test
 $ git status
 ```
 
-Quoted arguments keep their boundaries, so `$ node -e "console.log('hi')"` and
+Quoted arguments keep their boundaries, so `$ bun -e "console.log('hi')"` and
 `$ git commit -m "msg with spaces"` reach the command exactly as typed. A single
 quoted argument is still run as a shell script (`$ 'cat file.txt | grep x'`).
 See [docs/USAGE.md](docs/USAGE.md#argument-boundaries) for details.
@@ -612,9 +612,9 @@ names) and the `chain` of continued executions, oldest first, and
 preceded by a `[Start Command Lifecycle]` `continuation` line:
 
 ```bash
-$ --session-id 23200000-0000-4000-8000-00000000000a -- npm test
+$ --session-id 23200000-0000-4000-8000-00000000000a -- bun test
 $ --rename 23200000-0000-4000-8000-00000000000a nightly
-$ --continues nightly -- npm test
+$ --continues nightly -- bun test
 $ --status nightly
 ```
 
@@ -940,7 +940,7 @@ $ -i docker --image konard/hive-mind-dind:latest --privileged -- solve "$ISSUE_U
 $ -i docker --init -d -- solve "$ISSUE_URL"
 
 # Run on remote server via SSH
-$ --isolated ssh --endpoint user@remote.server -- npm test
+$ --isolated ssh --endpoint user@remote.server -- ls -la
 
 # Short form with custom session name
 $ -i tmux -s my-session -d bun start
@@ -975,17 +975,17 @@ Create a new isolated user with the same group permissions as your current user 
 
 ```bash
 # Create an isolated user with same permissions and run command
-$ --isolated-user -- npm test
+$ --isolated-user -- whoami
 
 # Specify custom username for the isolated user
-$ --isolated-user myrunner -- npm start
-$ -u myrunner -- npm start
+$ --isolated-user myrunner -- whoami
+$ -u myrunner -- whoami
 
 # Combine with process isolation (screen or tmux)
-$ --isolated screen --isolated-user -- npm test
+$ --isolated screen --isolated-user -- whoami
 
 # Keep the user after command completes (don't delete)
-$ --isolated-user --keep-user -- npm start
+$ --isolated-user --keep-user -- whoami
 
 # The isolated user inherits your group memberships:
 # - sudo group (if you have it)

@@ -104,10 +104,10 @@ Examples:
   $ -i docker --image konard/hive-mind-dind:latest --privileged -- solve ...
   $ -i docker --init -d -- solve ...       # tini reaps zombies of long-running tasks
   $ --isolated ssh --endpoint user@remote.server -- ls -la
-  $ --isolated-user -- npm test            # Create isolated user
-  $ -u myuser -- npm start                 # Custom username
-  $ -i screen --isolated-user -- npm test  # Combine with process isolation
-  $ --isolated-user --keep-user -- npm start
+  $ --isolated-user -- whoami              # Create isolated user
+  $ -u myuser -- whoami                    # Custom username
+  $ -i screen --isolated-user -- whoami    # Combine with process isolation
+  $ --isolated-user --keep-user -- whoami
   $ --list                                 # List stored execution records
   $ --list --output-format json            # List stored records as JSON
   $ --upload-log my-screen-session         # Upload stored execution log
@@ -122,8 +122,8 @@ Examples:
   $ --resume my-docker-session             # Restart the stored command in the same container
   $ --resume my-docker-session -- bash     # Run a different command in the same container
   $ --resume-all                           # Re-attach every still-running execution
-  $ --session-id <uuid> --append-attempt -- npm test  # Next attempt, same log
-  $ --continues <uuid> -- npm test         # Fresh execution chained to <uuid>
+  $ --session-id <uuid> --append-attempt -- bun test  # Next attempt, same log
+  $ --continues <uuid> -- bun test         # Fresh execution chained to <uuid>
   $ --rename <uuid> nightly-build          # Address it as nightly-build from now on
   $ -i docker -d --on-kill-resume 3 --recovery-command 'solve --resume' -- solve
   $ -i docker -d --on-kill-resume 3 --on-kill-resume-delay 30-90 -- cargo test
@@ -139,7 +139,9 @@ Examples:
   );
   console.log('');
   console.log('Quoting for special characters:');
-  console.log("  $ 'npm test && npm build' # Wrap for logical operators");
+  console.log(
+    `  $ 'bun test && echo "tests passed"' # Wrap for logical operators`
+  );
   console.log("  $ 'cat file > output.txt' # Wrap for redirections");
   console.log('');
   console.log('Features:');

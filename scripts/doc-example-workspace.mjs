@@ -12,7 +12,19 @@ export async function verifyWorkspaceExamples({
 }) {
   const cwd = join(context.cwd, 'workspace');
   mkdirSync(cwd);
-  const workspace = { ...context, cwd };
+  const workspace = {
+    ...context,
+    cwd,
+    env: {
+      ...context.env,
+      GIT_CONFIG_GLOBAL: '/dev/null',
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_AUTHOR_NAME: 'Example Author',
+      GIT_AUTHOR_EMAIL: 'author@example.invalid',
+      GIT_COMMITTER_NAME: 'Example Author',
+      GIT_COMMITTER_EMAIL: 'author@example.invalid',
+    },
+  };
   const git = spawnSync(
     'git',
     ['init', '-q', '--initial-branch=main'],
@@ -54,6 +66,25 @@ export async function verifyWorkspaceExamples({
     /^documented Bun test ran\r?$/m,
     everyReadme.slice(0, 2)
   );
+  const logical = 'bun test && echo "tests passed"';
+  assertReference({ file: 'docs/USAGE.md', text: `$ '${logical}'` });
+  const output = run([logical], workspace);
+  assert.match(output, /^documented Bun test ran\r?$/m);
+  assert.match(output, /^tests passed\r?$/m);
+
+  const message = 'msg with spaces';
+  for (const file of ['README.md', 'docs/USAGE.md']) {
+    assertReference({ file, text: `$ git commit -m "${message}"` });
+  }
+  const staged = spawnSync('git', ['add', 'file.txt'], workspace);
+  assert.equal(staged.status, 0, String(staged.error ?? staged.stderr));
+  run(['git', 'commit', '-m', message], workspace);
+  const revision = spawnSync('git', ['log', '-1', '--format=%s'], {
+    ...workspace,
+    encoding: 'utf8',
+  });
+  assert.equal(revision.status, 0, String(revision.error ?? revision.stderr));
+  assert.equal(revision.stdout.trimEnd(), message);
   if (implementation === 'rust') {
     writeFileSync(
       join(cwd, 'Cargo.toml'),
@@ -88,6 +119,7 @@ export async function verifyWorkspaceExamples({
       `${implementation}: verified documented Screen and tmux Bun launches`
     );
   }
+  return cwd;
 }
 
 async function verifyWorkspaceMultiplexers(context, run, assertReference) {
