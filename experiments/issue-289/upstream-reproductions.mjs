@@ -104,6 +104,51 @@ function compareCommandStream(binary) {
   }
 }
 
+function reproduceFormalAiPreservation(command) {
+  assert.ok(command.length, 'Pass an absolute Start CLI path or a command from PATH');
+  const root = mkdtempSync(join(tmpdir(), 'start-289-formal-preservation-'));
+  const cwd = join(root, 'fixture');
+  const snippet = join(cwd, 'snippet.mjs');
+  const other = join(cwd, 'other.txt');
+  const line = 'const label = "before";';
+  const replacement = 'const label = "after";';
+  const before = `// keep this comment\n${line}\n\n\texport const shown = label;\n/* "before" stays here */\n`;
+  const expected = before.replace(line, replacement);
+  const request = `In snippet.mjs, replace «${line}» with «${replacement}».`;
+  const preserved = ' Preserve all other content.';
+
+  try {
+    mkdirSync(cwd);
+    const statuses = [];
+    for (const suffix of [preserved, '']) {
+      writeFileSync(snippet, before);
+      writeFileSync(other, 'unrelated\n');
+      const result = Bun.spawnSync({
+        cmd: [...command, '--use-formal-ai', '--', request + suffix],
+        cwd,
+        env: {
+          ...process.env,
+          START_APP_FOLDER: join(root, 'app'),
+          START_LOG_DIR: join(root, 'logs'),
+          START_DISABLE_AUTO_ISSUE: '1',
+          START_DISABLE_LOG_UPLOAD: '1',
+          START_FORMAL_AI_EFFECTS: 'workspace-write',
+        },
+        stdout: 'inherit',
+        stderr: 'inherit',
+      });
+      console.log(`CLI exit status: ${result.exitCode}`);
+      statuses.push(result.exitCode);
+      assert.deepEqual(readFileSync(snippet), Buffer.from(expected));
+      assert.deepEqual(readFileSync(other), Buffer.from('unrelated\n'));
+      console.log('Independent readback matches the one replacement.');
+    }
+    assert.deepEqual(statuses, [65, 0]);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+}
+
 async function compareLinkedRecords(rustVerifier) {
   const { ExecutionRecord, ExecutionStore } =
     await import('../../js/src/lib/execution-store.js');
@@ -292,6 +337,9 @@ switch (process.argv[2]) {
   case 'command-stream':
     compareCommandStream(process.argv[3]);
     break;
+  case 'formal-ai-preservation':
+    reproduceFormalAiPreservation(process.argv.slice(3));
+    break;
   case 'linked-records':
     await compareLinkedRecords(process.argv[3]);
     break;
@@ -299,6 +347,8 @@ switch (process.argv[2]) {
     await reproduceShadowRead(process.argv[3]);
     break;
   default:
-    console.error('Choose codec-comments, bun-node-version, command-stream, linked-records, or shadow-live-read.');
+    console.error(
+      'Choose codec-comments, bun-node-version, command-stream, formal-ai-preservation, linked-records, or shadow-live-read.'
+    );
     process.exitCode = 2;
 }
