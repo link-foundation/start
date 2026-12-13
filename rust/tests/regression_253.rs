@@ -4,8 +4,8 @@
 //! js/test/execution-store-clink.js.
 
 use start_command::execution_store::{
-    clink_reference, is_clink_installed, ExecutionRecord, ExecutionRecordOptions, ExecutionStore,
-    ExecutionStoreOptions,
+    clink_reference, is_clink_installed, CleanupOptions, ExecutionRecord, ExecutionRecordOptions,
+    ExecutionStore, ExecutionStoreOptions,
 };
 use std::collections::HashMap;
 use std::process::Command;
@@ -179,6 +179,58 @@ fn links_database_saves_updates_and_deletes_records_that_share_values() {
     let remaining = all_links(&store);
     assert!(!remaining.contains(&format!("{a}.")));
     assert!(remaining.contains(&format!("{b}.command")));
+}
+
+#[test]
+fn linked_record_verification_detects_property_changes_with_the_same_uuid() {
+    if !is_clink_installed() {
+        eprintln!("clink not installed; skipping");
+        return;
+    }
+    let (_dir, store) = make_store(true);
+    let mut record = record(None, "echo \"two words\"\n# keep this \\ literal");
+    record.start_time = "2000-01-01T00:00:00Z".to_owned();
+    record.options.insert(
+        "nested".into(),
+        serde_json::json!({"z": 2, "a": ["space and é", false]}),
+    );
+    store.save(&record).unwrap();
+    assert!(store.verify_consistency().errors.is_empty());
+
+    let uuid = &record.uuid;
+    let db = store.get_stats().links_db_path;
+    for (query, flags) in [
+        (format!("(({uuid}.command: {uuid} $value)) ()"), vec![]),
+        (
+            format!("() (({uuid}.command: {uuid} \"command=echo changed\") ({uuid}.exitCode: {uuid} exitCode=7))"),
+            vec!["--auto-create-missing-references"],
+        ),
+    ] {
+        let output = Command::new("clink")
+            .args([&query, "--db", &db])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    }
+    let consistency = store.verify_consistency();
+    assert!(!consistency.consistent);
+    assert_eq!((consistency.lino_count, consistency.links_count), (1, 1));
+    assert_eq!(
+        consistency.errors,
+        [format!(
+            "Record {uuid} has different linked properties: command, exitCode"
+        )]
+    );
+
+    store.save(&record).unwrap();
+    assert!(store.verify_consistency().consistent);
+
+    let cleanup = store.cleanup_stale(CleanupOptions::default());
+    assert_eq!(cleanup.cleaned, 1);
+    assert!(cleanup.errors.is_empty());
+    assert_eq!(store.get(uuid).unwrap().exit_code, Some(-1));
+    assert!(store.verify_consistency().consistent);
 }
 
 fn store_with_fixture(name: &str) -> (tempfile::TempDir, ExecutionStore) {

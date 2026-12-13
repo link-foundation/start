@@ -92,6 +92,47 @@ describe('ExecutionStore links database with clink (#253)', () => {
   const clink = isClinkInstalled();
 
   it.skipIf(!clink)(
+    'detects changed properties with the same UUID (#42)',
+    () => {
+      withStore({}, (store) => {
+        const record = new ExecutionRecord({
+          command: 'echo "two words"\n# keep this \\ literal',
+          startTime: '2000-01-01T00:00:00Z',
+          options: { nested: { z: 2, a: ['space and é', false] } },
+        });
+        expect(store.save(record)).toBe(true);
+        expect(store.verifyConsistency().errors).toEqual([]);
+
+        const drifted = new ExecutionRecord({
+          ...record,
+          command: 'echo changed',
+          options: { nested: { a: ['space and é', false], z: 2 } },
+          exitCode: 7,
+        });
+        expect(store.writeLinksRecord(drifted)).toBe(true);
+        expect(store.verifyConsistency()).toEqual({
+          consistent: false,
+          linoCount: 1,
+          linksCount: 1,
+          errors: [
+            `Record ${record.uuid} has different linked properties: command, exitCode`,
+          ],
+        });
+
+        expect(store.syncToLinks()).toEqual({ synced: 1, errors: [] });
+        expect(store.verifyConsistency().consistent).toBe(true);
+
+        const cleanup = store.cleanupStale();
+        expect(cleanup.cleaned).toBe(1);
+        expect(cleanup.errors).toEqual([]);
+        expect(store.get(record.uuid).exitCode).toBe(-1);
+        expect(store.verifyConsistency().consistent).toBe(true);
+      });
+    },
+    60000
+  );
+
+  it.skipIf(!clink)(
     'saves, updates and deletes records that share values',
     () => {
       withStore({}, (store) => {

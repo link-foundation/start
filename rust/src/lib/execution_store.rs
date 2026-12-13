@@ -10,8 +10,13 @@ use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use uuid::Uuid;
+
+#[path = "execution_store_links.rs"]
+mod links;
+use links::different_properties;
+pub use links::{clink_reference, is_clink_installed};
 
 /// Default application folder name
 const DEFAULT_APP_FOLDER_NAME: &str = ".start-command";
@@ -260,23 +265,6 @@ pub struct ExecutionRecordOptions {
 
 pub use crate::store_lock::LockManager;
 
-/// Quote text as a clink reference: `"..."` with inner quotes doubled.
-/// clink 4.x rejects backslash escapes inside references.
-pub fn clink_reference(text: &str) -> String {
-    format!("\"{}\"", text.replace('"', "\"\""))
-}
-
-/// Check if clink is installed
-pub fn is_clink_installed() -> bool {
-    Command::new("clink")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
 /// Get the default application folder path
 pub fn get_default_app_folder() -> PathBuf {
     if let Ok(custom) = env::var("START_APP_FOLDER") {
@@ -488,13 +476,26 @@ impl ExecutionStore {
             let _ = self.exec_clink(&format!("(($id: {} $value)) ()", record.uuid), &[]);
         }
         let query = self.build_clink_create_query(record);
-        match self.exec_clink(&query, &["--auto-create-missing-references"]) {
-            Ok(_) => {
-                self.log(&format!("Wrote record {} to links database", record.uuid));
-                true
-            }
-            Err(_) => false,
+        if self
+            .exec_clink(&query, &["--auto-create-missing-references"])
+            .is_err()
+        {
+            return false;
         }
+        if let Ok(linked) = self.read_linked_records(&record.uuid) {
+            if linked.uuids.contains(&record.uuid)
+                && different_properties(record.to_json(), linked.properties.get(&record.uuid))
+                    .is_empty()
+            {
+                self.log(&format!("Wrote record {} to links database", record.uuid));
+                return true;
+            }
+        }
+        self.log(&format!(
+            "Could not verify linked record {} after writing",
+            record.uuid
+        ));
+        false
     }
 
     /// Delete a record from links database
@@ -755,22 +756,46 @@ impl ExecutionStore {
             }
 
             let mut current = self.read_lino_records();
+            let mut updated = Vec::new();
             for stale in &stale_records {
-                if let Some(i) = current.iter().position(|r| r.uuid == stale.uuid) {
+                if let Some(i) = current.iter().position(|r| {
+                    r.uuid == stale.uuid
+                        && r.status == ExecutionStatus::Executing
+                        && r.pid == stale.pid
+                        && r.start_time == stale.start_time
+                        && r.attempt.as_ref().map(|a| a.number)
+                            == stale.attempt.as_ref().map(|a| a.number)
+                        && !crate::launch_owner::has_active_launch(r)
+                        && !crate::execution_pause::is_confirmed_paused(
+                            r,
+                            &crate::execution_control::SystemCommandRunner,
+                        )
+                }) {
                     current[i].status = ExecutionStatus::Executed;
                     current[i].exit_code = Some(-1);
-                    // Cleanup time is not a finish time: the execution ended at
-                    // an unknown moment before this one. Record when it was
-                    // detected and leave `end_time` empty (issue #170.3).
+                    // Record when the loss was detected (issue #170.3).
                     current[i].end_time = None;
                     current[i].stale_detected_at = Some(chrono::Utc::now().to_rfc3339());
-                    result.cleaned += 1;
+                    updated.push(i);
                 }
             }
-
+            if updated.is_empty() {
+                return result;
+            }
             if let Err(e) = self.write_lino_records(&current) {
                 result.errors.push(format!("Cleanup error: {}", e));
             } else {
+                result.cleaned = updated.len();
+                if self.use_links {
+                    for i in updated {
+                        if !self.write_links_record(&current[i], false) {
+                            result.errors.push(format!(
+                                "Failed to update linked record {}",
+                                current[i].uuid
+                            ));
+                        }
+                    }
+                }
                 self.log(&format!("Cleaned {} stale records", result.cleaned));
             }
         } else if dry_run {
@@ -833,60 +858,58 @@ impl ExecutionStore {
             errors: Vec::new(),
         };
 
-        // Read lino records
-        let lino_records = self.read_lino_records();
-        result.lino_count = lino_records.len();
-
         if !self.use_links {
+            result.lino_count = self.read_lino_records().len();
             result
                 .errors
                 .push("clink not installed - links database not available".to_string());
             return result;
         }
 
-        // Query links database for all ExecutionRecord links
-        // Without --changes clink prints nothing for a read-only match
-        match self.exec_clink(
-            "((($id: ExecutionRecord $uuid)) (($id: ExecutionRecord $uuid)))",
-            &["--changes"],
-        ) {
-            Ok(output) => {
-                // Count unique UUIDs in the output
-                let re = regex::Regex::new(r"ExecutionRecord\s+([a-f0-9-]{36})").unwrap();
-                let uuids: std::collections::HashSet<_> = re
-                    .captures_iter(&output)
-                    .filter_map(|c| c.get(1).map(|m| m.as_str().to_lowercase()))
-                    .collect();
-                result.links_count = uuids.len();
-
-                // Check if counts match
-                if result.lino_count != result.links_count {
-                    result.consistent = false;
-                    result.errors.push(format!(
-                        "Record count mismatch: lino={}, links={}",
-                        result.lino_count, result.links_count
-                    ));
-                }
-
-                // Verify each lino record exists in links
-                for record in &lino_records {
-                    if !uuids.contains(&record.uuid.to_lowercase()) {
-                        result.consistent = false;
-                        result.errors.push(format!(
-                            "Record {} missing from links database",
-                            record.uuid
-                        ));
-                    }
-                }
-            }
-            Err(e) => {
-                result
-                    .errors
-                    .push(format!("Failed to query links database: {}", e));
+        let mut lock = LockManager::new(self.lock_file_path.clone());
+        if !lock.acquire(LOCK_TIMEOUT_MS) {
+            result
+                .errors
+                .push("Failed to acquire lock for links verification".into());
+            result.consistent = false;
+            return result;
+        }
+        let records = self.read_lino_records();
+        result.lino_count = records.len();
+        let linked = match self.read_linked_records("$uuid") {
+            Ok(linked) => linked,
+            Err(error) => {
+                result.errors.push(error);
                 result.consistent = false;
+                return result;
+            }
+        };
+        result.links_count = linked.uuids.len();
+        if result.lino_count != result.links_count {
+            result.errors.push(format!(
+                "Record count mismatch: lino={}, links={}",
+                result.lino_count, result.links_count
+            ));
+        }
+        for record in records {
+            if !linked.uuids.contains(&record.uuid) {
+                result.errors.push(format!(
+                    "Record {} missing from links database",
+                    record.uuid
+                ));
+                continue;
+            }
+            let different =
+                different_properties(record.to_json(), linked.properties.get(&record.uuid));
+            if !different.is_empty() {
+                result.errors.push(format!(
+                    "Record {} has different linked properties: {}",
+                    record.uuid,
+                    different.join(", ")
+                ));
             }
         }
-
+        result.consistent = result.errors.is_empty();
         result
     }
 

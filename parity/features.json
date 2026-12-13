@@ -1108,6 +1108,7 @@
       "javascript": {
         "implementation": [
           "js/src/lib/execution-store.js",
+          "js/src/lib/execution-store-links.js",
           "js/src/lib/store-lock.js",
           "js/src/lib/atomic-write.js",
           "js/src/lib/launch-persistence.js",
@@ -1123,6 +1124,7 @@
       "rust": {
         "implementation": [
           "rust/src/lib/execution_store.rs",
+          "rust/src/lib/execution_store_links.rs",
           "rust/src/lib/execution_store_cases.rs",
           "rust/src/lib/store_lock.rs",
           "rust/src/lib/store_decode_cache.rs",
@@ -1149,6 +1151,15 @@
             "https://github.com/link-foundation/meta-language/issues/209",
             "https://github.com/link-foundation/meta-language/issues/210",
             "https://github.com/link-foundation/meta-language/issues/211",
+            "https://github.com/link-foundation/meta-language/issues/212"
+          ]
+        },
+        {
+          "path": "rust/src/lib/execution_store_links.rs",
+          "reason": "Native Links Notation and clink adapter for execution records. Destructuring tagged parser results and comparing JSON properties through maps require the listed translation support.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/206",
+            "https://github.com/link-foundation/meta-language/issues/210",
             "https://github.com/link-foundation/meta-language/issues/212"
           ]
         },
@@ -1238,49 +1249,43 @@
         {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/execution-store.js",
-          "line": 438,
+          "line": 508,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
           "construct": "dynamic object/JSON records",
-          "source": "js/src/lib/execution-store.js",
-          "line": 40,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 48,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/execution-store.js",
-          "line": 289,
+          "line": 733,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
-          "source": "js/src/lib/execution-store.js",
-          "line": 53,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 52,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
-          "source": "js/src/lib/execution-store.js",
-          "line": 280,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 59,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "classes, Map/Set",
-          "source": "js/src/lib/execution-store.js",
-          "line": 70,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 17,
           "issue": "https://github.com/link-foundation/meta-language/issues/210"
         },
         {
-          "construct": "regular expressions",
-          "source": "js/src/lib/execution-store.js",
-          "line": 761,
-          "issue": "https://github.com/link-foundation/meta-language/issues/211"
-        },
-        {
           "construct": "try/catch, switch, destructuring",
-          "source": "js/src/lib/execution-store.js",
-          "line": 38,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 22,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ],
