@@ -21,7 +21,7 @@
  *    (e.g. `✗ (exit 3)`), drawn via createResultMarkerLine.
  * 7. Between one agent section and the next agent header a T-shaped
  *    handoff separator is drawn: a tee connector on a fixed 50-character
- *    run of horizontal box-drawing dashes (`┤` plus 49 `─`), surrounded by
+ *    run of horizontal box-drawing dashes (`├` plus 49 `─`), surrounded by
  *    bar spine lines (`│`) — never by completely empty lines.
  *
  * Core concepts:
@@ -42,12 +42,12 @@ const SUCCESS_MARKER = '✓';
 const FAILURE_MARKER = '✗';
 
 // Handoff separator: a proper T junction drawn between one agent section and
-// the next agent header — a tee connector (`┤`, the vertical bar spine with
+// the next agent header — a tee connector (`├`, the vertical bar spine with
 // a horizontal run branching from it) plus a fixed run of horizontal
 // box-drawing dashes at a deterministic total width, surrounded by bar spine
 // lines (never completely empty lines).
 const HANDOFF_SEPARATOR_WIDTH = 50;
-const HANDOFF_SEPARATOR = `┤${'─'.repeat(HANDOFF_SEPARATOR_WIDTH - 1)}`;
+const HANDOFF_SEPARATOR = `├${'─'.repeat(HANDOFF_SEPARATOR_WIDTH - 1)}`;
 
 /**
  * Create a metadata line with timeline marker prefix
@@ -151,7 +151,7 @@ function createCommandBlockClosing(outputLines, exitCode, exitNote) {
 
 /**
  * The T-shaped agent handoff separator: a proper T junction — a tee
- * connector (`┤`, the vertical bar spine with a horizontal run branching
+ * connector (`├`, the vertical bar spine with a horizontal run branching
  * from it) followed by a fixed run of horizontal box-drawing dashes so the
  * line is exactly HANDOFF_SEPARATOR_WIDTH (50) characters wide. It is
  * surrounded by bar spine lines (drawn by the caller), never by completely

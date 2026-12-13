@@ -50,7 +50,7 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
 
 6. **T-shaped agent handoff separator.** Between one agent section and the
    next agent header, a proper T junction is drawn: a tee connector character
-   (`┤`, the vertical bar spine with a horizontal run branching from it)
+   (`├`, the vertical bar spine with a horizontal run branching from it)
    followed by a fixed run of horizontal box-drawing dashes, for a total
    width of 50 characters (the tee plus 49 dashes). The separator sits
    between the previous verdict line and the next agent header, surrounded
@@ -131,14 +131,14 @@ separator sits between bar spine lines (never completely empty lines):
 ```
 │ verdict   succeeded — settled after 2 round(s)   (previous verdict line)
 │                                                 (bar spine line)
-┤───────────────────────────────────────────      (tee + 49 dashes = 50 chars)
+├───────────────────────────────────────────      (tee + 49 dashes = 50 chars)
 │                                                 (bar spine line)
 │ agent     qwen                                  (next agent header)
 ```
 
 These rules are implemented by `createCommandBlockClosing` (output lines,
 empty line, marker line, bar spine line — marker adjacent to the spine) and
-`createHandoffSeparatorLine` (tee connector `┤` plus 49 dashes, 50
+`createHandoffSeparatorLine` (tee connector `├` plus 49 dashes, 50
 characters total) in `js/src/lib/output-blocks.js`, and by `spineSpeechLines`
 (bar-prefixed speech inside empty spine lines), `noOutputLine`
 (`│ (no output)`) and `handoffSeparatorLines` (bar spine line, T-shaped

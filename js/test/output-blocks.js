@@ -94,11 +94,11 @@ describe('output-blocks module', () => {
       // fixed run of horizontal box-drawing dashes, exactly 50 characters
       // wide (the tee plus 49 dashes), surrounded by bar spine lines.
       expect(createHandoffSeparatorLine()).toBe(
-        '┤─────────────────────────────────────────────────'
+        '├─────────────────────────────────────────────────'
       );
       expect(HANDOFF_SEPARATOR_WIDTH).toBe(50);
       expect(createHandoffSeparatorLine().length).toBe(50);
-      expect(createHandoffSeparatorLine().startsWith('┤')).toBe(true);
+      expect(createHandoffSeparatorLine().startsWith('├')).toBe(true);
       expect(createHandoffSeparatorLine().slice(1)).toBe('─'.repeat(49));
     });
 

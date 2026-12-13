@@ -270,23 +270,23 @@ describe('natural-language-console rendering', () => {
     // never by completely empty lines.
     expect(handoffSeparatorLines()).toEqual([
       '│',
-      '┤─────────────────────────────────────────────────',
+      '├─────────────────────────────────────────────────',
       '│',
     ]);
     expect(createRenderers({}).handoffSeparator()).toEqual([
       '│',
-      '┤─────────────────────────────────────────────────',
+      '├─────────────────────────────────────────────────',
       '│',
     ]);
     // Deterministic width: the tee connector plus 49 dashes = 50 characters.
     expect(HANDOFF_SEPARATOR_WIDTH).toBe(50);
-    expect('┤─────────────────────────────────────────────────'.length).toBe(
+    expect('├─────────────────────────────────────────────────'.length).toBe(
       50
     );
     expect(
-      '┤─────────────────────────────────────────────────'.startsWith('┤')
+      '├─────────────────────────────────────────────────'.startsWith('├')
     ).toBe(true);
-    expect('┤─────────────────────────────────────────────────'.slice(1)).toBe(
+    expect('├─────────────────────────────────────────────────'.slice(1)).toBe(
       '─'.repeat(49)
     );
     // The plain session separator stays an empty line for non-agent seams.
@@ -435,7 +435,7 @@ describe('natural-language-mode console narration', () => {
       // T-shaped handoff separator: bar spine, 50-char tee run, bar spine
       // (part 4) — never completely empty lines.
       '│',
-      '┤─────────────────────────────────────────────────',
+      '├─────────────────────────────────────────────────',
       '│',
       ...failedBlock('qwen'),
       '│',
@@ -460,7 +460,7 @@ describe('natural-language-mode console narration', () => {
       note: (m) => notes.push(m),
     });
     const handoffIndex = notes.indexOf(
-      '┤─────────────────────────────────────────────────'
+      '├─────────────────────────────────────────────────'
     );
     expect(handoffIndex).toBeGreaterThan(0);
     // The separator sits between bar spine lines above and below — no
@@ -468,13 +468,13 @@ describe('natural-language-mode console narration', () => {
     expect(notes[handoffIndex - 1]).toBe('│');
     expect(notes[handoffIndex + 1]).toBe('│');
     expect(notes[handoffIndex]).toBe(
-      '┤─────────────────────────────────────────────────'
+      '├─────────────────────────────────────────────────'
     );
     expect(notes[handoffIndex].length).toBe(50);
     // Only one handoff: between the two agent sections.
     expect(
       notes.filter(
-        (line) => line === '┤─────────────────────────────────────────────────'
+        (line) => line === '├─────────────────────────────────────────────────'
       )
     ).toHaveLength(1);
     globalThis.fetch = realFetch;
@@ -599,7 +599,7 @@ describe('natural-language-mode console narration', () => {
     expect(notes).toEqual([
       ...streamedBlock('formal-ai', 'formal', 'http://formal-ai.test/v1'),
       '│',
-      '┤─────────────────────────────────────────────────',
+      '├─────────────────────────────────────────────────',
       '│',
       ...streamedBlock('qwen', 'qwen', 'http://qwen.test/v1'),
       '│',

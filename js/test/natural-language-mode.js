@@ -585,7 +585,7 @@ describe('natural-language-mode runAgentTarget', () => {
     // surrounded by bar spine lines — never completely empty lines.
     const width = HANDOFF_SEPARATOR_WIDTH;
     expect(width).toBe(50);
-    const separators = notes.filter((line) => line.startsWith('┤'));
+    const separators = notes.filter((line) => line.startsWith('├'));
     expect(separators).toHaveLength(1);
     expect(separators[0].length).toBe(50);
     expect(separators[0].slice(1)).toBe('─'.repeat(49));

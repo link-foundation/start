@@ -29,8 +29,8 @@
  * sits inside the spine separated by empty spine lines; command blocks break
  * the spine with the empty lines outside; between one agent section and the
  * next agent header a T-shaped handoff separator is drawn: a tee connector
- * (`┤`) plus a fixed 50-character run of horizontal box-drawing dashes
- * (`┤──…`), surrounded by bar spine lines (`│`) — never by completely empty
+ * (`├`) plus a fixed 50-character run of horizontal box-drawing dashes
+ * (`├──…`), surrounded by bar spine lines (`│`) — never by completely empty
  * lines. When an agent
  * round produces neither speech nor tool calls, an explicit line inside the
  * spine reading `(no output)` marks the emptiness instead of a bare verdict.
@@ -396,7 +396,7 @@ function noOutputLine() {
 
 /**
  * The T-shaped agent handoff separator (part 4 of the new spec): a proper T
- * junction — a tee connector (`┤`) plus a fixed 50-character run of
+ * junction — a tee connector (`├`) plus a fixed 50-character run of
  * horizontal box-drawing dashes — drawn between one agent section and the
  * next agent header, surrounded by bar spine lines (never completely empty
  * lines). The block is built here so every caller draws the same shape.
