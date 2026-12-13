@@ -9,8 +9,8 @@ const {
   promptMarkdown,
   resolveTaskDir,
   runShadowMode,
-  MIN_SLUG_LENGTH,
-  SHORT_NAME_MARKER,
+  MAX_NAME_LENGTH,
+  LONG_NAME_MARKER,
 } = require('../src/lib/shadow-mode');
 
 function tempDir() {
@@ -26,9 +26,10 @@ describe('shadow-mode slugifyRequest', () => {
     expect(slugifyRequest('  Clean   UP /tmp  ')).toBe('clean-up-tmp');
   });
 
-  it('inserts -_- in the middle for short names', () => {
-    expect(slugifyRequest('ls')).toBe(`l${SHORT_NAME_MARKER}s`);
-    expect(slugifyRequest('a')).toBe(`a${SHORT_NAME_MARKER}`);
+  it('keeps short names as-is (no marker)', () => {
+    expect(slugifyRequest('ls')).toBe('ls');
+    expect(slugifyRequest('a')).toBe('a');
+    expect(slugifyRequest('hi')).toBe('hi');
   });
 
   it('falls back to task for an empty slug', () => {
@@ -36,10 +37,19 @@ describe('shadow-mode slugifyRequest', () => {
     expect(slugifyRequest('')).toBe('task');
   });
 
-  it('keeps long names unchanged', () => {
+  it('keeps names under the limit unchanged', () => {
     const slug = slugifyRequest('clean up the temporary build artifacts');
-    expect(slug.length).toBeGreaterThanOrEqual(MIN_SLUG_LENGTH);
-    expect(slug).not.toContain(SHORT_NAME_MARKER);
+    expect(slug.length).toBeLessThanOrEqual(MAX_NAME_LENGTH);
+    expect(slug).not.toContain(LONG_NAME_MARKER);
+  });
+
+  it('omits middle words with -_- only over the filename limit', () => {
+    const longTask = `super long task ${'word '.repeat(60)}must go to`;
+    const slug = slugifyRequest(longTask);
+    expect(slug.length).toBeLessThanOrEqual(MAX_NAME_LENGTH);
+    expect(slug).toContain(LONG_NAME_MARKER);
+    expect(slug.startsWith('super-long-task')).toBe(true);
+    expect(slug.endsWith('must-go-to')).toBe(true);
   });
 });
 

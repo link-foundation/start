@@ -17,8 +17,8 @@ const { AbortController, setTimeout, clearTimeout } = globalThis;
 
 const DEFAULT_CHAT_PATH = '/chat/completions';
 const DEFAULT_MODEL = 'formal-ai';
-const MIN_SLUG_LENGTH = 3;
-const SHORT_NAME_MARKER = '-_-';
+const MAX_NAME_LENGTH = 255;
+const LONG_NAME_MARKER = '-_-';
 
 /**
  * Current timestamp in the start log format.
@@ -51,27 +51,74 @@ function resolveLogDir(config, cwd) {
 
 /**
  * Turn a task into a kebab-case folder name ('list me files' -> 'list-me-files').
- * A name shorter than MIN_SLUG_LENGTH gets '-_-' inserted in the middle so it is
- * not too short to be meaningful.
+ * The name is used as-is unless it would exceed the filesystem's per-component
+ * limit (MAX_NAME_LENGTH). Then the leading and trailing words are kept, the
+ * middle words are omitted and '-_-' marks the gap ('super long task ... must go
+ * to' becomes 'super-long-task-_-must-go-to').
  * @param {string} request - Task text
  * @returns {string}
  */
 function slugifyRequest(request) {
   const text = request === undefined || request === null ? '' : String(request);
-  const slug = text
+  const words = text
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .replace(/-+$/g, '');
-  if (slug.length === 0) {
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0);
+  if (words.length === 0) {
     return 'task';
   }
-  if (slug.length < MIN_SLUG_LENGTH) {
-    const mid = Math.ceil(slug.length / 2);
-    return `${slug.slice(0, mid)}${SHORT_NAME_MARKER}${slug.slice(mid)}`;
+  const slug = words.join('-');
+  if (slug.length <= MAX_NAME_LENGTH) {
+    return slug;
   }
-  return slug;
+  return collapseOverLongName(words);
+}
+
+/**
+ * Keep the leading and trailing words of an over-long name, omit the middle and
+ * join the halves with '-_-'. Falls back to a hard slice when a single word is
+ * longer than the budget or the halves would overlap, so the result never
+ * exceeds MAX_NAME_LENGTH.
+ * @param {string[]} words - Kebab-case words of the task
+ * @returns {string}
+ */
+function collapseOverLongName(words) {
+  const budget = MAX_NAME_LENGTH - LONG_NAME_MARKER.length;
+  const headBudget = Math.floor(budget / 2);
+  const tailBudget = budget - headBudget;
+
+  const head = [];
+  let headLength = 0;
+  for (const word of words) {
+    const extra = headLength === 0 ? word.length : word.length + 1;
+    if (headLength + extra > headBudget) {
+      break;
+    }
+    head.push(word);
+    headLength += extra;
+  }
+
+  const tail = [];
+  let tailLength = 0;
+  for (let i = words.length - 1; i >= 0; i -= 1) {
+    const word = words[i];
+    const extra = tailLength === 0 ? word.length : word.length + 1;
+    if (tailLength + extra > tailBudget) {
+      break;
+    }
+    tail.unshift(word);
+    tailLength += extra;
+  }
+
+  if (
+    head.length === 0 ||
+    tail.length === 0 ||
+    head.length + tail.length > words.length
+  ) {
+    return words.join('-').slice(0, MAX_NAME_LENGTH).replace(/-+$/g, '');
+  }
+
+  return `${head.join('-')}${LONG_NAME_MARKER}${tail.join('-')}`;
 }
 
 /**
@@ -250,8 +297,8 @@ async function runShadowMode(options) {
 
 module.exports = {
   DEFAULT_CHAT_PATH,
-  MIN_SLUG_LENGTH,
-  SHORT_NAME_MARKER,
+  MAX_NAME_LENGTH,
+  LONG_NAME_MARKER,
   promptFolderName,
   promptMarkdown,
   resolveLogDir,
