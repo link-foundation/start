@@ -129,17 +129,15 @@ Set `START_SHADOW_MODE=1` in your environment or put this configuration in
 `~/.config/start-command/shadow.lino`).
 
 ```lino
-(
+shadow:
   enabled true
-  targets (
+  targets:
     "formal-ai"
     "qwen"
-  )
   formalAiBaseUrl "http://127.0.0.1:8080/api/openai/v1"
   qwenBaseUrl "http://127.0.0.1:8081/v1"
   prDir "/path/to/your/log-review-checkout"
   logDir "shadow-data"
-)
 ```
 
 To migrate from `shadow.json`, move the settings into `shadow.lino` using the same

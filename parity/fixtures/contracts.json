@@ -24,14 +24,14 @@
     "cases": [
       {
         "name": "environment disables an enabled file",
-        "config": "(\n  # Shadow settings\n  enabled true\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n)",
+        "config": "shadow:\n  # Shadow settings\n  enabled true\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "mode": "0",
         "expectedTargets": [],
         "expectedRoot": "pr"
       },
       {
         "name": "environment enables Formal AI and overrides the file targets",
-        "config": "(\n  # Shadow settings\n  enabled false\n  targets (\n    \"qwen\"\n  )\n  logDir \"receipts\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n)",
+        "config": "shadow:\n  # Shadow settings\n  enabled false\n  targets:\n    \"qwen\"\n  logDir \"receipts\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "mode": " yes ",
         "envTargets": " unknown, Formal-AI ",
         "expectedTargets": ["formal-ai"],
@@ -39,7 +39,7 @@
       },
       {
         "name": "CLI override enables Qwen only",
-        "config": "(\n  # Shadow settings\n  enabled true\n  targets (\n    \"QWEN\"\n    \"qwen\"\n    \"unknown\"\n  )\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n)",
+        "config": "shadow:\n  # Shadow settings\n  enabled true\n  targets:\n    \"QWEN\"\n    \"qwen\"\n    \"unknown\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "mode": "no",
         "flag": true,
         "expectedTargets": ["qwen"],
@@ -47,7 +47,7 @@
       },
       {
         "name": "enabled file defaults to both and uses a standalone log directory",
-        "config": "(\n  # Shadow settings\n  enabled true\n  logDir \"receipts\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n)",
+        "config": "shadow:\n  # Shadow settings\n  enabled true\n  logDir \"receipts\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "envTargets": "unknown",
         "expectedTargets": ["formal-ai", "qwen"],
         "expectedRoot": "receipts"
@@ -60,13 +60,13 @@
       },
       {
         "name": "a malformed Links Notation file falls back to defaults",
-        "config": "(\n  enabled true",
+        "config": "shadow:\n  enabled true extra\n",
         "expectedTargets": [],
         "expectedRoot": ".start-shadow"
       },
       {
         "name": "duplicate keys cannot enable shadow mode",
-        "config": "(\n  enabled false\n  enabled true\n)",
+        "config": "shadow:\n  enabled false\n  enabled true\n",
         "expectedTargets": [],
         "expectedRoot": ".start-shadow"
       }

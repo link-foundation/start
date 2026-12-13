@@ -14,8 +14,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { stripComments } from 'links-notation';
-import { decode } from 'lino-objects-codec';
+import { Parser } from 'links-notation';
 
 const KNOWN_TARGETS = Object.freeze(['formal-ai', 'qwen']);
 const DEFAULT_TARGETS = Object.freeze(['formal-ai', 'qwen']);
@@ -86,7 +85,7 @@ function parseTargets(value, fallback) {
 }
 
 /**
- * Read an optional readable Links Notation object. Keep diagnostics free of
+ * Read the optional shadow definition. Keep diagnostics free of
  * raw file content, which can include private paths and endpoint credentials.
  */
 function readFileConfig(file, report) {
@@ -97,26 +96,42 @@ function readFileConfig(file, report) {
     if (error.code !== 'ENOENT') {
       report?.('[shadow] could not read shadow.lino');
     }
-    return {};
+    return new Map();
   }
 
   try {
-    const parsed = decode({
-      notation: stripComments(notation),
-      readableOnly: true,
-      rejectDuplicateKeys: true,
-      maxDepth: 8,
-    });
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed;
+    const [root, ...extra] = new Parser({ maxDepth: 8 }).parse(notation);
+    if (root?.id === 'shadow' && extra.length === 0) {
+      const settings = new Map();
+      const isReference = (link) =>
+        link.id !== null && link.values.length === 0;
+      for (const { id, values } of root.values) {
+        let key;
+        let value;
+        if (id === 'targets' && values.every(isReference)) {
+          key = id;
+          value = values.map((target) => target.id);
+        } else if (
+          id === null &&
+          values.length === 2 &&
+          values.every(isReference)
+        ) {
+          [key, value] = values.map((reference) => reference.id);
+        } else {
+          throw new Error('Expected a key and value');
+        }
+        if (settings.has(key)) {
+          throw new Error('Duplicate setting');
+        }
+        settings.set(key, value);
+      }
+      return settings;
     }
   } catch {
     // Report the kind of failure without printing parser data.
   }
-  report?.(
-    '[shadow] invalid shadow.lino; expected a readable Links Notation object'
-  );
-  return {};
+  report?.('[shadow] invalid shadow.lino; expected a shadow: definition');
+  return new Map();
 }
 
 /**
@@ -127,18 +142,15 @@ function readFileConfig(file, report) {
  */
 function loadShadowConfig(env = process.env, report) {
   const fileConfig = readFileConfig(configFilePath(env), report);
-  const setting = (key, fileKey) =>
-    env[key] ||
-    (typeof fileConfig[fileKey] === 'string' && fileConfig[fileKey]) ||
-    null;
+  const setting = (key, fileKey) => env[key] || fileConfig.get(fileKey) || null;
   return {
     enabled: parseEnabled(
       env.START_SHADOW_MODE,
-      parseEnabled(fileConfig.enabled, false)
+      parseEnabled(fileConfig.get('enabled'), false)
     ),
     targets: parseTargets(
       env.START_SHADOW_TARGETS,
-      parseTargets(fileConfig.targets, DEFAULT_TARGETS)
+      parseTargets(fileConfig.get('targets'), DEFAULT_TARGETS)
     ),
     logDir: setting('START_SHADOW_LOG_DIR', 'logDir'),
     prDir: setting('START_SHADOW_PR_DIR', 'prDir'),

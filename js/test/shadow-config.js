@@ -58,19 +58,19 @@ describe('shadow-config loadShadowConfig', () => {
     fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
     fs.writeFileSync(
       configFilePath(env),
-      '(\n  # only mirror to Qwen\n  enabled true\n  targets (\n    "qwen"\n  )\n  logDir "receipts with spaces"\n)'
+      'shadow:\n  # only mirror to Qwen\n  enabled true\n  targets:\n    "qwen"\n  logDir "receipts #1" # retained hash'
     );
     const cfg = loadShadowConfig(env);
     expect(cfg.enabled).toBe(true);
     expect(cfg.targets).toEqual(['qwen']);
-    expect(cfg.logDir).toBe('receipts with spaces');
+    expect(cfg.logDir).toBe('receipts #1');
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   it('env wins over the config file', () => {
     const { tmp, env } = isolatedEnv({ START_SHADOW_MODE: '1' });
     fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
-    fs.writeFileSync(configFilePath(env), '(\n  enabled false\n)');
+    fs.writeFileSync(configFilePath(env), 'shadow:\n  enabled false\n');
     expect(loadShadowConfig(env).enabled).toBe(true);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
@@ -81,8 +81,8 @@ describe('shadow-config loadShadowConfig', () => {
     const diagnostics = [];
     for (const file of [
       '{"enabled":true}',
-      '(\n  enabled true',
-      '(\n  enabled false\n  enabled true\n  logDir "private value"\n)',
+      'shadow:\n  enabled true unexpected\n',
+      'shadow:\n  enabled false\n  enabled true\n  logDir "private value"\n',
     ]) {
       fs.writeFileSync(configFilePath(env), file);
       expect(

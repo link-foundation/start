@@ -31,7 +31,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/shadow_config.rs",
-          "reason": "Uses native filesystem and environment adapters, Links Notation decoding with dynamic configuration values, and Set-based target filtering.",
+          "reason": "Uses native filesystem and environment adapters, Links Notation definition parsing with dynamic configuration values, and Set-based target filtering.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/212",
@@ -65,15 +65,15 @@
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
         },
         {
-          "construct": "Codec parsing and exceptions",
+          "construct": "Links Notation parsing and exceptions",
           "source": "js/src/lib/shadow-config.js",
-          "line": 104,
+          "line": 103,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         },
         {
           "construct": "Set-based target filtering",
           "source": "js/src/lib/shadow-config.js",
-          "line": 83,
+          "line": 82,
           "issue": "https://github.com/link-foundation/meta-language/issues/210"
         },
         {
