@@ -161,7 +161,7 @@ function parseIsolationMetadata(extraLines) {
     }
 
     // Parse [Isolation] User: name (isolated)
-    const userMatch = line.match(/\[Isolation\] User: (\w+)/);
+    const userMatch = line.match(/\[Isolation\] User: ([\w-]+)/);
     if (userMatch) {
       metadata.user = userMatch[1];
       continue;

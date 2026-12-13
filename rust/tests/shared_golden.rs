@@ -24,6 +24,18 @@ fn strings(value: &Value) -> Vec<String> {
 }
 
 #[test]
+fn isolation_output_preserves_the_complete_username() {
+    let fixture = &fixtures()["isolation-output"];
+    let diagnostics = strings(&fixture["diagnostics"]);
+    let lines: Vec<_> = diagnostics.iter().map(String::as_str).collect();
+    let metadata = start_command::parse_isolation_metadata(&lines);
+    assert_eq!(
+        start_command::generate_isolation_lines(&metadata, None),
+        strings(&fixture["timeline"])
+    );
+}
+
+#[test]
 fn attempt_status_output_matches_shared_goldens() {
     for fixture in fixtures()["attempt-status-output"].as_array().unwrap() {
         let record = ExecutionRecord::from_json(&fixture["record"]).unwrap();

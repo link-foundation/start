@@ -974,10 +974,10 @@ OpenCode example](examples/interactive-opencode.md) for all four invocations.
 
 ### User Isolation
 
-Create a new isolated user with the same group permissions as your current user to run commands in complete isolation:
+Run commands under a separate system account and home directory with the same group memberships as your current user.
 
 ```bash
-# Create an isolated user with same permissions and run command
+# Run a command under a new account with inherited groups
 $ --isolated-user -- whoami
 
 # Specify custom username for the isolated user
@@ -1004,11 +1004,7 @@ The `--isolated-user` option:
 - Requires sudo access without password (NOPASSWD configuration)
 - Works with screen and tmux isolation environments (not docker)
 
-This is useful for:
-
-- Running untrusted code in isolation
-- Testing with a clean user environment
-- Ensuring commands don't affect your user's files
+Use this to test with a clean user environment. The isolated account receives access granted by the inherited groups.
 
 #### Supported Isolation Environments
 
@@ -1047,7 +1043,7 @@ This is useful for:
 | `--network`                           | Connect to a named network (repeatable, docker only)                         |
 | `--network-alias`                     | Add an alias on the first network (repeatable, docker only)                  |
 | `--endpoint`                          | SSH endpoint (required for ssh, e.g., user@host)                             |
-| `--isolated-user, -u [name]`          | Create isolated user with same permissions (screen/tmux)                     |
+| `--isolated-user, -u [name]`          | Run as a separate user with inherited groups                                 |
 | `--keep-user`                         | Keep isolated user after command completes (don't delete)                    |
 | `--keep-alive, -k`                    | Keep session alive after command completes                                   |
 | `--auto-remove-docker-container`      | Always remove docker container after exit (docker only)                      |

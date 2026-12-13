@@ -104,7 +104,7 @@ pub fn parse_isolation_metadata(extra_lines: &[&str]) -> IsolationMetadata {
     let session_re = Regex::new(r"\[Isolation\] Session: (.+)").unwrap();
     let image_re = Regex::new(r"\[Isolation\] Image: (.+)").unwrap();
     let endpoint_re = Regex::new(r"\[Isolation\] Endpoint: (.+)").unwrap();
-    let user_re = Regex::new(r"\[Isolation\] User: (\w+)").unwrap();
+    let user_re = Regex::new(r"\[Isolation\] User: ([\w-]+)").unwrap();
 
     for line in extra_lines {
         if let Some(caps) = env_mode_re.captures(line) {

@@ -1,5 +1,18 @@
 {
   "schemaVersion": 1,
+  "isolation-output": {
+    "diagnostics": [
+      "[Isolation] Environment: screen, Mode: attached",
+      "[Isolation] Session: start-screen-1",
+      "[Isolation] User: start-screen-1 (isolated)"
+    ],
+    "timeline": [
+      "│ isolation screen",
+      "│ mode      attached",
+      "│ screen    start-screen-1",
+      "│ user      start-screen-1"
+    ]
+  },
   "command-stream": {
     "cases": [
       { "options": ["--use-command-stream"], "environment": "0" },

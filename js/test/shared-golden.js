@@ -19,6 +19,10 @@ import { buildChain, identityTextLines } from '../src/lib/execution-chain.js';
 import { recentDockerOom } from '../src/lib/exit-evidence.js';
 import { resolveResourceOptions } from '../src/lib/docker-resource-options.js';
 import { initialState, observeBase, evaluate } from '../src/lib/cpu-penalty.js';
+import {
+  generateIsolationLines,
+  parseIsolationMetadata,
+} from '../src/lib/output-blocks.js';
 
 const fixtures = JSON.parse(
   readFileSync(
@@ -27,6 +31,13 @@ const fixtures = JSON.parse(
 );
 
 describe('shared JavaScript and Rust golden contracts', () => {
+  it('displays the complete isolated username in the timeline', () => {
+    const { diagnostics, timeline } = fixtures['isolation-output'];
+    assert.deepEqual(
+      generateIsolationLines(parseIsolationMetadata(diagnostics)),
+      timeline
+    );
+  });
   for (const fixture of fixtures['attempt-status-output']) {
     it(`attempt diagnostics: ${fixture.name}`, () => {
       const record = ExecutionRecord.fromObject(fixture.record);

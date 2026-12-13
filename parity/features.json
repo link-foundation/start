@@ -2530,6 +2530,12 @@
     },
     {
       "id": "output",
+      "golden": {
+        "fixture": "parity/fixtures/contracts.json",
+        "section": "isolation-output",
+        "javascriptTest": "js/test/shared-golden.js",
+        "rustTest": "rust/tests/shared_golden.rs"
+      },
       "javascript": {
         "implementation": [
           "js/src/lib/output-blocks.js"
