@@ -52,6 +52,14 @@ for (const fixture of fixtures.cases) {
         // A synchronous mirror would wait for this receipt before running cat.
         for (let attempt = 0; attempt < 200; attempt++) {
           if (fs.existsSync(observed)) {
+            if (fs.existsSync(path.join(root, fixture.expectedRoot))) {
+              return new globalThis.Response(
+                'shadow wrote before command completion',
+                {
+                  status: 500,
+                }
+              );
+            }
             const reply = fixtures.endpoints[body.model];
             return new globalThis.Response(reply.body, {
               status: reply.status,

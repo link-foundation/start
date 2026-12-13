@@ -121,8 +121,8 @@ statuses, resource controls and examples.
 ### Global shadow mode
 
 Shadow mode sends the original command text to Formal AI, Qwen, or both while
-the requested command runs. Each run saves a receipt per target, and the CLI
-returns the requested command's exit status.
+the requested command runs. After the command finishes, the CLI saves a
+receipt per target and returns the command's exit status.
 
 Set `START_SHADOW_MODE=1` in your environment or put this configuration in
 `$XDG_CONFIG_HOME/start-command/shadow.json` (defaults to

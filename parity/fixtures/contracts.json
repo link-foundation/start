@@ -6,6 +6,11 @@
     ],
     "fileContents": "shadow-read-fixture",
     "taskName": "cat-fixture-txt-cat-fixture-txt-observed-txt",
+    "readTool": {
+      "request": "show contents of snippet.mjs",
+      "path": "snippet.mjs",
+      "taskName": "show-contents-of-snippet-mjs"
+    },
     "endpoints": {
       "formal-ai": {
         "status": 503,

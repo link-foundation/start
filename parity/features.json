@@ -13,7 +13,8 @@
         "tests": [
           "js/test/shadow-config.js",
           "js/test/shadow-mode.js",
-          "js/test/regression-286.js"
+          "js/test/regression-286.js",
+          "js/test/regression-255-cli.js"
         ]
       },
       "rust": {
@@ -22,7 +23,10 @@
           "rust/src/lib/shadow_mode.rs",
           "rust/src/lib/shadow_cli.rs"
         ],
-        "tests": ["rust/tests/regression_286.rs"]
+        "tests": [
+          "rust/tests/regression_286.rs",
+          "rust/tests/regression_255.rs"
+        ]
       },
       "manualRust": [
         {

@@ -226,8 +226,10 @@ const sessionId = wrapperOptions.sessionId || generateUUID();
 // How this launch uses its execution id (issue #229), set before dispatch
 let launch = null;
 let shadowCompletion;
+let finishShadow;
 
 async function finishCommand(exitCode) {
+  finishShadow?.();
   await shadowCompletion;
   process.exit(exitCode);
 }
@@ -256,9 +258,13 @@ async function finishCommand(exitCode) {
   }
 
   if (!launch.nested) {
+    const waitForCommand = new Promise((resolve) => {
+      finishShadow = resolve;
+    });
     shadowCompletion = maybeRunShadowMode({
       wrapperOptions,
       request: parsedArgs.rawCommand.join(' '),
+      waitForCommand,
       note: (message) => console.error(message),
       report: (message) => console.log(message),
     });

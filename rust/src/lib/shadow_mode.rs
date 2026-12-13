@@ -6,6 +6,7 @@ use std::{
     env, fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    sync::mpsc::Receiver,
     thread,
     time::Duration,
 };
@@ -149,8 +150,42 @@ struct ShadowRun<'a> {
     stamp: String,
 }
 
+struct TargetReceipt<'a> {
+    target: &'a str,
+    endpoint: Option<&'a str>,
+    text: String,
+}
+
+fn receive_target<'a>(
+    target: &'a str,
+    endpoint: Option<&'a str>,
+    request: &str,
+) -> TargetReceipt<'a> {
+    let text = match endpoint {
+        None => "Error: endpoint not configured\n".to_owned(),
+        Some(url) => {
+            eprintln!("[shadow] {target}: {url}");
+            match post_chat_completion(url, target, request) {
+                Ok((status, body)) if body.is_empty() => format!("Status: {status}\n"),
+                Ok((status, body)) => format!("Status: {status}\n\n{body}\n"),
+                Err(error) => format!("Error: {error}\n"),
+            }
+        }
+    };
+    TargetReceipt {
+        target,
+        endpoint,
+        text,
+    }
+}
+
 impl ShadowRun<'_> {
-    fn save_target_log(&self, target: &str, endpoint: Option<&str>) -> io::Result<()> {
+    fn save_target_log(&self, receipt: TargetReceipt<'_>) -> io::Result<()> {
+        let TargetReceipt {
+            target,
+            endpoint,
+            text,
+        } = receipt;
         let target_dir = self.task_dir.join(target);
         fs::create_dir_all(&target_dir)?;
         let path = target_dir.join(format!("{}.log", self.stamp));
@@ -158,42 +193,26 @@ impl ShadowRun<'_> {
         let request = self.request;
         let started_at = &self.started_at;
         let url = endpoint.unwrap_or("(not configured)");
-        let receipt = match endpoint {
-            None => "Error: endpoint not configured\n".to_owned(),
-            Some(url) => {
-                eprintln!("[shadow] {target}: {url}");
-                match post_chat_completion(url, target, request) {
-                    Ok((status, body)) if body.is_empty() => format!("Status: {status}\n"),
-                    Ok((status, body)) => format!("Status: {status}\n\n{body}\n"),
-                    Err(error) => format!("Error: {error}\n"),
-                }
-            }
-        };
         let log = format!(
-            "=== Start Command Shadow Log ===\nTimestamp: {started_at}\nTask: {task}\nTarget: {target}\nRequest: {request}\nEndpoint: {url}\n{SEPARATOR}\n\n{receipt}\n{SEPARATOR}\nFinished: {}\n",
+            "=== Start Command Shadow Log ===\nTimestamp: {started_at}\nTask: {task}\nTarget: {target}\nRequest: {request}\nEndpoint: {url}\n{SEPARATOR}\n\n{text}\n{SEPARATOR}\nFinished: {}\n",
             timestamp()
         );
         publish_new_file(&target_dir, &path, &log)
     }
 }
 
-pub(crate) fn run_shadow_mode(config: &ShadowConfig, request: &str) -> io::Result<()> {
-    let root = log_dir(config)?;
-    fs::create_dir_all(&root)?;
-    let (task_dir, task_name) = claim_task_dir(&root, request)?;
-    let run = ShadowRun {
-        task_dir: &task_dir,
-        task_name: &task_name,
-        request,
-        started_at: timestamp(),
-        stamp: format!(
-            "{}-{}",
-            Utc::now().format("%Y-%m-%dT%H-%M-%S-%3fZ"),
-            Uuid::new_v4()
-        ),
-    };
-    let saved = thread::scope(|scope| {
-        let run = &run;
+pub(crate) fn run_shadow_mode(
+    config: &ShadowConfig,
+    request: &str,
+    wait_for_command: Receiver<()>,
+) -> io::Result<()> {
+    let started_at = timestamp();
+    let stamp = format!(
+        "{}-{}",
+        Utc::now().format("%Y-%m-%dT%H-%M-%S-%3fZ"),
+        Uuid::new_v4()
+    );
+    let receipts: Vec<_> = thread::scope(|scope| {
         let handles: Vec<_> = config
             .targets
             .iter()
@@ -204,24 +223,46 @@ pub(crate) fn run_shadow_mode(config: &ShadowConfig, request: &str) -> io::Resul
                     _ => None,
                 };
                 thread::Builder::new()
-                    .spawn_scoped(scope, move || run.save_target_log(target, endpoint))
+                    .spawn_scoped(scope, move || receive_target(target, endpoint, request))
             })
             .collect();
         handles
             .into_iter()
             .filter_map(|handle| {
                 let result = handle.and_then(|worker| {
-                    worker.join().map_err(|_| {
-                        io::Error::other("shadow target worker stopped unexpectedly")
-                    })?
+                    worker
+                        .join()
+                        .map_err(|_| io::Error::other("shadow target worker stopped unexpectedly"))
                 });
                 if let Err(error) = &result {
-                    eprintln!("[shadow] could not write target log: {error}");
+                    eprintln!("[shadow] could not get target receipt: {error}");
                 }
                 result.ok()
             })
-            .count()
+            .collect()
     });
+
+    // Keep the command's workspace free of shadow writes until it finishes.
+    if wait_for_command.recv().is_err() {
+        return Ok(());
+    }
+    let root = log_dir(config)?;
+    fs::create_dir_all(&root)?;
+    let (task_dir, task_name) = claim_task_dir(&root, request)?;
+    let run = ShadowRun {
+        task_dir: &task_dir,
+        task_name: &task_name,
+        request,
+        started_at,
+        stamp,
+    };
+    let mut saved = 0;
+    for receipt in receipts {
+        match run.save_target_log(receipt) {
+            Ok(()) => saved += 1,
+            Err(error) => eprintln!("[shadow] could not write target log: {error}"),
+        }
+    }
     println!(
         "[shadow] logged {saved} target(s) into {}",
         task_dir.display()

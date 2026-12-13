@@ -215,15 +215,24 @@ mod cli {
             "../../js/test/fixtures/formal-ai/receipts-261.json"
         ))
         .unwrap();
-        let edit = held_out["receipts"].as_array().unwrap().iter().find(|r| {
-            let names: Vec<&str> = r["offered"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .filter_map(Value::as_str)
-                .collect();
-            r["request"] == request && names.join(",") == offered
-        });
+        let file_tools: Value = serde_json::from_str(include_str!(
+            "../../js/test/fixtures/formal-ai/receipts-258.json"
+        ))
+        .unwrap();
+        let edit = held_out["receipts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(file_tools["receipts"].as_array().unwrap())
+            .find(|r| {
+                let names: Vec<&str> = r["offered"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect();
+                r["request"] == request && names.join(",") == offered
+            });
         if let Some(message) = edit
             .and_then(|r| r["responses"].get(turns))
             .map(|r| r["message"].clone())
@@ -750,5 +759,49 @@ mod cli {
         let evidence = evidence(&sandbox.log());
         assert_eq!(evidence["outcome"]["status"], "completed");
         assert_eq!(evidence["outcome"]["exitCode"], 0);
+    }
+
+    #[test]
+    fn structured_read_completes_with_global_shadow_mode() {
+        let fixtures: Value =
+            serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
+        let contract = &fixtures["shadow-mode"];
+        let tool = &contract["readTool"];
+        let request = tool["request"].as_str().unwrap();
+        let contents = contract["fileContents"].as_str().unwrap();
+        let runtime = FakeRuntime::start();
+        let sandbox = Sandbox::new();
+        let cwd = sandbox.cwd.path();
+        fs::write(cwd.join(tool["path"].as_str().unwrap()), contents).unwrap();
+        let log_dir = cwd.join(".start-shadow");
+        let output = sandbox
+            .command(&["--use-formal-ai", "--", request], &runtime.env())
+            .env("XDG_CONFIG_HOME", sandbox.root.path().join("config"))
+            .env("START_SHADOW_MODE", "1")
+            .env("START_SHADOW_TARGETS", "qwen")
+            .env("START_SHADOW_LOG_DIR", &log_dir)
+            .env_remove("START_SHADOW_QWEN_BASE_URL")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        let requests = runtime.requests();
+        let read = requests[1]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|message| message["role"] == "tool")
+            .unwrap();
+        assert!(read["content"].as_str().unwrap().contains(contents));
+        let evidence = evidence(&sandbox.log());
+        for key in ["added", "removed", "changed"] {
+            assert_eq!(evidence["effects"][key], json!([]));
+        }
+        let logs = log_dir
+            .join(tool["taskName"].as_str().unwrap())
+            .join("qwen");
+        let receipt = fs::read_dir(logs).unwrap().next().unwrap().unwrap().path();
+        assert!(fs::read_to_string(receipt)
+            .unwrap()
+            .contains(&format!("Request: {request}\n")));
     }
 }

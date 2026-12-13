@@ -64,6 +64,7 @@ fn reply_to_calls(
     listener: TcpListener,
     endpoints: Value,
     observed: PathBuf,
+    collection: PathBuf,
     finished: mpsc::Receiver<()>,
 ) -> Vec<(String, Value)> {
     let mut calls = Vec::new();
@@ -89,13 +90,15 @@ fn reply_to_calls(
         while !observed.exists() && Instant::now() < until {
             thread::sleep(poll);
         }
-        let (status, body) = if observed.exists() {
+        let (status, body) = if !observed.exists() {
+            (504, "primary command did not run")
+        } else if collection.exists() {
+            (500, "shadow wrote before command completion")
+        } else {
             (
                 expected["status"].as_u64().unwrap(),
                 expected["body"].as_str().unwrap(),
             )
-        } else {
-            (504, "primary command did not run")
         };
         write!(
             stream,
@@ -141,10 +144,12 @@ fn shadow_cli_matches_shared_contract() {
         fs::write(config_dir.join("shadow.json"), config.to_string()).unwrap();
         let observed = root.join("observed.txt");
         let observed_by_server = observed.clone();
+        let collection = root.join(case["expectedRoot"].as_str().unwrap());
         let endpoints = contract["endpoints"].clone();
         let (finished, done) = mpsc::channel();
-        let server =
-            thread::spawn(move || reply_to_calls(listener, endpoints, observed_by_server, done));
+        let server = thread::spawn(move || {
+            reply_to_calls(listener, endpoints, observed_by_server, collection, done)
+        });
         let mut start = command(root);
         if let Some(mode) = case["mode"].as_str() {
             start.env("START_SHADOW_MODE", mode);

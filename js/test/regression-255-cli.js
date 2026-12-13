@@ -16,6 +16,7 @@ const {
   cliEnv,
   fakeBin,
   fakeCheckout,
+  populate,
   readEvidence,
   readLog,
   receiptFixture,
@@ -148,6 +149,45 @@ describe.skipIf(!posix)('--use-formal-ai never falls back (#255)', () => {
 });
 
 describe.skipIf(!posix)('--use-formal-ai end to end (#255)', () => {
+  it('completes a structured read with global shadow mode enabled (#286)', () => {
+    const contract = require('../../parity/fixtures/contracts.json')[
+      'shadow-mode'
+    ];
+    const { request, path: file, taskName } = contract.readTool;
+    const root = tempDir('shadow-tool');
+    const cwd = populate(tempDir('shadow-workspace'), {
+      [file]: contract.fileContents,
+    });
+    const result = cli(['--use-formal-ai', '--', request], {
+      root,
+      cwd,
+      env: {
+        ...withRuntime,
+        XDG_CONFIG_HOME: path.join(root, 'config'),
+        START_SHADOW_MODE: '1',
+        START_SHADOW_TARGETS: 'qwen',
+        START_SHADOW_LOG_DIR: path.join(cwd, '.start-shadow'),
+        START_SHADOW_QWEN_BASE_URL: '',
+      },
+    });
+    expect(result.status).toBe(0);
+    const read = result.requests[1].messages.find(
+      (message) => message.role === 'tool'
+    );
+    expect(read.content).toContain(contract.fileContents);
+    const evidence = readEvidence(readLog(root));
+    expect(evidence.effects).toMatchObject({
+      added: [],
+      removed: [],
+      changed: [],
+    });
+    const logs = path.join(cwd, '.start-shadow', taskName, 'qwen');
+    const [receipt] = fs.readdirSync(logs);
+    expect(fs.readFileSync(path.join(logs, receipt), 'utf8')).toContain(
+      `Request: ${request}\n`
+    );
+  });
+
   it('lists the working directory, leaves it unchanged and keeps evidence', () => {
     const result = cli(
       [

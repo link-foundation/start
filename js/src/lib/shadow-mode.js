@@ -248,11 +248,39 @@ function claimTaskDir(logDir, request) {
  * @param {string} options.request - Task text
  * @param {object} options.config - Shadow configuration (loadShadowConfig())
  * @param {string} [options.cwd] - Working directory
+ * @param {Promise<void>} [options.waitForCommand] - Signals command completion
  * @param {Function} [options.note] - Progress note sink (stderr)
  * @returns {Promise<object>} Summary {logDir, taskDir, taskName, reused, results}
  */
 async function runShadowMode(options) {
-  const { request, config, cwd = process.cwd(), note = () => {} } = options;
+  const {
+    request,
+    config,
+    cwd = process.cwd(),
+    waitForCommand,
+    note = () => {},
+  } = options;
+  const startedAt = timestamp();
+  const stamp = `${fileStamp()}-${randomUUID()}`;
+  const settled = await Promise.allSettled(
+    config.targets.map(async (target) => {
+      const baseUrl = targetBaseUrl(target, config);
+      if (!baseUrl) {
+        return { target, baseUrl, ok: false, error: 'endpoint not configured' };
+      }
+      note(`[shadow] ${target}: ${baseUrl}`);
+      const receipt = await postChatCompletion(
+        baseUrl,
+        target,
+        request,
+        options
+      );
+      return { target, baseUrl, ...receipt };
+    })
+  );
+
+  // Keep the command's workspace free of shadow writes until it finishes.
+  await waitForCommand;
   const logDir = resolveLogDir(config, cwd);
   fs.mkdirSync(logDir, { recursive: true });
   const {
@@ -260,12 +288,15 @@ async function runShadowMode(options) {
     name: taskName,
     reused,
   } = claimTaskDir(logDir, request);
-  const startedAt = timestamp();
-  const stamp = `${fileStamp()}-${randomUUID()}`;
-
-  const settled = await Promise.allSettled(
-    config.targets.map(async (target) => {
-      const baseUrl = targetBaseUrl(target, config);
+  const results = [];
+  for (const result of settled) {
+    if (result.status === 'rejected') {
+      note(`[shadow] could not get target receipt: ${result.reason.message}`);
+      continue;
+    }
+    const receipt = result.value;
+    const { target, baseUrl } = receipt;
+    try {
       const targetDir = path.join(taskDir, target);
       fs.mkdirSync(targetDir, { recursive: true });
       const logPath = path.join(targetDir, `${stamp}.log`);
@@ -280,17 +311,6 @@ async function runShadowMode(options) {
         '',
       ];
 
-      let receipt = {
-        ok: false,
-        status: null,
-        body: '',
-        error: 'endpoint not configured',
-      };
-      if (baseUrl) {
-        note(`[shadow] ${target}: ${baseUrl}`);
-        receipt = await postChatCompletion(baseUrl, target, request, options);
-      }
-
       lines.push(
         receipt.error ? `Error: ${receipt.error}` : `Status: ${receipt.status}`
       );
@@ -299,21 +319,15 @@ async function runShadowMode(options) {
       }
       lines.push('', '='.repeat(50), `Finished: ${timestamp()}`);
       publishNewFile(logPath, `${lines.join('\n')}\n`);
-      return {
+      results.push({
         target,
         ok: receipt.ok,
         logPath,
-        status: receipt.status,
+        status: receipt.status ?? null,
         error: receipt.error,
-      };
-    })
-  );
-  const results = [];
-  for (const result of settled) {
-    if (result.status === 'fulfilled') {
-      results.push(result.value);
-    } else {
-      note(`[shadow] could not write target log: ${result.reason.message}`);
+      });
+    } catch (error) {
+      note(`[shadow] could not write target log: ${error.message}`);
     }
   }
 
