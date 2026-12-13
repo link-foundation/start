@@ -1,8 +1,19 @@
 #!/usr/bin/env bun
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const cli = fileURLToPath(new URL('../../js/src/bin/cli.js', import.meta.url));
 
 async function reproduceCodecComments() {
   const { stripComments } =
@@ -54,6 +65,223 @@ function reproduceBunNodeVersion() {
   }
 }
 
+function compareCommandStream(binary) {
+  assert.ok(binary, 'Pass the path to the compiled Rust start executable');
+  const appFolder = mkdtempSync(join(tmpdir(), 'start-289-stream-audit-'));
+  const env = {
+    ...process.env,
+    START_APP_FOLDER: appFolder,
+    START_LOG_DIR: appFolder,
+    START_DISABLE_TRACKING: '1',
+    START_DISABLE_LOG_UPLOAD: '1',
+    START_DISABLE_AUTO_ISSUE: '1',
+    START_USE_COMMAND_STREAM: '0',
+  };
+
+  try {
+    for (const [edition, entry] of [
+      ['JavaScript', [process.execPath, cli]],
+      ['Rust', [resolve(binary)]],
+    ]) {
+      for (const optIn of [false, true]) {
+        const options = optIn ? ['--use-command-stream'] : [];
+        const result = Bun.spawnSync({
+          cmd: [...entry, ...options, '--', 'echo', 'stream-audit-child'],
+          cwd: appFolder,
+          env,
+        });
+        const output = result.stdout.toString();
+        assert.equal(result.exitCode, 0, result.stderr.toString());
+        console.log(edition, {
+          optIn,
+          childOutput: output.split(/\r?\n/).includes('stream-audit-child'),
+          commandStreamMarker: output.includes('Using command-stream library'),
+        });
+      }
+    }
+  } finally {
+    rmSync(appFolder, { recursive: true, force: true });
+  }
+}
+
+async function compareLinkedRecords(rustVerifier) {
+  const { ExecutionRecord, ExecutionStore } =
+    await import('../../js/src/lib/execution-store.js');
+  const appFolder = mkdtempSync(join(tmpdir(), 'start-289-links-audit-'));
+  try {
+    const store = new ExecutionStore({ appFolder });
+    assert.ok(store.useLinks, 'Install clink to run this experiment');
+
+    const record = new ExecutionRecord({ command: 'echo original' });
+    store.save(record);
+    console.log('After saving in both stores', store.verifyConsistency());
+
+    const drifted = new ExecutionRecord({
+      ...record,
+      command: 'echo changed',
+    });
+    assert.equal(store.writeLinksRecord(drifted), true);
+    const query = store.execClink('((($id: $s $t)) (($id: $s $t)))', [
+      '--changes',
+    ]);
+    assert.equal(query.success, true);
+    assert.match(query.output, /command=echo changed/);
+    assert.equal(store.get(record.uuid).command, 'echo original');
+    console.log('Text command', store.get(record.uuid).command);
+    console.log('Linked command', drifted.command);
+    console.log(
+      'After changing only the linked command',
+      store.verifyConsistency()
+    );
+
+    if (rustVerifier) {
+      console.log(
+        'Rust reads the same stores',
+        execFileSync(rustVerifier, [appFolder, record.uuid], {
+          encoding: 'utf8',
+        }).trim()
+      );
+    }
+  } finally {
+    rmSync(appFolder, { recursive: true, force: true });
+  }
+}
+
+async function reproduceShadowRead(binary) {
+  assert.ok(binary, 'Pass the path to the compiled Rust start executable');
+  const runtimeRoot = process.env.START_FORMAL_AI_ROOT;
+  assert.ok(
+    runtimeRoot,
+    'Set START_FORMAL_AI_ROOT to a qualified local Formal AI checkout'
+  );
+  const root = mkdtempSync(join(tmpdir(), 'start-289-shadow-live-'));
+  const requests = [];
+  const targets = ['formal-ai', 'qwen'];
+  const fixture = 'shadow live read-only sample';
+  const read = 'show contents of snippet.mjs';
+  const shell = 'echo shadow shell';
+  const shellSlug = 'echo-shadow-shell';
+  const readSlug = 'show-contents-of-snippet-mjs';
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      requests.push({
+        path: new URL(request.url).pathname,
+        method: request.method,
+        body: await request.json(),
+      });
+      return new Response('local shadow receipt');
+    },
+  });
+
+  try {
+    for (const [edition, entry] of [
+      ['JavaScript', [process.execPath, cli]],
+      ['Rust', [resolve(binary)]],
+    ]) {
+      const cwd = join(root, edition, 'workspace');
+      const config = join(root, edition, 'config');
+      const configDir = join(config, 'start-command');
+      mkdirSync(cwd, { recursive: true });
+      mkdirSync(configDir, { recursive: true });
+      const file = join(cwd, 'snippet.mjs');
+      const text = `export const message = '${fixture}';\n`;
+      writeFileSync(file, text);
+      const base = `http://127.0.0.1:${server.port}`;
+      writeFileSync(
+        join(configDir, 'shadow.lino'),
+        [
+          'shadow:',
+          '  enabled true',
+          '  targets:',
+          '    "formal-ai"',
+          '    "qwen"',
+          '  prDir "../pr"',
+          '  logDir "receipts"',
+          `  formalAiBaseUrl "${base}/formal-ai"`,
+          `  qwenBaseUrl "${base}/qwen"`,
+          '',
+        ].join('\n')
+      );
+      const env = {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(([key]) => !key.startsWith('START_'))
+        ),
+        XDG_CONFIG_HOME: config,
+        START_APP_FOLDER: join(root, edition, 'store'),
+        START_LOG_DIR: join(root, edition, 'logs'),
+        START_DISABLE_SUBSTITUTIONS: '1',
+        START_DISABLE_AUTO_ISSUE: '1',
+        START_DISABLE_LOG_UPLOAD: '1',
+        START_DISABLE_TRACKING: '1',
+        START_FORMAL_AI_ROOT: resolve(runtimeRoot),
+        START_FORMAL_AI_EFFECTS: 'read-only',
+      };
+      for (const key of [
+        'START_FORMAL_AI_NODE',
+        'START_FORMAL_AI_EXPECTED_REVISION',
+      ]) {
+        if (process.env[key]) env[key] = process.env[key];
+      }
+      for (const [argv, prompt, stdout] of [
+        [['--', shell], shell, 'shadow shell'],
+        [['--', shell], shell, 'shadow shell'],
+        [['--use-formal-ai', '--', read], read, fixture],
+      ]) {
+        requests.length = 0;
+        const child = Bun.spawn({
+          cmd: [...entry, ...argv],
+          cwd,
+          env,
+          stdin: 'ignore',
+          stdout: 'pipe',
+          stderr: 'pipe',
+        });
+        const [code, output, error] = await Promise.all([
+          child.exited,
+          child.stdout.text(),
+          child.stderr.text(),
+        ]);
+        assert.equal(code, 0, error);
+        assert.ok(output.includes(stdout), output);
+        assert.deepEqual(
+          requests.sort((a, b) => a.path.localeCompare(b.path)),
+          targets.map((model) => ({
+            path: `/${model}/chat/completions`,
+            method: 'POST',
+            body: { model, messages: [{ role: 'user', content: prompt }] },
+          }))
+        );
+      }
+      assert.equal(readFileSync(file, 'utf8'), text);
+      const saved = join(root, edition, 'pr', 'receipts');
+      for (const [slug, count] of [
+        [shellSlug, 2],
+        [readSlug, 1],
+      ]) {
+        for (const target of targets) {
+          const directory = join(saved, slug, target);
+          const logs = readdirSync(directory);
+          assert.equal(logs.length, count);
+          for (const log of logs) {
+            assert.match(
+              readFileSync(join(directory, log), 'utf8'),
+              /Status: 200\n\nlocal shadow receipt/
+            );
+          }
+        }
+      }
+      console.log(
+        `${edition}: shell and real Formal AI read completed, fixture bytes unchanged, six shadow receipts saved`
+      );
+    }
+  } finally {
+    server.stop(true);
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
 switch (process.argv[2]) {
   case 'codec-comments':
     await reproduceCodecComments();
@@ -61,9 +289,16 @@ switch (process.argv[2]) {
   case 'bun-node-version':
     reproduceBunNodeVersion();
     break;
+  case 'command-stream':
+    compareCommandStream(process.argv[3]);
+    break;
+  case 'linked-records':
+    await compareLinkedRecords(process.argv[3]);
+    break;
+  case 'shadow-live-read':
+    await reproduceShadowRead(process.argv[3]);
+    break;
   default:
-    console.error(
-      'Choose the codec-comments or bun-node-version reproduction.'
-    );
+    console.error('Choose codec-comments, bun-node-version, command-stream, linked-records, or shadow-live-read.');
     process.exitCode = 2;
 }
