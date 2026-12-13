@@ -11,8 +11,9 @@
  * the summary block (verdict, calls, logs, logged targets, final authority)
  * and the final authority answer itself. The CLI therefore prints nothing —
  * it never re-prints what the mode already streamed — and only returns the
- * exit code. Failures that cannot be rendered on the timeline are noted on
- * stderr.
+ * exit code. The timeline streams on stdout (so the streamed transcript is
+ * the command's output); only failures that cannot be rendered on the
+ * timeline are noted on stderr.
  */
 
 const { loadNaturalLanguageConfig } = require('./natural-language-config');
@@ -29,7 +30,17 @@ const { runNaturalLanguageMode } = require('./natural-language-mode');
 function createNaturalLanguageRunner(wrapperOptions, request) {
   const config = loadNaturalLanguageConfig();
   const enabled = Boolean(wrapperOptions.naturalLanguage) || config.enabled;
-  const note = (message) => console.error(message);
+  // The mode streams its session transcript to stdout: it is the command's
+  // rendered output, so the CLI must not demote it to stderr. Only failures
+  // that could not be rendered on the timeline (the [natural-language]
+  // prefixed diagnostics) stay on stderr.
+  const note = (message) => {
+    if (message.startsWith('[natural-language]')) {
+      console.error(message);
+      return;
+    }
+    console.log(message);
+  };
   let completion;
   let finish;
   return {
