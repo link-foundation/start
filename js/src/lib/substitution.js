@@ -19,7 +19,16 @@ const DEBUG =
  * @returns {Array<{pattern: string, replacement: string, regex: RegExp, variables: string[]}>}
  */
 function parseLinoFile(filePath) {
-  const content = fs.readFileSync(filePath, 'utf8');
+  const bytes = fs.readFileSync(filePath);
+  let content;
+  try {
+    content = new globalThis.TextDecoder('utf-8', {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+  } catch {
+    return [];
+  }
   return parseLinoContent(content);
 }
 

@@ -67,7 +67,7 @@
         {
           "construct": "Links Notation parsing and exceptions",
           "source": "js/src/lib/shadow-config.js",
-          "line": 103,
+          "line": 106,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         },
         {
@@ -2695,37 +2695,37 @@
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/substitution.js",
-          "line": 101,
+          "line": 110,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/substitution.js",
-          "line": 116,
+          "line": 125,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/substitution.js",
-          "line": 52,
+          "line": 61,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/substitution.js",
-          "line": 42,
+          "line": 51,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "regular expressions",
           "source": "js/src/lib/substitution.js",
-          "line": 139,
+          "line": 148,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/substitution.js",
-          "line": 99,
+          "line": 108,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ]

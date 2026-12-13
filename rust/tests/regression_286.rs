@@ -138,7 +138,18 @@ fn shadow_cli_matches_shared_contract() {
             r#"{"enabled":true,"targets":["formal-ai"]}"#,
         )
         .unwrap();
-        let settings = case["config"].as_str().unwrap().replace("@BASE@", &base);
+        let mut settings = case["config"]
+            .as_str()
+            .unwrap()
+            .replace("@BASE@", &base)
+            .into_bytes();
+        if let Some(bytes) = case["trailingBytes"].as_array() {
+            settings.extend(
+                bytes
+                    .iter()
+                    .map(|byte| u8::try_from(byte.as_u64().unwrap()).unwrap()),
+            );
+        }
         if !settings.is_empty() {
             fs::write(config_dir.join("shadow.lino"), settings).unwrap();
         }
@@ -175,11 +186,17 @@ fn shadow_cli_matches_shared_contract() {
             String::from_utf8_lossy(&output.stdout).contains(contents),
             "{name}"
         );
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr).contains("[shadow] invalid shadow.lino"),
-            case["verbose"] == true,
-            "{name}"
-        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        for diagnostic in [
+            "[shadow] invalid shadow.lino; expected a shadow: definition",
+            "[shadow] could not read shadow.lino",
+        ] {
+            assert_eq!(
+                stderr.contains(diagnostic),
+                case["expectedDiagnostic"].as_str() == Some(diagnostic),
+                "{name}"
+            );
+        }
         assert!(observed.exists(), "{name}");
         calls.sort_by(|a, b| a.0.cmp(&b.0));
         let targets = case["expectedTargets"].as_array().unwrap();

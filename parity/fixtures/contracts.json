@@ -105,6 +105,16 @@
         "name": "a malformed Links Notation file falls back to defaults",
         "config": "shadow:\n  enabled true extra\n",
         "verbose": true,
+        "expectedDiagnostic": "[shadow] invalid shadow.lino; expected a shadow: definition",
+        "expectedTargets": [],
+        "expectedRoot": ".start-shadow"
+      },
+      {
+        "name": "invalid UTF-8 cannot enable shadow mode",
+        "config": "shadow:\n  enabled true\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n  # comment: ",
+        "trailingBytes": [255],
+        "verbose": true,
+        "expectedDiagnostic": "[shadow] could not read shadow.lino",
         "expectedTargets": [],
         "expectedRoot": ".start-shadow"
       },
@@ -126,6 +136,13 @@
     {
       "name": "unquoted legacy rules are not aliases",
       "config": "(\n  show $name\n  echo $name\n)\n",
+      "input": "show sample",
+      "expected": "show sample"
+    },
+    {
+      "name": "invalid UTF-8 cannot activate aliases",
+      "config": "rule:\n  \"show sample\"\n  \"printf changed\"\n# comment: ",
+      "trailingBytes": [255],
       "input": "show sample",
       "expected": "show sample"
     }

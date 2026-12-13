@@ -5,13 +5,14 @@
  */
 
 import assert from 'node:assert';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'bun:test';
 import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
 import {
   parseLinoContent,
+  parseLinoFile,
   matchAndSubstitute,
   loadDefaultSubstitutions,
   processCommand,
@@ -261,10 +262,23 @@ runTests();
 
 for (const fixture of contracts.substitutions) {
   test(fixture.name, () => {
-    const rules = parseLinoContent(fixture.config);
-    assert.equal(
-      matchAndSubstitute(fixture.input, rules).command,
-      fixture.expected
-    );
+    const root = mkdtempSync(join(tmpdir(), 'start-substitution-'));
+    try {
+      const file = join(root, 'substitutions.lino');
+      writeFileSync(
+        file,
+        Buffer.concat([
+          Buffer.from(fixture.config),
+          Buffer.from(fixture.trailingBytes ?? []),
+        ])
+      );
+      const rules = parseLinoFile(file);
+      assert.equal(
+        matchAndSubstitute(fixture.input, rules).command,
+        fixture.expected
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 }

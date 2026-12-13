@@ -310,9 +310,20 @@ rule:
     fn matches_shared_substitution_contract() {
         let contracts: serde_json::Value =
             serde_json::from_str(include_str!("../../../parity/fixtures/contracts.json")).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("substitutions.lino");
         for case in contracts["substitutions"].as_array().unwrap() {
             let input = case["input"].as_str().unwrap();
-            let rules = parse_lino_content(case["config"].as_str().unwrap());
+            let mut config = case["config"].as_str().unwrap().as_bytes().to_vec();
+            if let Some(bytes) = case["trailingBytes"].as_array() {
+                config.extend(
+                    bytes
+                        .iter()
+                        .map(|byte| u8::try_from(byte.as_u64().unwrap()).unwrap()),
+                );
+            }
+            fs::write(&file, config).unwrap();
+            let rules = parse_lino_file(&file);
             assert_eq!(
                 match_and_substitute(input, &rules).command,
                 case["expected"].as_str().unwrap(),

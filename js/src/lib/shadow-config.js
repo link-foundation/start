@@ -91,7 +91,10 @@ function parseTargets(value, fallback) {
 function readFileConfig(file, report) {
   let notation;
   try {
-    notation = fs.readFileSync(file, 'utf8');
+    notation = new globalThis.TextDecoder('utf-8', {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(fs.readFileSync(file));
   } catch (error) {
     if (error.code !== 'ENOENT') {
       report?.('[shadow] could not read shadow.lino');

@@ -79,12 +79,15 @@ for (const fixture of fixtures.cases) {
       const config = path.join(root, 'config', 'start-command');
       fs.mkdirSync(config, { recursive: true });
       const base = `http://127.0.0.1:${server.port}`;
-      const settings = fixture.config.replaceAll('@BASE@', base);
+      const settings = Buffer.concat([
+        Buffer.from(fixture.config.replaceAll('@BASE@', base)),
+        Buffer.from(fixture.trailingBytes ?? []),
+      ]);
       fs.writeFileSync(
         path.join(config, 'shadow.json'),
         '{"enabled":true,"targets":["formal-ai"]}'
       );
-      if (settings) {
+      if (settings.length > 0) {
         fs.writeFileSync(path.join(config, 'shadow.lino'), settings);
       }
       const env = {};
@@ -101,15 +104,20 @@ for (const fixture of fixtures.cases) {
       const result = await run(root, env, [...args, '--', ...fixtures.argv]);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain(fixtures.fileContents);
-      expect(result.stderr.includes('[shadow] invalid shadow.lino')).toBe(
-        fixture.verbose === true
-      );
       expect(fs.existsSync(observed)).toBe(true);
       const taskDir = path.join(root, fixture.expectedRoot, fixtures.taskName);
       const request = fixtures.argv.join(' ');
       expect(calls.map((call) => call.body.model).sort()).toEqual(
         fixture.expectedTargets
       );
+      for (const diagnostic of [
+        '[shadow] invalid shadow.lino; expected a shadow: definition',
+        '[shadow] could not read shadow.lino',
+      ]) {
+        expect(result.stderr.includes(diagnostic)).toBe(
+          fixture.expectedDiagnostic === diagnostic
+        );
+      }
       if (fixture.expectedTargets.length === 0) {
         expect(fs.existsSync(taskDir)).toBe(false);
         return;
