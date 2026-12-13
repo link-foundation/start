@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -192,6 +195,73 @@ function verifyPipeExamples(run) {
   assert.match(run([pipeline]), /^quoted pipeline\r?$/m);
 }
 
+function verifyAliasExamples(implementation, context) {
+  const bin = join(context.cwd, 'bin');
+  mkdirSync(bin);
+  for (const executable of ['npm', 'git', 'pip']) {
+    writeFileSync(
+      join(bin, executable),
+      [
+        '#!/bin/sh',
+        'printf "doc-tool <%s>" "${0##*/}"',
+        'printf " <%s>" "$@"',
+        "printf '\\n'",
+      ].join('\n') + '\n',
+      { mode: 0o700 }
+    );
+  }
+  const userRules = join(context.cwd, '.empty-substitutions.lino');
+  writeFileSync(userRules, '');
+  const aliasContext = {
+    ...context,
+    env: {
+      ...context.env,
+      PATH: [bin, context.env.PATH].join(delimiter),
+      START_DISABLE_SUBSTITUTIONS: '0',
+      START_DISABLE_TRACKING: '1',
+      START_SUBSTITUTIONS_PATH: userRules,
+    },
+  };
+  const readme = readFileSync(join(root, 'README.md'), 'utf8').split('\n');
+  for (const [phrase, command] of manifest.aliases) {
+    assert.ok(
+      readme.some((line) => {
+        const [example, expansion] = line.split('# -> ');
+        return example.trimEnd() === `$ ${phrase}` && expansion === command;
+      }),
+      `Documented alias changed for ${phrase}`
+    );
+    const output = runCommand(implementation, phrase.split(' '), aliasContext);
+    const lines = output.trimEnd().split(/\r?\n/);
+    const [executable, ...argv] = command.split(' ');
+    switch (executable) {
+      case 'ls':
+        assert.ok(
+          lines.some((line) =>
+            /^-\S+ .+ \.empty-substitutions\.lino$/.test(line)
+          )
+        );
+        break;
+      case 'pwd':
+        assert.ok(lines.includes(realpathSync(context.cwd)));
+        break;
+      case 'mkdir':
+        assert.ok(statSync(join(context.cwd, argv.at(-1))).isDirectory());
+        break;
+      default:
+        assert.ok(
+          lines.includes(
+            `doc-tool ${[executable, ...argv].map((arg) => `<${arg}>`).join(' ')}`
+          ),
+          `${implementation} produced the wrong argument vector for ${phrase}\n${output}`
+        );
+    }
+  }
+  console.log(
+    `${implementation}: verified ${manifest.aliases.length} documented aliases`
+  );
+}
+
 async function verifyNamedScreen(run, context, implementation) {
   const name = `start-doc-${implementation}-${process.pid}`;
   const status = () =>
@@ -301,6 +371,7 @@ for (const implementation of implementations) {
     }
     if (process.platform !== 'win32') {
       verifyPipeExamples(run);
+      verifyAliasExamples(implementation, context);
       console.log(
         `${implementation}: verified documented stdin and quoted pipelines`
       );
