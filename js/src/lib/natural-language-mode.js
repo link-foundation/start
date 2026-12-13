@@ -9,13 +9,27 @@
  * a pull request. Each target is called through its OpenAI-compatible chat
  * completions endpoint when one is configured; when no endpoint is available the
  * task is still recorded so usage data accumulates.
+ *
+ * Execution: configured agent targets receive the task with the agentic tool
+ * set advertised, so their agentic path plans tool calls instead of only
+ * answering. Each planned call is executed here in the working directory
+ * (shell command, file read, file write), the result is fed back as a tool
+ * message, and the loop continues until the target stops planning — so `$ <task>`
+ * does the work, not just describes it. Agent targets are opt-in (the
+ * `agentTargets` config key or START_NL_AGENT_TARGETS) because the shared
+ * golden contract pins the plain question-answering request shape. Every round
+ * and every executed call is logged byte-exact for the record.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
+const { spawnSync } = require('child_process');
 
-const { DEFAULT_TIMEOUT_MS } = require('./natural-language-config');
+const {
+  DEFAULT_TIMEOUT_MS,
+  DEFAULT_AGENT_TARGETS,
+} = require('./natural-language-config');
 
 const { AbortController, setTimeout, clearTimeout } = globalThis;
 
@@ -23,6 +37,88 @@ const DEFAULT_CHAT_PATH = '/chat/completions';
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const SLUG_BYTE_LIMIT = 255;
 const TRUNCATION_MARKER = '-_-';
+
+// Agentic execution bounds. MAX_AGENT_ROUNDS caps the plan-execute-feed loop so
+// a confused planner cannot spin forever; the command timeout and output cap
+// keep each executed step bounded and the logs readable.
+const MAX_AGENT_ROUNDS = 24;
+const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
+const MAX_TOOL_OUTPUT_BYTES = 256 * 1024;
+
+/**
+ * The tool set advertised to agent targets. The names match Formal AI's
+ * agentic capability table (read_file, write_file, shell aliases), so its
+ * planner grounds them and emits executable tool calls.
+ */
+const AGENT_TOOLS = Object.freeze([
+  {
+    type: 'function',
+    function: {
+      name: 'read_file',
+      description:
+        'Read a file from the working directory and return its content.',
+      parameters: {
+        type: 'object',
+        properties: { path: { type: 'string', description: 'File path.' } },
+        required: ['path'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'write_file',
+      description:
+        'Write content to a file in the working directory, creating parent directories.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'File path.' },
+          content: { type: 'string', description: 'Full file content.' },
+        },
+        required: ['path', 'content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'run_shell_command',
+      description:
+        'Run a shell command in the working directory and return its stdout, stderr and exit code.',
+      parameters: {
+        type: 'object',
+        properties: {
+          command: { type: 'string', description: 'The shell command.' },
+        },
+        required: ['command'],
+      },
+    },
+  },
+]);
+
+// Tool-name aliases from Formal AI's agentic capability table, so a planner
+// that renames a tool still lands on the right local executor.
+const SHELL_TOOL_NAMES = new Set([
+  'run_shell_command',
+  'shell',
+  'bash',
+  'exec_command',
+  'run_command',
+  'run_terminal_command',
+  'computer_use',
+  'code_interpreter',
+]);
+const READ_TOOL_NAMES = new Set([
+  'read_file',
+  'read',
+  'view_file',
+  'open_file',
+  'openFile',
+  'read_local_file',
+  'file_read',
+]);
+const WRITE_TOOL_NAMES = new Set(['write_file', 'write', 'create_file']);
 
 /**
  * Current timestamp in the start log format.
@@ -166,24 +262,28 @@ function responseText(body) {
  * POST one chat completion to a target endpoint with a time and size limit.
  * @param {string} baseUrl - Target base URL
  * @param {string} target - Target model
- * @param {string} request - Task text
+ * @param {Array<object>} messages - Conversation messages
  * @param {object} [options] - Options
  * @param {number} [options.timeoutMs] - Request time limit
+ * @param {Array<object>} [options.tools] - Advertised tool set (agentic mode)
+ * @param {string} [options.toolChoice] - Tool choice ('auto' enables planning)
  * @returns {Promise<object>} Receipt {ok, status, body, error}
  */
-async function postChatCompletion(baseUrl, target, request, options = {}) {
-  const { timeoutMs = DEFAULT_TIMEOUT_MS } = options;
+async function postChatMessages(baseUrl, target, messages, options = {}) {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, tools, toolChoice } = options;
   const url = `${baseUrl.replace(/\/+$/, '')}${DEFAULT_CHAT_PATH}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const payload = { model: target, messages };
+    if (Array.isArray(tools) && tools.length > 0) {
+      payload.tools = tools;
+      payload.tool_choice = toolChoice || 'auto';
+    }
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        model: target,
-        messages: [{ role: 'user', content: request }],
-      }),
+      body: JSON.stringify(payload),
       signal: controller.signal,
     });
     const chunks = [];
@@ -205,6 +305,324 @@ async function postChatCompletion(baseUrl, target, request, options = {}) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * POST one single-turn chat completion to a target endpoint.
+ * @param {string} baseUrl - Target base URL
+ * @param {string} target - Target model
+ * @param {string} request - Task text
+ * @param {object} [options] - Options (see postChatMessages)
+ * @returns {Promise<object>} Receipt {ok, status, body, error}
+ */
+function postChatCompletion(baseUrl, target, request, options = {}) {
+  return postChatMessages(
+    baseUrl,
+    target,
+    [{ role: 'user', content: request }],
+    options
+  );
+}
+
+/**
+ * Parse a tool call's JSON arguments, tolerating malformed input.
+ * @param {object} call - A chat-completions tool call
+ * @returns {object} Parsed arguments, or an empty object
+ */
+function parseToolCallArguments(call) {
+  try {
+    const parsed = JSON.parse(call?.function?.arguments ?? '{}');
+    return parsed !== null &&
+      typeof parsed === 'object' &&
+      !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Clamp tool output to the log-friendly byte cap, marking the cut.
+ * @param {string} text - Raw output
+ * @returns {string} Clamped output
+ */
+function clampToolOutput(text) {
+  const buffer = Buffer.from(String(text ?? ''), 'utf8');
+  if (buffer.length <= MAX_TOOL_OUTPUT_BYTES) {
+    return buffer.toString('utf8');
+  }
+  const head = buffer.subarray(0, MAX_TOOL_OUTPUT_BYTES).toString('utf8');
+  return `${head}\n[truncated at ${MAX_TOOL_OUTPUT_BYTES} bytes]`;
+}
+
+/**
+ * Execute one planned tool call locally in the working directory. The result
+ * text is fed back to the target as the tool message: shell results carry a
+ * JSON receipt (exit_code/stdout/stderr) that Formal AI's planner parses,
+ * file results are the file content or a JSON error receipt.
+ * @param {object} call - A chat-completions tool call
+ * @param {string} cwd - Working directory the call runs in
+ * @param {number} [commandTimeoutMs] - Per-command time limit
+ * @returns {{ok: boolean, output: string}}
+ */
+function executeToolCall(
+  call,
+  cwd,
+  commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS
+) {
+  const name = String(call?.function?.name ?? '');
+  const args = parseToolCallArguments(call);
+  if (SHELL_TOOL_NAMES.has(name.toLowerCase())) {
+    const command = typeof args.command === 'string' ? args.command : '';
+    if (!command.trim()) {
+      return {
+        ok: false,
+        output: JSON.stringify({
+          exit_code: null,
+          stdout: '',
+          stderr: 'empty command',
+          error: 'empty command',
+        }),
+      };
+    }
+    let result;
+    try {
+      result = spawnSync('/bin/sh', ['-c', command], {
+        cwd,
+        timeout: commandTimeoutMs,
+        maxBuffer: MAX_TOOL_OUTPUT_BYTES * 2,
+        encoding: 'utf8',
+      });
+    } catch (error) {
+      return {
+        ok: false,
+        output: JSON.stringify({
+          exit_code: null,
+          stdout: '',
+          stderr: error.message,
+          error: error.message,
+        }),
+      };
+    }
+    const timedOut =
+      result.signal === 'SIGTERM' && result.error?.code === 'ETIMEDOUT';
+    const exitCode = typeof result.status === 'number' ? result.status : null;
+    const receipt = {
+      exit_code: exitCode,
+      stdout: clampToolOutput(result.stdout ?? ''),
+    };
+    // stderr is only reported on failure: Formal AI's result parser treats a
+    // non-empty stderr field as an error signal even when the exit code is 0,
+    // so successful commands must not carry it (the log keeps the command).
+    if (exitCode !== 0 || timedOut) {
+      receipt.stderr = clampToolOutput(result.stderr ?? '');
+    }
+    if (timedOut) {
+      receipt.timed_out = true;
+      receipt.error = `command timed out after ${commandTimeoutMs}ms`;
+    }
+    return { ok: !timedOut && exitCode === 0, output: JSON.stringify(receipt) };
+  }
+  if (READ_TOOL_NAMES.has(name.toLowerCase())) {
+    const rawPath =
+      typeof args.path === 'string' && args.path.trim()
+        ? args.path.trim()
+        : typeof args.filePath === 'string'
+          ? args.filePath.trim()
+          : typeof args.file_path === 'string'
+            ? args.file_path.trim()
+            : '';
+    const target = rawPath ? path.resolve(cwd, rawPath) : '';
+    if (!target) {
+      return {
+        ok: false,
+        output: JSON.stringify({ error: 'missing path' }),
+        sourceRead: {
+          path: rawPath,
+          success: false,
+          complete: false,
+          format: 'raw',
+          error: 'missing path',
+        },
+      };
+    }
+    try {
+      // A structured success receipt plus the source_read metadata formal-ai's
+      // progress tracker binds to the read call (path must match the call's
+      // argument), so the planner verifies the readback as a success.
+      const content = clampToolOutput(fs.readFileSync(target, 'utf8'));
+      return {
+        ok: true,
+        output: JSON.stringify({
+          path: rawPath,
+          success: true,
+          complete: true,
+          format: 'raw',
+          exit_code: 0,
+          content,
+        }),
+        sourceRead: {
+          path: rawPath,
+          success: true,
+          complete: true,
+          format: 'raw',
+        },
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        output: JSON.stringify({ error: error.message, path: rawPath }),
+        sourceRead: {
+          path: rawPath,
+          success: false,
+          complete: false,
+          format: 'raw',
+          error_code: error.code === 'ENOENT' ? 'ENOENT' : null,
+          error: error.message,
+        },
+      };
+    }
+  }
+  if (WRITE_TOOL_NAMES.has(name.toLowerCase())) {
+    const target =
+      typeof args.path === 'string' && args.path.trim()
+        ? path.resolve(cwd, args.path.trim())
+        : '';
+    if (!target) {
+      return { ok: false, output: JSON.stringify({ error: 'missing path' }) };
+    }
+    const content = typeof args.content === 'string' ? args.content : '';
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, content, 'utf8');
+      return {
+        ok: true,
+        output: JSON.stringify({
+          ok: true,
+          path: args.path,
+          bytes: Buffer.byteLength(content, 'utf8'),
+          exit_code: 0,
+        }),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        output: JSON.stringify({ error: error.message, path: args.path }),
+      };
+    }
+  }
+  return {
+    ok: false,
+    output: JSON.stringify({ error: `unsupported tool: ${name}` }),
+  };
+}
+
+/**
+ * Extract the assistant message from a chat-completions response body.
+ * @param {string} body - Raw response body
+ * @returns {object|null} The first choice's message, or null
+ */
+function assistantMessageOf(body) {
+  try {
+    const parsed = JSON.parse(body);
+    const message = parsed?.choices?.[0]?.message;
+    return message !== null && typeof message === 'object' ? message : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Run the agentic loop for one agent target: post the task with the tool set
+ * advertised, execute every planned tool call locally, feed the results back,
+ * and continue until the target stops planning (or the round cap is reached).
+ * Every round is recorded so the log keeps the byte-exact transcript.
+ * @param {string} baseUrl - Target base URL
+ * @param {string} target - Target model
+ * @param {string} request - Task text
+ * @param {object} [options] - Options
+ * @param {number} [options.timeoutMs] - Per-request time limit
+ * @param {number} [options.commandTimeoutMs] - Per-command time limit
+ * @param {string} [options.cwd] - Working directory tool calls run in
+ * @param {Function} [options.note] - Progress note sink
+ * @returns {Promise<object>} {receipt, rounds, executed}
+ */
+async function runAgentTarget(baseUrl, target, request, options = {}) {
+  const {
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
+    cwd = process.cwd(),
+    note = () => {},
+  } = options;
+  const messages = [{ role: 'user', content: request }];
+  const rounds = [];
+  const executed = [];
+  let receipt = null;
+  for (let roundNumber = 1; roundNumber <= MAX_AGENT_ROUNDS; roundNumber += 1) {
+    receipt = await postChatMessages(baseUrl, target, messages, {
+      timeoutMs,
+      tools: AGENT_TOOLS,
+      toolChoice: 'auto',
+    });
+    const message = receipt.ok ? assistantMessageOf(receipt.body) : null;
+    const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+    const round = {
+      round: roundNumber,
+      request: { messages: messages.map((entry) => ({ ...entry })) },
+      receipt,
+      toolCalls: calls.map((call) => ({
+        id: call?.id ?? null,
+        name: call?.function?.name ?? null,
+        arguments: call?.function?.arguments ?? null,
+      })),
+      toolResults: [],
+    };
+    rounds.push(round);
+    if (!receipt.ok || calls.length === 0) {
+      break;
+    }
+    messages.push({
+      role: 'assistant',
+      content: typeof message.content === 'string' ? message.content : '',
+      tool_calls: calls,
+    });
+    for (const call of calls) {
+      const name = call?.function?.name ?? 'unknown';
+      note(
+        `[natural-language] ${target} executes ${name}: ${String(call?.function?.arguments ?? '').slice(0, 200)}`
+      );
+      const result = executeToolCall(call, cwd, commandTimeoutMs);
+      executed.push({
+        round: roundNumber,
+        name,
+        arguments: call?.function?.arguments ?? null,
+        ok: result.ok,
+      });
+      round.toolResults.push({
+        tool_call_id: call?.id ?? null,
+        name,
+        ok: result.ok,
+        output: result.output,
+      });
+      const toolMessage = {
+        role: 'tool',
+        tool_call_id: call?.id ?? null,
+        name,
+        content: result.output,
+      };
+      // Read results carry the source_read metadata formal-ai's progress
+      // tracker binds to the read call; failures are flagged is_error.
+      if (result.sourceRead) {
+        toolMessage.source_read = result.sourceRead;
+        if (!result.ok) {
+          toolMessage.is_error = true;
+        }
+      }
+      messages.push(toolMessage);
+    }
+  }
+  return { receipt, rounds, executed };
 }
 
 /**
@@ -284,6 +702,59 @@ function claimTaskDir(logDir, request) {
 }
 
 /**
+ * Render the byte-exact agentic transcript for a target log: every round's
+ * request, response, planned tool calls and executed results.
+ * @param {object} agent - {rounds, executed} from runAgentTarget
+ * @returns {string[]} Log lines
+ */
+function renderAgentTranscript(agent) {
+  const lines = ['', '=== Agentic execution transcript ==='];
+  for (const round of agent.rounds ?? []) {
+    lines.push('', `--- Round ${round.round} ---`);
+    lines.push('Request messages:');
+    for (const message of round.request.messages) {
+      if (message.role === 'tool') {
+        lines.push(
+          `  [tool ${message.name} -> ${message.tool_call_id}] ${message.content}`
+        );
+      } else if (Array.isArray(message.tool_calls)) {
+        lines.push(`  [${message.role}] ${message.content}`);
+        for (const call of message.tool_calls) {
+          lines.push(
+            `    tool_call ${call.function.name}(${call.function.arguments})`
+          );
+        }
+      } else {
+        lines.push(`  [${message.role}] ${message.content}`);
+      }
+    }
+    lines.push(
+      `Response status: ${round.receipt.ok ? round.receipt.status : 'error'}`
+    );
+    if (round.receipt.error) {
+      lines.push(`Response error: ${round.receipt.error}`);
+    }
+    if (round.receipt.body) {
+      lines.push('Response body:');
+      lines.push(round.receipt.body);
+    }
+    for (const result of round.toolResults) {
+      lines.push(
+        `Executed ${result.name} (id ${result.tool_call_id}) ok=${result.ok}:`
+      );
+      lines.push(result.output);
+    }
+  }
+  lines.push('', `Executed tool calls: ${(agent.executed ?? []).length}`);
+  for (const entry of agent.executed ?? []) {
+    lines.push(
+      `  round ${entry.round}: ${entry.name} ok=${entry.ok} args=${entry.arguments}`
+    );
+  }
+  return lines;
+}
+
+/**
  * Run natural-language mode for one task across the configured targets.
  * Sequential (the default) runs Formal AI first, then Qwen double-checks the
  * same task; parallel runs both at once when configured.
@@ -305,12 +776,26 @@ async function runNaturalLanguageMode(options) {
   } = options;
   const startedAt = timestamp();
   const stamp = `${fileStamp()}-${randomUUID()}`;
+  const agentTargets = Array.isArray(config.agentTargets)
+    ? config.agentTargets
+    : DEFAULT_AGENT_TARGETS;
 
   const callTarget = async (target) => {
     const baseUrl = targetBaseUrl(target, config);
     note(`[natural-language] ${target}: ${baseUrl || '(not configured)'}`);
     if (!baseUrl) {
       return { target, baseUrl, ok: false, error: 'endpoint not configured' };
+    }
+    if (agentTargets.includes(target)) {
+      // Agent targets execute: the task is posted with the agentic tool set,
+      // planned tool calls run here, and results are fed back until the target
+      // stops planning. The loop transcript is logged with the receipt.
+      const agent = await runAgentTarget(baseUrl, target, request, {
+        timeoutMs: config.timeoutMs,
+        cwd,
+        note,
+      });
+      return { target, baseUrl, ...agent.receipt, agent };
     }
     const receipt = await postChatCompletion(baseUrl, target, request, {
       timeoutMs: config.timeoutMs,
@@ -344,8 +829,10 @@ async function runNaturalLanguageMode(options) {
     reused,
   } = claimTaskDir(logDir, request);
   const results = [];
+  let failures = 0;
   for (const result of settled) {
     if (result.status === 'rejected') {
+      failures += 1;
       note(
         `[natural-language] could not get target receipt: ${result.reason.message}`
       );
@@ -371,6 +858,9 @@ async function runNaturalLanguageMode(options) {
       lines.push(
         receipt.error ? `Error: ${receipt.error}` : `Status: ${receipt.status}`
       );
+      if (receipt.agent) {
+        lines.push(...renderAgentTranscript(receipt.agent));
+      }
       if (receipt.body) {
         lines.push('', receipt.body);
       }
@@ -383,24 +873,32 @@ async function runNaturalLanguageMode(options) {
         status: receipt.status ?? null,
         error: receipt.error,
         text: responseText(receipt.body),
+        executed: receipt.agent?.executed ?? [],
       });
     } catch (error) {
       note(`[natural-language] could not write target log: ${error.message}`);
     }
   }
 
-  return { logDir, taskDir, taskName, reused, results };
+  return { logDir, taskDir, taskName, reused, results, failures };
 }
 
 module.exports = {
+  AGENT_TOOLS,
   DEFAULT_CHAT_PATH,
+  MAX_AGENT_ROUNDS,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
+  executeToolCall,
+  parseToolCallArguments,
+  postChatMessages,
   promptFolderName,
   promptMarkdown,
+  renderAgentTranscript,
   resolveLogDir,
   resolveTaskDir,
   responseText,
+  runAgentTarget,
   runNaturalLanguageMode,
   slugifyRequest,
   targetBaseUrl,

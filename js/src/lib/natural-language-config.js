@@ -18,6 +18,14 @@ const path = require('path');
 
 const KNOWN_TARGETS = Object.freeze(['formal-ai', 'qwen']);
 const DEFAULT_TARGETS = Object.freeze(['formal-ai', 'qwen']);
+// Which targets execute the task instead of only answering it. Agent targets
+// get the agentic tool set advertised: the target plans tool calls that
+// natural language mode runs in the working directory and feeds back, so
+// `$ <task>` does the work. Opt-in (empty default) because the shared golden
+// contract pins the plain question-answering request shape; operators enable
+// execution via the `agentTargets` config key or START_NL_AGENT_TARGETS.
+// Plain targets (e.g. Qwen) answer and double-check the result.
+const DEFAULT_AGENT_TARGETS = Object.freeze([]);
 // A generous request ceiling for both targets. The old 30s bound aborted qwen
 // (~19s baseline) and any complex agentic task before it could answer, so the
 // comparison stayed partial. Five minutes lets complex tasks finish; it stays
@@ -151,7 +159,7 @@ function readFileConfig(file) {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, executionMode: string}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, executionMode: string}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(configFilePath(env));
@@ -167,6 +175,10 @@ function loadNaturalLanguageConfig(env = process.env) {
     targets: parseTargets(
       env.START_NL_TARGETS,
       parseTargets(fileConfig.targets, DEFAULT_TARGETS)
+    ),
+    agentTargets: parseTargets(
+      env.START_NL_AGENT_TARGETS,
+      parseTargets(fileConfig.agentTargets, DEFAULT_AGENT_TARGETS)
     ),
     logDir: setting('START_NL_LOG_DIR', 'logDir'),
     prDir: setting('START_NL_PR_DIR', 'prDir'),
@@ -186,6 +198,7 @@ function loadNaturalLanguageConfig(env = process.env) {
 module.exports = {
   KNOWN_TARGETS,
   DEFAULT_TARGETS,
+  DEFAULT_AGENT_TARGETS,
   DEFAULT_TIMEOUT_MS,
   EXECUTION_MODES,
   DEFAULT_EXECUTION_MODE,

@@ -77,6 +77,16 @@ function createNaturalLanguageRunner(wrapperOptions, request) {
           note,
         });
         for (const result of summary.results) {
+          const executed = result.executed ?? [];
+          if (executed.length > 0) {
+            // The client-side execution record is the truth about what ran,
+            // independent of the target's final narrative.
+            const okCount = executed.filter((entry) => entry.ok).length;
+            report(
+              `[natural-language] ${result.target} executed ${executed.length} tool call(s), ` +
+                `${okCount} ok: ${executed.map((entry) => `${entry.name}${entry.ok ? '' : ' (failed)'}`).join(', ')}`
+            );
+          }
           if (result.text) {
             report(`[natural-language] ${result.target}: ${result.text}`);
           }
@@ -84,7 +94,16 @@ function createNaturalLanguageRunner(wrapperOptions, request) {
         report(
           `[natural-language] logged ${summary.results.length} target(s) into ${summary.taskDir}`
         );
-        return summary.results.length > 0 ? 0 : 1;
+        const executed = summary.results.flatMap(
+          (result) => result.executed ?? []
+        );
+        // Target-level errors (including an unconfigured endpoint) are logged
+        // receipts, not command failures — the established contract. What
+        // fails the command is a rejected target or a tool call that did not
+        // succeed, because that work was actually attempted.
+        const allOk =
+          summary.failures === 0 && executed.every((entry) => entry.ok);
+        return summary.results.length > 0 && allOk ? 0 : 1;
       } catch (error) {
         note(`[natural-language] could not save logs: ${error.message}`);
         return 1;

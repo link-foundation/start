@@ -152,6 +152,8 @@ export default [
         setInterval: 'readonly',
         clearTimeout: 'readonly',
         clearInterval: 'readonly',
+        // Web-standard globals Node/Bun expose; tests mock fetch with Response.
+        Response: 'readonly',
       },
     },
     rules: {
