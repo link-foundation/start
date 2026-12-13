@@ -11,7 +11,13 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
    10-character padded label, e.g. `│ session   <id>`, `│ exit      0`.
 
 2. **Dollar-prefixed command lines.** Every executed command is drawn as
-   `$ <command>` — one line, no other content on it.
+   `$ <command>` — one line, no other content on it. The full command is
+   printed: command lines are never truncated and never cut with an ellipsis,
+   however long the command string is. Shell tool calls render as the dollar
+   plus the command string alone — the `run_shell_command` tool name is never
+   prefixed on the line, because the dollar prefix already symbolizes running
+   the command in a shell. Read and write file calls keep their plain tool
+   labels (`$ read <path>`, `$ write <path>`).
 
 3. **One empty line before and after command output.** The command line is
    followed by one truly empty line, then the output lines, then one truly

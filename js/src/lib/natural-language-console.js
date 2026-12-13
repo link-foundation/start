@@ -77,6 +77,18 @@ const TOOL_LABELS = Object.freeze({
   create_file: 'write',
 });
 
+// Shell tool names: the dollar prefix already symbolizes running a command in
+// a shell, so the tool name is redundant and never printed on the command
+// line — the command string stands alone after the dollar.
+const SHELL_TOOL_NAMES = new Set([
+  'run_shell_command',
+  'shell',
+  'bash',
+  'exec_command',
+  'run_command',
+  'run_terminal_command',
+]);
+
 // Argument keys carrying the most meaningful value of a tool call, in
 // priority order: shell calls lead with `command`, file calls with `path`.
 const MEANINGFUL_ARG_KEYS = Object.freeze([
@@ -91,18 +103,12 @@ const MEANINGFUL_ARG_KEYS = Object.freeze([
   'content',
 ]);
 
-/**
- * Truncate text to a bounded width, marking the cut with an ellipsis. Newlines
- * collapse to spaces so the result stays a single timeline line.
- * @param {string} text - Raw text
- * @param {number} [width] - Maximum characters kept
- * @returns {string} Single-line truncated text
- */
-function truncateText(text, width = 200) {
-  const flat = String(text ?? '')
+// Flatten text to a single timeline line (newlines collapse to spaces).
+// Command lines are never truncated — the full command is always printed.
+function flattenText(text) {
+  return String(text ?? '')
     .replace(/\s+/g, ' ')
     .trim();
-  return flat.length <= width ? flat : `${flat.slice(0, width)}…`;
 }
 
 /**
@@ -163,22 +169,27 @@ function plainArgumentText(args) {
 }
 
 /**
- * The label after the dollar: the tool name plus either the raw (truncated)
- * arguments JSON or — when embedJson is false — the plain most meaningful
- * argument value with no raw JSON.
+ * The label after the dollar. Shell tool calls render as the command string
+ * alone (the dollar already symbolizes the shell, so the tool name is
+ * dropped). File calls keep their tool label. The command text is printed in
+ * full — never truncated — with newlines flattened to spaces.
  * @param {string} name - Tool name
  * @param {string|null} args - Raw arguments JSON from the tool call
  * @param {boolean} embedJson - Keep the raw JSON rendering
  * @returns {string} The rendered label
  */
 function callLabel(name, args, embedJson) {
+  if (SHELL_TOOL_NAMES.has(name)) {
+    const plain = flattenText(plainArgumentText(args));
+    return plain;
+  }
   const label = TOOL_LABELS[name] ?? name;
   if (embedJson) {
-    const argsText = truncateText(args);
+    const argsText = flattenText(args);
     return argsText && argsText !== 'null' ? `${label} ${argsText}` : label;
   }
-  const plain = plainArgumentText(args);
-  return plain ? `${label} ${truncateText(plain)}` : label;
+  const plain = flattenText(plainArgumentText(args));
+  return plain ? `${label} ${plain}` : label;
 }
 
 /**
@@ -293,10 +304,11 @@ function spacedSpeechLines(text) {
 }
 
 /**
- * Narrate one planned tool call as a dollar-prefixed command line: the tool
- * name plus either its raw (truncated) arguments JSON (embedJson true) or —
- * the default — its most meaningful argument value with no raw JSON, bounded
- * at ~200 characters.
+ * Narrate one planned tool call as a dollar-prefixed command line: shell
+ * calls draw the full command string alone (no tool name, no truncation),
+ * other tools draw their label plus either the raw arguments JSON
+ * (embedJson true) or the plain most meaningful argument value — always in
+ * full.
  * @param {string} name - Tool name
  * @param {string|null} args - Raw arguments JSON from the tool call
  * @param {{embedJson?: boolean}} [options] - Rendering options
@@ -406,7 +418,7 @@ function splitNarration(text) {
  * @returns {string[]} The result text lines, blank-lined when multi-line
  */
 function outputLines(output, embedJson) {
-  return narrationLines(output, embedJson).map((line) => truncateText(line));
+  return narrationLines(output, embedJson).map((line) => flattenText(line));
 }
 
 /**
@@ -419,7 +431,7 @@ function outputLines(output, embedJson) {
 function roundFailureLines(round, error) {
   return [
     createResultMarkerLine(1),
-    truncateText(`round ${round} failed — ${error || 'no error text'}`),
+    flattenText(`round ${round} failed — ${error || 'no error text'}`),
     createEmptyTimelineLine(),
   ];
 }
@@ -541,7 +553,7 @@ function nestedSessionFooterLines(target, ok, detail) {
 function nestedRoundFailureLines(round, error) {
   return [
     `${BRANCH_CONNECTOR} ${getResultMarker(1)}`,
-    `${NESTED_RESULT_TEXT}${truncateText(`round ${round} failed — ${error || 'no error text'}`)}`,
+    `${NESTED_RESULT_TEXT}${flattenText(`round ${round} failed — ${error || 'no error text'}`)}`,
   ];
 }
 
@@ -673,5 +685,5 @@ module.exports = {
   summaryLines,
   toolCallLine,
   toolResultLines,
-  truncateText,
+  flattenText,
 };

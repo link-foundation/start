@@ -561,7 +561,8 @@ describe('natural-language-mode runAgentTarget', () => {
       note: (message) => notes.push(message),
     });
     const joined = notes.join('\n');
-    expect(joined).toMatch(/\$ run_shell_command /);
+    expect(joined).toMatch(/\$ exit 7/);
+    expect(joined).not.toContain('run_shell_command');
     expect(joined).toContain('✗ exit 7');
     cleanup(tmp);
   });

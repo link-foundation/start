@@ -25,7 +25,7 @@ const {
   spineGuardedNote,
   toolCallLine,
   toolResultLines,
-  truncateText,
+  flattenText,
 } = require('../src/lib/natural-language-console');
 
 function tempDir() {
@@ -246,11 +246,13 @@ describe('natural-language-console rendering', () => {
 
   it('strips raw JSON by default, keeps it when embedJson is true', () => {
     expect(toolCallLine('run_shell_command', '{"command":"git status"}')).toBe(
-      '$ run_shell_command git status'
+      '$ git status'
     );
     expect(toolCallLine('read_file', '{"path":"notes.txt"}')).toBe(
       '$ read notes.txt'
     );
+    expect(toolCallLine('shell', '{"command":"pwd"}')).toBe('$ pwd');
+    expect(toolCallLine('bash', '{"command":"ls -la"}')).toBe('$ ls -la');
     expect(toolCallLine('write_file', '{"path":"a.txt","content":"x"}')).toBe(
       '$ write a.txt'
     );
@@ -261,36 +263,43 @@ describe('natural-language-console rendering', () => {
     expect(toolCallLine('read_file', '{"path":"notes.txt"}', raw)).toBe(
       '$ read {"path":"notes.txt"}'
     );
-    const long = toolCallLine(
+    // Command lines print the full command with no truncation — not even in
+    // the embedJson rendering, where the raw arguments JSON stays complete.
+    const longCommand = `gh api repos/acme/demo/pulls/1/comments --method POST -f body=${'x'.repeat(500)}`;
+    const full = toolCallLine(
+      'run_shell_command',
+      JSON.stringify({ command: longCommand })
+    );
+    expect(full).toBe(`$ ${longCommand}`);
+    expect(full).not.toContain('…');
+    const longArgs = toolCallLine(
       'write_file',
-      JSON.stringify({ content: 'x'.repeat(500) }),
+      JSON.stringify({ path: 'a.txt', content: 'x'.repeat(500) }),
       raw
     );
-    expect(long.startsWith('$ write ')).toBe(true);
-    expect(long).toContain('…');
-    expect(long.length).toBeLessThanOrEqual(214);
+    expect(longArgs.startsWith('$ write ')).toBe(true);
+    expect(longArgs).not.toContain('…');
+    expect(longArgs).toContain('x'.repeat(500));
   });
 
-  it('truncates long text to about 200 characters with an ellipsis', () => {
-    expect(truncateText('short')).toBe('short');
-    expect(truncateText('line one\nline two')).toBe('line one line two');
-    const long = truncateText('x'.repeat(500));
-    expect(long).toHaveLength(201);
-    expect(long.endsWith('…')).toBe(true);
+  it('flattens newlines but never truncates command text', () => {
+    expect(flattenText('short')).toBe('short');
+    expect(flattenText('line one\nline two')).toBe('line one line two');
+    const long = flattenText('x'.repeat(500));
+    expect(long).toHaveLength(500);
+    expect(long).not.toContain('…');
     const longResult = toolResultLines({ ok: true, output: 'y'.repeat(500) });
-    // The long output stays a single truncated line between the empty lines,
-    // with the closing marker and spine line after it.
-    expect(longResult[1].length).toBeLessThanOrEqual(201);
-    expect(longResult[1]).toContain('…');
+    // The narration line is flattened into a single line; the command line
+    // itself is never truncated.
+    expect(longResult[1]).toContain('y'.repeat(500));
+    expect(longResult[1]).not.toContain('…');
   });
 });
 
 describe('natural-language-console nested timeline style', () => {
   it('renders connectors, elbow footer and strips raw JSON', () => {
     const r = createRenderers({ timelineStyle: 'nested' });
-    expect(r.call('run_shell_command', '{"command":"ls"}')).toBe(
-      '├─ $ run_shell_command ls'
-    );
+    expect(r.call('run_shell_command', '{"command":"ls"}')).toBe('├─ $ ls');
     expect(r.result({ ok: true, output: 'out' })).toEqual([
       '│    ',
       '│    out',
@@ -594,7 +603,7 @@ describe('natural-language-console issue-96 timeline spacing', () => {
       '│ agent     formal-ai',
       '│ endpoint  http://formal-ai.test/v1',
       '│',
-      '$ run_shell_command echo a.lino',
+      '$ echo a.lino',
       '',
       'a.lino',
       '',

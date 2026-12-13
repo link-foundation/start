@@ -86,6 +86,16 @@ describe('output-blocks module', () => {
       expect(drawn).toEqual(['✓', '│', '', 'done', '', '│', '$ ls']);
     });
 
+    it('renders shell command lines as dollar plus the command string', () => {
+      // The dollar prefix already symbolizes the shell, so shell tool calls
+      // carry no tool-name prefix — just `$ <command>`, in full.
+      const longCommand = `gh api repos/acme/demo/pulls/1/comments --method POST -f body=${'x'.repeat(500)}`;
+      const line = createCommandLine(longCommand);
+      expect(line).toBe(`$ ${longCommand}`);
+      expect(line).not.toContain('…');
+      expect(line).not.toContain('run_shell_command');
+    });
+
     it('adds no extra line when the previous line is already a spine line', () => {
       const drawn = [];
       const guarded = createSpineGuardedNote((line) => drawn.push(line));
