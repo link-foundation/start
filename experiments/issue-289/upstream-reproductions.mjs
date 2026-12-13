@@ -16,13 +16,17 @@ import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../../js/src/bin/cli.js', import.meta.url));
 
-async function reproducePtyByteLoss() {
-  const { openTerminal } = await import(
+async function loadCommandStream() {
+  return import(
     Bun.resolveSync(
       'command-stream',
       fileURLToPath(new URL('../../js', import.meta.url))
     )
   );
+}
+
+async function reproducePtyByteLoss() {
+  const { openTerminal } = await loadCommandStream();
   const child = ['python3', '-c', 'import os; os.write(1, b"BEGIN\\xffEND")'];
   const expected = '424547494eff454e44';
   const session = await openTerminal({
@@ -68,6 +72,49 @@ async function reproducePtyByteLoss() {
     assert.equal(commandStream.pid, null);
   } finally {
     direct.terminal.close();
+  }
+}
+
+async function verifyPtyBytesAndPid() {
+  const { openTerminal } = await loadCommandStream();
+  const child = [
+    'python3',
+    '-c',
+    [
+      'import os, tty',
+      'tty.setraw(0)',
+      'os.write(1, str(os.getpid()).encode() + b"\\n")',
+      'os.write(1, os.read(0, 1))',
+    ].join('\n'),
+  ];
+  const chunks = [];
+  const { promise: ready, resolve: onReady } = Promise.withResolvers();
+  const settings = { cols: 80, rows: 24 };
+  const session = await openTerminal({
+    file: child[0],
+    args: child.slice(1),
+    ...settings,
+    recording: false,
+    autoReply: false,
+    timeoutMilliseconds: 2000,
+    onOutputBytes(bytes) {
+      chunks.push(Buffer.from(bytes));
+      if (bytes.includes(10)) {
+        onReady(true);
+      }
+    },
+  });
+  try {
+    assert.ok(await Promise.race([ready, session.exited.then(() => false)]));
+    session.process.writeBytes(Uint8Array.of(255));
+    const result = await session.exited;
+    assert.equal(result.exitCode, 0);
+    const bytes = Buffer.concat(chunks);
+    assert.equal(bytes.subarray(0, -2).toString(), String(session.process.pid));
+    assert.equal(bytes.subarray(-2).toString('hex'), '0aff');
+    console.log(JSON.stringify({ pid: session.process.pid, byte: bytes.at(-1) }));
+  } finally {
+    await session.dispose();
   }
 }
 
@@ -685,6 +732,9 @@ switch (process.argv[2]) {
   case 'pty-bytes':
     await reproducePtyByteLoss();
     break;
+  case 'pty-bytes-and-pid':
+    await verifyPtyBytesAndPid();
+    break;
   case 'docker-detach-status':
     await reproduceDockerDetachStatus();
     break;
@@ -716,7 +766,7 @@ switch (process.argv[2]) {
     break;
   default:
     console.error(
-      'Choose codec-comments, bun-node-version, command-stream, docker-detach-status, formal-ai-preservation, linked-records, pty-bytes, shadow-live-read, stacked-screen, stacked-screen-docker, stacked-screen-nine, or stacked-mixed.'
+      'Choose codec-comments, bun-node-version, command-stream, docker-detach-status, formal-ai-preservation, linked-records, pty-bytes, pty-bytes-and-pid, shadow-live-read, stacked-screen, stacked-screen-docker, stacked-screen-nine, or stacked-mixed.'
     );
     process.exitCode = 2;
 }
