@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   verifyDockerRuntime,
@@ -586,13 +586,22 @@ async function verifyExecutionControls(implementation, context) {
     const cli = argv.map((arg) => (arg.includes(' ') ? `"${arg}"` : arg));
     assertReferenceExists({ file: 'README.md', text: `$ ${cli.join(' ')}\n` });
   }
+  const stopTimeout = '120';
+  assertReferenceExists({
+    file: 'README.md',
+    text: `$ -i docker -d --stop-timeout ${stopTimeout} -- my-task-with-cleanup\n`,
+  });
 
   const name = commands.attach[1];
   const id = commands.stop[1];
   const owner = `start-doc-${process.pid}-${implementation}`;
   const scoped = {
     ...context,
-    env: { ...context.env, START_APP_FOLDER: join(context.cwd, 'controls') },
+    env: {
+      ...context.env,
+      START_APP_FOLDER: join(context.cwd, 'controls'),
+      START_DOCKER_STOP_TIMEOUT: '5',
+    },
   };
   const run = (argv) => runCommand(implementation, argv, scoped);
   const docker = (argv) =>
@@ -624,6 +633,8 @@ async function verifyExecutionControls(implementation, context) {
       '-i',
       'docker',
       '-d',
+      '--stop-timeout',
+      stopTimeout,
       '-k',
       '--keep-container',
       '--label',
@@ -642,6 +653,8 @@ async function verifyExecutionControls(implementation, context) {
     ]);
     const container = inspect('{{.Id}}');
     const initialPid = inspect('{{.State.Pid}}');
+    assert.equal(inspect('{{.Config.StopTimeout}}'), stopTimeout);
+    assert.equal(status().options.stopTimeout, Number(stopTimeout));
 
     const paused = run(commands.pause);
     assert.match(paused, /^ {2}status paused$/m);
@@ -669,13 +682,17 @@ async function verifyExecutionControls(implementation, context) {
     assert.equal(inspect('{{.Id}}'), container);
     assert.equal(inspect('{{.State.Pid}}'), initialPid);
     assert.equal(inspect('{{.State.Running}}'), 'true');
-    report(commands.stop, /^ {2}status signal-sent$/m);
+    const stopped = run(commands.stop);
+    assert.match(stopped, /^ {2}status signal-sent$/m);
+    assert.match(stopped, /^ {2}stopTimeout 120$/m);
     assert.equal(inspect('{{.State.Running}}'), 'false');
     assert.equal(inspect('{{.State.ExitCode}}'), '0');
 
     report(commands.resume, /^ {2}mode docker-start$/m);
     assert.equal(inspect('{{.Id}}'), container);
+    assert.equal(inspect('{{.Config.StopTimeout}}'), stopTimeout);
     assert.equal(status().status, 'executing');
+    assert.equal(status().options.stopTimeout, Number(stopTimeout));
     report(commands.resumeAll, /^ {4}action reattached$/m);
 
     const followed = await withAttachedTerminal(

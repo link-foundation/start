@@ -74,8 +74,8 @@ JavaScript and Rust CLIs.
 For direct commands with piped input or output, use `--use-command-stream` or
 `START_USE_COMMAND_STREAM=1` to select the command-stream backend in either
 edition. Start keeps standard output and standard error separate and records
-both in the execution log. The same opt-in selects command-stream to launch
-Screen and tmux in attached and detached sessions.
+both in the execution log. The same opt-in selects command-stream for Screen
+and tmux, SSH without a caller terminal, and detached Docker launches.
 
 ### Natural Language Commands (Aliases)
 
