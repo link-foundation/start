@@ -11,7 +11,7 @@ const evidence = fileURLToPath(
 );
 const readEvidence = (file) =>
   gunzipSync(
-    execFileSync('tar', ['-xOf', evidence, file], {
+    execFileSync('tar', ['-xOf', evidence, '--', file], {
       maxBuffer: 16 * 1024 * 1024,
     })
   ).toString();
@@ -29,7 +29,7 @@ const testPath = /^(js\/test\/|rust\/tests\/|parity\/fixtures\/)/;
 const artifactPath =
   /^(\.github\/|docs\/|examples\/|experiments\/|lib\/)|\.md$/i;
 const testCache = new Map();
-const ciLog = 'corrected-ci-49094274748.log.gz';
+const [ciLog = 'corrected-ci-49094274748.log.gz'] = process.argv.slice(2);
 const observedTests = new Map();
 const namedIssueResults = new Map();
 
@@ -152,6 +152,9 @@ function currentPath(path) {
 }
 
 indexResults();
+if (observedTests.size === 0) {
+  throw new Error(`No JavaScript or Rust test results found in ${ciLog}`);
+}
 
 for (const pull of pulls) {
   const sha = pull.mergeCommit.oid;
