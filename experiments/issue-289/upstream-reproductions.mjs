@@ -25,6 +25,36 @@ async function loadCommandStream() {
   );
 }
 
+async function reproducePipedProcessGroup() {
+  assert.equal(process.platform, 'linux');
+  const { exec, command } = await loadCommandStream();
+  const file = 'ps';
+  const args = ['-o', 'pgid=', '-p'];
+  const groupOf = (pid) =>
+    Number(execFileSync(file, [...args, String(pid)], { encoding: 'utf8' }));
+  const parentGroup = groupOf(process.pid);
+  const code = 'ps -o pgid= -p "$$"';
+  const nativeGroup = Number(execFileSync('/bin/sh', ['-c', code]));
+  const syncGroup = Number(
+    String(command('/bin/sh', '-c', code).sync({ mirror: false }).stdout)
+  );
+  const result = await exec('/bin/sh', ['-c', code], {
+    stdin: 'inherit',
+    interactive: true,
+    detached: false,
+    capture: true,
+    mirror: false,
+    timeout: 2000,
+  });
+  const asyncGroup = Number(String(result.stdout));
+  assert.equal(result.code, 0);
+  assert.equal(nativeGroup, parentGroup);
+  assert.equal(syncGroup, parentGroup);
+  assert.ok(asyncGroup > 0);
+  assert.notEqual(asyncGroup, parentGroup);
+  console.log(JSON.stringify({ parentGroup, nativeGroup, syncGroup, asyncGroup }));
+}
+
 async function reproducePtyByteLoss() {
   const { openTerminal } = await loadCommandStream();
   const child = ['python3', '-c', 'import os; os.write(1, b"BEGIN\\xffEND")'];
@@ -735,6 +765,9 @@ switch (process.argv[2]) {
   case 'pty-bytes-and-pid':
     await verifyPtyBytesAndPid();
     break;
+  case 'piped-process-group':
+    await reproducePipedProcessGroup();
+    break;
   case 'docker-detach-status':
     await reproduceDockerDetachStatus();
     break;
@@ -766,7 +799,7 @@ switch (process.argv[2]) {
     break;
   default:
     console.error(
-      'Choose codec-comments, bun-node-version, command-stream, docker-detach-status, formal-ai-preservation, linked-records, pty-bytes, pty-bytes-and-pid, shadow-live-read, stacked-screen, stacked-screen-docker, stacked-screen-nine, or stacked-mixed.'
+      'Choose codec-comments, bun-node-version, command-stream, docker-detach-status, formal-ai-preservation, linked-records, piped-process-group, pty-bytes, pty-bytes-and-pid, shadow-live-read, stacked-screen, stacked-screen-docker, stacked-screen-nine, or stacked-mixed.'
     );
     process.exitCode = 2;
 }
