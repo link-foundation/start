@@ -11,7 +11,8 @@
  */
 
 import { resolveChildExitCode } from './exit-reason.js';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 // Debug mode from environment
 const DEBUG =
@@ -33,8 +34,21 @@ async function getCommandStream() {
 }
 
 /** Launch a multiplexer with its complete shell script as a single argument. */
-async function launchMultiplexer(file, args, { useCommandStream, env } = {}) {
+async function launchMultiplexer(
+  file,
+  args,
+  { useCommandStream, env, interactive = false } = {}
+) {
   if (!useCommandStream) {
+    if (interactive) {
+      return new Promise((resolve, reject) => {
+        const child = spawn(file, args, { env, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('close', (code, signal) => {
+          resolve(resolveChildExitCode(code, signal));
+        });
+      });
+    }
     const result = spawnSync(file, args, {
       env,
       stdio: 'inherit',
@@ -44,19 +58,41 @@ async function launchMultiplexer(file, args, { useCommandStream, env } = {}) {
     }
     return resolveChildExitCode(result.status, result.signal);
   }
-  const { exec } = await getCommandStream();
+  const { command, exec } = await getCommandStream();
   if (DEBUG) {
     console.error(`[command-stream] Launching ${file}`);
   }
-  const result = await exec(file, args, {
+  const options = {
     env,
-    stdin: 'ignore',
+    interactive,
+    stdin: interactive ? 'inherit' : 'ignore',
     stdout: 'inherit',
     stderr: 'inherit',
     mirror: false,
     capture: false,
-  });
+  };
+  // The asynchronous command-stream launcher checks all three descriptors
+  // for a terminal. The synchronous exact-argv path also supports redirects.
+  const result =
+    interactive && !process.stderr.isTTY
+      ? command(file, ...args).sync(options)
+      : await exec(file, args, options);
   return resolveChildExitCode(result.code);
+}
+
+/** Execute inside a caller-owned PTY, with the three terminal FDs inherited. */
+function multiplexerTerminalArgs(file, args, useCommandStream) {
+  return useCommandStream
+    ? [process.execPath, fileURLToPath(import.meta.url), file, ...args]
+    : [file, ...args];
+}
+
+if (import.meta.main) {
+  const [, , file, ...args] = process.argv;
+  process.exitCode = await launchMultiplexer(file, args, {
+    useCommandStream: true,
+    interactive: true,
+  });
 }
 
 /**
@@ -291,6 +327,7 @@ async function runWithHandlers(command, handlers = {}, options = {}) {
 export {
   getCommandStream,
   launchMultiplexer,
+  multiplexerTerminalArgs,
   outputText,
   execCommand,
   execCommandAsync,

@@ -12,6 +12,7 @@
     "executionMode": "command-stream",
     "multiplexers": {
       "backends": ["screen", "tmux"],
+      "diagnosticPrefix": "[command-stream] Launching ",
       "cases": [
         { "options": [], "environment": "0", "selected": false },
         {

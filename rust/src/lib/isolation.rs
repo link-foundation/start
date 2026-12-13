@@ -78,8 +78,10 @@ pub struct IsolationOptions {
     pub endpoint: Option<String>,
     /// Run in detached mode
     pub detached: bool,
-    /// Use command-stream for detached multiplexer launches.
+    /// Use command-stream for multiplexer launches.
     pub use_command_stream: bool,
+    /// Start CLI executable for command-stream launches inside a native PTY.
+    pub multiplexer_launcher: Option<PathBuf>,
     /// User to run command as
     pub user: Option<String>,
     /// Keep environment alive after command exits
@@ -132,6 +134,7 @@ impl Default for IsolationOptions {
             endpoint: None,
             detached: false,
             use_command_stream: false,
+            multiplexer_launcher: None,
             user: None,
             keep_alive: false,
             auto_remove_docker_container: false,
@@ -466,12 +469,7 @@ fn run_tmux_command(
         }
     } else {
         // Attached mode
-        let output = run_attached_tmux(
-            &session_name,
-            &effective_command,
-            options.log_path.as_deref(),
-            options.use_command_stream,
-        );
+        let output = run_attached_tmux(&session_name, &effective_command, options);
 
         match output {
             Ok(code) => IsolationResult {
@@ -497,8 +495,7 @@ fn run_tmux_command(
 fn run_attached_tmux(
     session: &str,
     command: &str,
-    log: Option<&std::path::Path>,
-    use_command_stream: bool,
+    options: &IsolationOptions,
 ) -> std::io::Result<i32> {
     use crate::exit_reason::child_status_code;
     use crate::interactive_terminal;
@@ -508,7 +505,7 @@ fn run_attached_tmux(
     let code = dir.path().join("code");
     let drained = dir.path().join("drained");
     let temporary_log = dir.path().join("output");
-    let log = log.unwrap_or(&temporary_log);
+    let log = options.log_path.as_deref().unwrap_or(&temporary_log);
     let offset = std::fs::metadata(log).map_or(0, |info| info.len());
     let pipe = format!(
         "cat >> {}; : > {}",
@@ -526,25 +523,31 @@ fn run_attached_tmux(
             .and_then(|code| code.trim().parse().ok())
     };
     if !interactive_terminal::available() {
-        let fallback =
-            run_tmux_without_terminal(session, &pane, &pipe, log, &drained, use_command_stream)?;
+        let fallback = run_tmux_without_terminal(
+            session,
+            &pane,
+            &pipe,
+            log,
+            &drained,
+            options.use_command_stream,
+        )?;
         return Ok(read_code().unwrap_or(fallback));
     }
     let command = format!(
         "tmux set-option status off; tmux pipe-pane {}; {pane}",
         shell_quote(&pipe)
     );
-    let status = interactive_terminal::run(
+    let status = interactive_terminal::run_multiplexer(
         Command::new("tmux").args(["new-session", "-s", session, &command]),
-        None,
-        Some(interactive_terminal::FrameLog {
+        interactive_terminal::FrameLog {
             path: log.to_path_buf(),
             offset,
             pipe_completion: Some(interactive_terminal::PipeCompletion {
                 exit_file: code.clone(),
                 drained_file: drained,
             }),
-        }),
+        },
+        options.multiplexer_launcher.as_deref(),
     )?;
     Ok(read_code().unwrap_or_else(|| child_status_code(status)))
 }
@@ -966,7 +969,7 @@ pub use isolation_shell::{
     to_shell_words, ShellQuotingStyle,
 };
 
-fn is_debug() -> bool {
+pub(super) fn is_debug() -> bool {
     env::var("START_DEBUG").is_ok_and(|v| v == "1" || v == "true")
 }
 

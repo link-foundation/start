@@ -6,7 +6,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { generateSessionName } from './args-parser.js';
-import { launchMultiplexer } from './command-stream.js';
+import {
+  launchMultiplexer,
+  multiplexerTerminalArgs,
+} from './command-stream.js';
 import {
   hasInteractiveTerminal,
   spawnInteractiveTerminal,
@@ -529,8 +532,12 @@ async function runInTmux(command, options = {}) {
         const paneCommand =
           `tmux set-option status off; tmux pipe-pane ${shellQuote(`cat >> ${shellQuote(paneLog)}; : > ${shellQuote(drainedFile)}`)}; ` +
           `( ${effectiveCommand}\n); printf '%s\\n' $? > ${shellQuote(exitFile)}`;
-        const args = ['new-session', '-s', sessionName, paneCommand];
-        child = await spawnInteractiveTerminal('tmux', args, {
+        const [file, ...args] = multiplexerTerminalArgs(
+          'tmux',
+          ['new-session', '-s', sessionName, paneCommand],
+          options.useCommandStream
+        );
+        child = await spawnInteractiveTerminal(file, args, {
           frameLog: {
             path: paneLog,
             start: offset,

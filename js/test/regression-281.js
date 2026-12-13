@@ -26,6 +26,7 @@ const hasScreen = (binary) => {
 };
 const python =
   process.platform !== 'win32' && available('python3', '--version');
+const multiplexer = contracts['command-stream'].multiplexers;
 
 describe('issues #277–279: resume and exit evidence', () => {
   it('only uses a snapshot when the operation requires it', () => {
@@ -147,9 +148,16 @@ describe('issue #280: interactive command in a real caller terminal', () => {
     },
     30000
   );
-  for (const [mode, enabled, args, script, screenBinary] of [
+  for (const [mode, enabled, args, script, screenBinary, launch] of [
     ['direct', true, [], app],
     ['screen', hasScreen(screen), ['-i', 'screen'], app, screen],
+    [
+      'screen with redirected stderr',
+      hasScreen(screen),
+      ['-i', 'screen'],
+      app,
+      screen,
+    ],
     [
       'macOS system Screen',
       process.platform === 'darwin' &&
@@ -174,19 +182,52 @@ describe('issue #280: interactive command in a real caller terminal', () => {
       ],
       '/fixture/tui.sh',
     ],
-  ]) {
+  ].flatMap(([mode, enabled, args, script, screenBinary]) => {
+    let launches = multiplexer.cases.slice(0, 1);
+    if (mode === 'screen with redirected stderr') {
+      launches = multiplexer.cases.filter(({ options }) => options.length > 0);
+    } else if (multiplexer.backends.includes(args[1])) {
+      launches = multiplexer.cases;
+    }
+    return launches.map((launch) => [
+      mode,
+      enabled,
+      args,
+      script,
+      screenBinary,
+      launch,
+    ]);
+  })) {
+    const backend = args[1];
+    const selector = launch.options.length ? 'flag' : 'environment variable';
+    const suffix = launch.selected
+      ? ` with the command-stream ${selector}`
+      : '';
     it.skipIf(!python || !enabled)(
-      `preserves the live viewport, input and final frame in ${mode}`,
+      `preserves the live viewport, input and final frame in ${mode}${suffix}`,
       () => {
         // Keep Screen and tmux socket paths below the Unix socket length limit.
         const root = fs.mkdtempSync('/tmp/start-pty-');
         const transcript = path.join(root, 'transcript.log');
+        const redirected = mode === 'screen with redirected stderr';
+        const stderrLog = path.join(root, 'stderr.log');
+        const launcher = redirected
+          ? [
+              'sh',
+              '-c',
+              'log=$1; shift; exec "$@" 2>"$log"',
+              'start',
+              stderrLog,
+            ]
+          : [];
         const env = {
           ...process.env,
           START_APP_FOLDER: path.join(root, 'app'),
           START_LOG_DIR: path.join(root, 'logs'),
           START_DISABLE_AUTO_ISSUE: '1',
           START_DISABLE_LOG_UPLOAD: '1',
+          START_DEBUG: multiplexer.backends.includes(backend) ? '1' : '0',
+          START_USE_COMMAND_STREAM: launch.environment,
           TMUX_TMPDIR: root,
           SCREENDIR: path.join(root, 'screen-sockets'),
         };
@@ -219,8 +260,10 @@ describe('issue #280: interactive command in a real caller terminal', () => {
               '--transcript',
               transcript,
               '--',
+              ...launcher,
               process.execPath,
               cli,
+              ...launch.options,
               ...args,
               '--',
               'env',
@@ -237,6 +280,9 @@ describe('issue #280: interactive command in a real caller terminal', () => {
               result.error?.stack,
               result.stdout,
               result.stderr,
+              redirected && fs.existsSync(stderrLog)
+                ? fs.readFileSync(stderrLog, 'utf8')
+                : '',
               fs.existsSync(transcript)
                 ? fs.readFileSync(transcript, 'utf8').slice(-4000)
                 : '',
@@ -246,6 +292,14 @@ describe('issue #280: interactive command in a real caller terminal', () => {
             assert.match(
               fs.readFileSync(transcript, 'utf8'),
               /Screen test client changed terminal mode/
+            );
+          }
+          if (multiplexer.backends.includes(backend)) {
+            assert.equal(
+              fs
+                .readFileSync(redirected ? stderrLog : transcript, 'utf8')
+                .includes(`${multiplexer.diagnosticPrefix}${backend}`),
+              launch.selected
             );
           }
         } finally {
@@ -260,7 +314,6 @@ describe('issue #280: interactive command in a real caller terminal', () => {
   }
 });
 
-const multiplexer = contracts['command-stream'].multiplexers;
 for (const backend of multiplexer.backends) {
   const found =
     backend === 'screen' ? hasScreen(screen) : available('tmux', '-V');
@@ -302,7 +355,7 @@ for (const backend of multiplexer.backends) {
           );
           assert.equal(status, multiplexer.exitCode, stdout + stderr);
           assert.equal(
-            stderr.includes(`[command-stream] Launching ${backend}`),
+            stderr.includes(`${multiplexer.diagnosticPrefix}${backend}`),
             selected
           );
           assert.ok(stdout.split(/\r?\n/).includes(multiplexer.output));

@@ -111,6 +111,11 @@ fn env_bool(name: &str) -> bool {
 }
 
 fn main() {
+    use start_command::interactive_terminal::{multiplexer_client, MULTIPLEXER_CLIENT_FLAG};
+    let mut raw_args = env::args_os().skip(1);
+    if raw_args.next().as_deref() == Some(MULTIPLEXER_CLIENT_FLAG.as_ref()) {
+        process::exit(multiplexer_client(raw_args));
+    }
     // Set up signal handlers for graceful cleanup on interruption
     setup_signal_handlers();
 
@@ -550,6 +555,11 @@ fn run_with_isolation(
             endpoint: wrapper_options.endpoint.clone(),
             detached: mode == "detached",
             use_command_stream,
+            multiplexer_launcher: if use_command_stream {
+                env::current_exe().ok()
+            } else {
+                None
+            },
             user: created_user.clone(),
             keep_alive: wrapper_options.keep_alive,
             auto_remove_docker_container: wrapper_options.auto_remove_docker_container,

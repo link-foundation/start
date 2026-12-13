@@ -1,8 +1,7 @@
 /** Screen-specific isolation helpers extracted from isolation.js */
 
-import { execSync, spawn } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { launchMultiplexer } from './command-stream.js';
 import {
@@ -160,7 +159,7 @@ function isScreenRunFinished(listed, exitCodeReady, unlistedPolls) {
  * @param {string|null} logPath - Log file to append to (optional)
  * @param {object|null} env - Extra environment, e.g. START_* (optional)
  * @param {boolean} managedCompletion - A session deadline controls completion
- * @param {boolean} useCommandStream - Use command-stream for detached launches
+ * @param {boolean} useCommandStream - Use command-stream to launch Screen
  * @returns {Promise<{success: boolean, sessionName: string, message: string, output: string, exitCode: number}>}
  */
 function runScreenWithLogCapture(
@@ -369,45 +368,41 @@ function runScreenWithLogCapture(
       const screenEnv = { ...process.env, ...env };
       if (interactive) {
         const restoreSettings = saveTerminalSettings();
-        try {
-          // Screen handles resize directly. Restore the caller's settings
-          // independently of the client's terminal cleanup.
-          const child = spawn('screen', screenArgs, {
-            env: screenEnv,
-            stdio: 'inherit',
-          });
-          process.once('exit', restoreSettings);
-          let launchError;
-          child.once('error', (error) => {
-            launchError = error;
-          });
-          child.once('close', async (clientCode, signal) => {
+        // Screen handles resize directly. Restore the caller's terminal modes
+        // independently of the client's teardown.
+        process.once('exit', restoreSettings);
+        launchMultiplexer('screen', screenArgs, {
+          useCommandStream,
+          env: screenEnv,
+          interactive: true,
+        })
+          .then(async (clientCode) => {
             process.off('exit', restoreSettings);
             restoreSettings();
-            if (!launchError) {
-              await restoreTerminalFrame({
-                path: logFile,
-                start: logStartOffset,
-              });
-            }
-            const signalNumber = os.constants.signals[signal];
-            const exitCode = readExitCode(
-              clientCode ?? (signalNumber ? 128 + signalNumber : 1)
-            );
-            cleanupTempFiles();
-            resolve({
+            await restoreTerminalFrame({
+              path: logFile,
+              start: logStartOffset,
+            });
+            const exitCode = readExitCode(clientCode);
+            return {
               success: exitCode === 0,
               sessionName,
-              message:
-                launchError?.message ||
-                `Screen session "${sessionName}" exited with code ${exitCode}`,
+              message: `Screen session "${sessionName}" exited with code ${exitCode}`,
               exitCode,
-            });
-          });
-        } catch (error) {
-          cleanupTempFiles();
-          throw error;
-        }
+            };
+          })
+          .catch((error) => {
+            process.off('exit', restoreSettings);
+            restoreSettings();
+            return {
+              success: false,
+              sessionName,
+              message: error.message,
+              exitCode: 1,
+            };
+          })
+          .finally(cleanupTempFiles)
+          .then(resolve);
         return;
       }
 

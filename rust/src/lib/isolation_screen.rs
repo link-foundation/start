@@ -204,14 +204,14 @@ pub fn run_screen_with_log_capture(
         .args(&screen_args)
         .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
     if interactive {
-        let client = crate::interactive_terminal::run(
+        let client = crate::interactive_terminal::run_multiplexer(
             &mut screen,
-            None,
-            Some(crate::interactive_terminal::FrameLog {
+            crate::interactive_terminal::FrameLog {
                 path: log_file.clone(),
                 offset: log_start_offset as u64,
                 pipe_completion: None,
-            }),
+            },
+            options.multiplexer_launcher.as_deref(),
         );
         let code = fs::read_to_string(&exit_code_file)
             .ok()

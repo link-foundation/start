@@ -286,6 +286,7 @@ pub fn build_launch_options(record: &ExecutionRecord) -> IsolationOptions {
         endpoint: record_option(record, "endpoint").map(str::to_string),
         detached: true,
         use_command_stream: record_flag(record, "useCommandStream"),
+        multiplexer_launcher: None,
         user: record_option(record, "user").map(str::to_string),
         keep_alive: record_flag(record, "keepAlive"),
         auto_remove_docker_container: record_flag(record, "autoRemoveDockerContainer"),

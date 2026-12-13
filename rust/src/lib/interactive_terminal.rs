@@ -464,3 +464,56 @@ pub fn run(
     let _ = (log, frame_log);
     command.status()
 }
+
+pub const MULTIPLEXER_CLIENT_FLAG: &str = "__start-multiplexer-client";
+
+/// Keep the native PTY byte relay, with command-stream inheriting its slave.
+pub fn run_multiplexer(
+    command: &mut std::process::Command,
+    frame_log: FrameLog,
+    launcher: Option<&std::path::Path>,
+) -> std::io::Result<std::process::ExitStatus> {
+    let Some(launcher) = launcher else {
+        return run(command, None, Some(frame_log));
+    };
+    let mut client = std::process::Command::new(launcher);
+    client
+        .arg(MULTIPLEXER_CLIENT_FLAG)
+        .arg(command.get_program())
+        .args(command.get_args());
+    for (name, value) in command.get_envs() {
+        match value {
+            Some(value) => client.env(name, value),
+            None => client.env_remove(name),
+        };
+    }
+    if let Some(dir) = command.get_current_dir() {
+        client.current_dir(dir);
+    }
+    run(&mut client, None, Some(frame_log))
+}
+
+/// Invoke the real multiplexer inside a PTY already established by Start.
+pub fn multiplexer_client(mut args: impl Iterator<Item = std::ffi::OsString>) -> i32 {
+    use command_stream::{CommandBuilder, CommandStdio, StdinOption};
+
+    let Some(file) = args.next() else {
+        return 2;
+    };
+    if crate::isolation::is_debug() {
+        crate::eprintln!("[command-stream] Launching {}", file.to_string_lossy());
+    }
+    match CommandBuilder::new(file)
+        .args(args)
+        .stdin(StdinOption::Inherit)
+        .stdout(CommandStdio::Inherit)
+        .stderr(CommandStdio::Inherit)
+        .run_sync()
+    {
+        Ok(result) => result.code,
+        Err(error) => {
+            crate::eprintln!("Failed to start multiplexer: {}", error);
+            1
+        }
+    }
+}
