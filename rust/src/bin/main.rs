@@ -604,7 +604,7 @@ fn run_with_isolation(
         append_log_file(&log_file_path, &create_log_footer(&end_time, exit_code));
     }
 
-    // Update execution record: detached keeps "executing" (resolved at query time)
+    // A successfully detached launch remains executing until the backend finishes.
     if let Some(ref store) = execution_store {
         execution_record
             .options
@@ -621,7 +621,7 @@ fn run_with_isolation(
                 serde_json::Value::String(container_id),
             );
         }
-        if mode != "detached" {
+        if mode != "detached" || !result.success {
             execution_record.complete(exit_code);
             if result.timed_out {
                 execution_record.status = start_command::execution_store::ExecutionStatus::TimedOut;

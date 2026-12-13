@@ -7,6 +7,8 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
   isCommandAvailable,
@@ -26,11 +28,77 @@ import {
   isInteractiveShellCommand,
 } from '../src/lib/isolation.js';
 import { isDockerAvailable } from '../src/lib/docker-utils.js';
-import { execSync } from 'node:child_process';
+import { execSync, spawnSync } from 'node:child_process';
 import {
   SCREEN_UNLISTED_GRACE_POLLS,
   isScreenRunFinished,
 } from '../src/lib/screen-isolation.js';
+
+it(
+  'records a failed detached SSH launch with the client exit status',
+  {
+    skip: process.platform === 'win32',
+  },
+  () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'start-detached-ssh-'));
+    try {
+      writeFileSync(path.join(cwd, 'ssh'), '#!/bin/sh\nexit 255\n', {
+        mode: 0o700,
+      });
+      const env = {
+        ...process.env,
+        PATH: `${cwd}${path.delimiter}${process.env.PATH}`,
+        START_APP_FOLDER: path.join(cwd, 'app'),
+        START_LOG_DIR: path.join(cwd, 'logs'),
+        START_DISABLE_AUTO_ISSUE: '1',
+        START_DISABLE_LOG_UPLOAD: '1',
+        START_SHADOW_MODE: '0',
+      };
+      delete env.START_EXECUTION_ID;
+      delete env.START_ATTEMPT;
+      const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
+      const run = (args) =>
+        spawnSync(process.execPath, [cli, ...args], {
+          cwd,
+          env,
+          encoding: 'utf8',
+        });
+      const launch = run([
+        '--isolated',
+        'ssh',
+        '--detached',
+        '--endpoint',
+        'user@127.0.0.1',
+        '--session',
+        'offline-ssh',
+        '--shell',
+        'sh',
+        '--',
+        'echo',
+        'hello',
+      ]);
+      assert.strictEqual(launch.status, 255, launch.stdout + launch.stderr);
+      assert.ok(
+        !launch.stdout.includes('Command started in detached SSH session')
+      );
+      const query = run(['--list', '--running', '--output-format', 'json']);
+      assert.strictEqual(query.status, 0, query.stderr);
+      assert.deepStrictEqual(JSON.parse(query.stdout).executions, []);
+      const result = run([
+        '--status',
+        'offline-ssh',
+        '--output-format',
+        'json',
+      ]);
+      assert.strictEqual(result.status, 0, result.stderr);
+      const record = JSON.parse(result.stdout);
+      assert.strictEqual(record.status, 'executed');
+      assert.strictEqual(record.exitCode, 255);
+    } finally {
+      rmSync(cwd, { force: true, recursive: true });
+    }
+  }
+);
 
 describe('Isolation Module', () => {
   describe('wrapCommandWithUser', () => {

@@ -696,10 +696,17 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
                 ),
                 ..Default::default()
             },
-            _ => IsolationResult {
+            Ok(status) => IsolationResult {
                 success: false,
                 session_name: Some(session_name),
-                message: "Failed to start SSH session".to_string(),
+                message: format!("Failed to start detached SSH session on {endpoint} ({status})"),
+                exit_code: Some(crate::exit_reason::child_status_code(status)),
+                ..Default::default()
+            },
+            Err(error) => IsolationResult {
+                success: false,
+                session_name: Some(session_name),
+                message: format!("Failed to start SSH: {error}"),
                 ..Default::default()
             },
         }

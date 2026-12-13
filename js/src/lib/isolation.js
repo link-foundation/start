@@ -59,6 +59,7 @@ import { runTimedTerminal, runTimedSsh } from './execution-deadline.js';
 import { runInDocker as runInDockerContainer } from './docker-isolation.js';
 import { buildNextLevelCommand } from './command-builder.js';
 import * as identity from './execution-env.js';
+import { resolveChildExitCode } from './exit-reason.js';
 
 // Debug mode from environment
 const DEBUG =
@@ -664,6 +665,15 @@ async function runInSsh(command, options = {}) {
 
       if (result.error) {
         throw result.error;
+      }
+      const exitCode = resolveChildExitCode(result.status, result.signal);
+      if (exitCode !== 0) {
+        return {
+          success: false,
+          sessionName,
+          message: `Failed to start detached SSH session on ${sshTarget} (exit ${exitCode})`,
+          exitCode,
+        };
       }
 
       return Promise.resolve({

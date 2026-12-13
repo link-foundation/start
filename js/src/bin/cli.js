@@ -584,7 +584,7 @@ async function runWithIsolation(
     appendLogFile(logFilePath, createLogFooter(endTime, exitCode));
   }
 
-  // Update execution record: detached keeps "executing" (resolved at query time)
+  // A successfully detached launch remains executing until the backend finishes.
   if (executionRecord && store) {
     executionRecord.options.launchPending = false;
     if (result.diagnostics) {
@@ -594,7 +594,7 @@ async function runWithIsolation(
     if (result.containerId) {
       executionRecord.options.containerId = result.containerId;
     }
-    if (mode !== 'detached') {
+    if (mode !== 'detached' || !result.success) {
       executionRecord.complete(exitCode, result.timedOut);
     }
     if (result.containerRemoved) {
