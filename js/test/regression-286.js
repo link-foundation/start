@@ -119,9 +119,13 @@ for (const fixture of fixtures.cases) {
         const [file] = fs.readdirSync(target);
         expect(file.endsWith('.log')).toBe(true);
         const log = fs.readFileSync(path.join(target, file), 'utf8');
-        expect(log).toContain(
-          `Status: ${fixtures.endpoints[model].status}\n\n${fixtures.endpoints[model].body}`
-        );
+        // The readable renderer records the status line, then carries the raw
+        // receipt body in a labeled appendix section, so the two are no longer
+        // adjacent: each is checked on its own line.
+        expect(log).toContain(`Status: ${fixtures.endpoints[model].status}`);
+        const appendix = log.indexOf('=== Raw receipt body (appendix) ===');
+        expect(appendix).toBeGreaterThan(-1);
+        expect(log.slice(appendix)).toContain(fixtures.endpoints[model].body);
       }
     } finally {
       server.stop(true);

@@ -16,6 +16,10 @@ const { slugifyRequest } = require('./natural-language-config');
 
 const { renderAgentTranscript } = require('./natural-language-console');
 
+// The indent applied to every line of a section's content, so a log reads as
+// a hierarchy of labels and indented content instead of one flat column.
+const SECTION_INDENT = '  ';
+
 /**
  * Current timestamp in the start log format.
  * @returns {string}
@@ -109,14 +113,28 @@ function resolveTaskDir(logDir, request) {
 }
 
 /**
- * Build the per-target log text. The order of sections is fixed so the
- * sequence of events can be recovered later: system messages written once at
- * the very top (the handoff trace and any seeded cue), then every prompt sent
- * to the target, then the byte-exact agentic transcript - every request, every
- * thinking / reasoning block the model returned (reasoning_content is never
- * lost), every speech, and every executed command with its output and exit
- * status - then the final speech, the final thinking block, the raw response
- * body and the finish stamp.
+ * Indent every line of a text block so it reads as content under its section
+ * label instead of a flat column.
+ * @param {string} text - The section content (multi-line allowed)
+ * @returns {string[]} The indented lines
+ */
+function indentedBlock(text) {
+  return String(text ?? '')
+    .split('\n')
+    .map((line) => `${SECTION_INDENT}${line}`);
+}
+
+/**
+ * Build the per-target log text, laid out for a human reader. The order of
+ * sections is fixed so the sequence of events can be recovered later: system
+ * messages written once at the very top (the handoff trace and any seeded cue),
+ * then every prompt sent to the target, then the agentic transcript - every
+ * request, every thinking / reasoning block the model returned (reasoning_content
+ * is never lost), every speech, and every executed command with its output and
+ * exit status - then the final speech, the final thinking block, and the finish
+ * stamp. Every section's content is indented under its label, and the raw
+ * receipt body is parked in one labeled appendix at the end instead of being
+ * dumped inline, so nothing recorded is lost.
  * @param {object} log - Log inputs
  * @param {object} log.receipt - {ok, status, error, body}
  * @param {object|null} log.agent - {rounds, executed, systemMessages, finalReasoning, progress} or null
@@ -137,14 +155,22 @@ function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
   ];
   // System messages: written once, at the top of the log, before the prompts.
   for (const message of systemMessages) {
-    lines.push('', '=== System message ===', message.content);
+    lines.push('', '=== System message ===', ...indentedBlock(message.content));
   }
   // Prompts: the task text is the primary prompt; the transcript below carries
   // every continuation and follow-up prompt sent to the target.
-  lines.push('', '=== Prompts ===', `Request: ${request}`, '='.repeat(50), '');
+  lines.push(
+    '',
+    '=== Prompts ===',
+    `${SECTION_INDENT}Request: ${request}`,
+    '='.repeat(50),
+    ''
+  );
 
   lines.push(
-    receipt.error ? `Error: ${receipt.error}` : `Status: ${receipt.status}`
+    receipt.error
+      ? `${SECTION_INDENT}Error: ${receipt.error}`
+      : `${SECTION_INDENT}Status: ${receipt.status}`
   );
   if (agent) {
     // The full agentic transcript: prompts, thinking, speech, commands with
@@ -152,15 +178,28 @@ function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
     lines.push(...renderAgentTranscript(agent));
     // The final speech, recorded even when the last round drew nothing else.
     if (agent.progress?.speech) {
-      lines.push('', '=== Final speech ===', agent.progress.speech);
+      lines.push(
+        '',
+        '=== Final speech ===',
+        ...indentedBlock(agent.progress.speech)
+      );
     }
     // The final round's thinking, when the model provided any.
     if (agent.finalReasoning) {
-      lines.push('', '=== Thinking ===', agent.finalReasoning);
+      lines.push(
+        '',
+        '=== Thinking ===',
+        ...indentedBlock(agent.finalReasoning)
+      );
     }
   }
+  // The raw receipt body is kept verbatim, in the appendix at the very end.
   if (receipt.body) {
-    lines.push('', receipt.body);
+    lines.push(
+      '',
+      '=== Raw receipt body (appendix) ===',
+      ...indentedBlock(receipt.body)
+    );
   }
   lines.push('', '='.repeat(50), `Finished: ${timestamp()}`);
   return lines.join('\n');

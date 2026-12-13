@@ -3,8 +3,13 @@
  *
  * Renderers live here so the client modules stay within the line budget:
  *
- * * The byte-exact agentic transcript for a target's log file
- *   (renderAgentTranscript) — unchanged output, extracted for size.
+ * * The agentic transcript for a target's log file
+ *   (renderAgentTranscript) — a human-readable layout: a banner per round
+ *   with its content indented, tool results narrated as plain text carrying
+ *   the exit code instead of the raw JSON receipt, and the raw response
+ *   bodies collected in one labeled appendix at the very end. Every recorded
+ *   field (messages, thinking, tool calls, statuses, results, bodies) is
+ *   kept; only the layout changes.
  * * The console narration, in two selectable timeline styles: *
  *   - single (default): the one-layer timeline the main start command draws
  *     via output-blocks.js. A bar (`│`) prefixes metadata lines with
@@ -732,20 +737,74 @@ function createRenderers(config = {}) {
 }
 
 /**
- * Render the byte-exact agentic transcript for a target log: every round's
- * request, response, planned tool calls and executed results.
+ * Split plain text into trimmed, non-empty lines.
+ * @param {string} text - Raw text
+ * @returns {string[]} The lines, empties dropped
+ */
+function splitPlainLines(text) {
+  return String(text ?? '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
+/**
+ * The full plain text of an executed tool result as lines: the
+ * stdout/stderr/content/error text extracted from the JSON receipt with every
+ * line kept (nothing recorded is dropped), or the plain rendering of the raw
+ * output when it is not a receipt. Reuses the plain text helpers of this file
+ * so the log narrates the same text the console narrates.
+ * @param {string} output - Raw tool output (a JSON receipt or plain text)
+ * @returns {string[]} The plain lines
+ */
+function plainResultBodyLines(output) {
+  let parsed;
+  try {
+    parsed = JSON.parse(String(output ?? ''));
+  } catch {
+    parsed = null;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return splitPlainLines(output);
+  }
+  const source = ['stdout', 'stderr', 'content', 'error'].find(
+    (key) => typeof parsed[key] === 'string' && parsed[key].trim() !== ''
+  );
+  if (source) {
+    return splitPlainLines(parsed[source]);
+  }
+  const plain = plainResultText(output, false);
+  return plain === '' ? [] : [plain];
+}
+
+// Transcript layout: one banner per round, everything under it indented, and
+// one clearly labeled appendix at the very end holding the raw response bodies
+// instead of dumping each body inline between the rounds.
+const ROUND_INDENT = '  ';
+const DETAIL_INDENT = '    ';
+const ROUND_BANNER = '--- Round';
+const APPENDIX_MARKER = '=== Raw response bodies (appendix) ===';
+
+/**
+ * Render the human-readable agentic transcript for a target log: every round's
+ * request (messages, thinking and planned tool calls), the response status,
+ * the round thinking, and every executed tool result as plain text carrying
+ * the exit code instead of its raw JSON receipt. The raw response bodies are
+ * collected in one labeled appendix at the very end, so nothing recorded is
+ * lost while the rounds read as a hierarchy.
  * @param {object} agent - {rounds, executed} from runAgentTarget
  * @returns {string[]} Log lines
  */
 function renderAgentTranscript(agent) {
   const lines = ['', '=== Agentic execution transcript ==='];
+  const bodies = [];
   for (const round of agent.rounds ?? []) {
-    lines.push('', `--- Round ${round.round} ---`);
-    lines.push('Request messages:');
+    lines.push('', `${ROUND_BANNER} ${round.round} ---`);
+    lines.push(`${ROUND_INDENT}Request messages:`);
     for (const message of round.request.messages) {
       if (message.role === 'tool') {
         lines.push(
-          `  [tool ${message.name} -> ${message.tool_call_id}] ${message.content}`
+          `${ROUND_INDENT}[tool ${message.name} -> ${message.tool_call_id}] ${message.content}`
         );
       } else {
         // The thinking the model returned for this message is recorded first,
@@ -754,47 +813,63 @@ function renderAgentTranscript(agent) {
         for (const field of THINKING_FIELDS) {
           const value = message[field];
           if (typeof value === 'string' && value !== '') {
-            lines.push(`  [thinking] ${value}`);
+            lines.push(`${ROUND_INDENT}[thinking] ${value}`);
           }
         }
-        lines.push(`  [${message.role}] ${message.content}`);
+        lines.push(`${ROUND_INDENT}[${message.role}] ${message.content}`);
         if (Array.isArray(message.tool_calls)) {
           for (const call of message.tool_calls) {
             lines.push(
-              `    tool_call ${call.function.name}(${call.function.arguments})`
+              `${DETAIL_INDENT}tool_call ${call.function.name}(${call.function.arguments})`
             );
           }
         }
       }
     }
     lines.push(
-      `Response status: ${round.receipt.ok ? round.receipt.status : 'error'}`
+      `${ROUND_INDENT}Response status: ${round.receipt.ok ? round.receipt.status : 'error'}`
     );
     if (round.receipt.error) {
-      lines.push(`Response error: ${round.receipt.error}`);
+      lines.push(`${ROUND_INDENT}Response error: ${round.receipt.error}`);
     }
     // The thinking the target returned for this round, captured from the
     // OpenAI-compatible reasoning field (reasoning_content, reasoning,
     // thinking) so Qwen's thinking is never lost from the log.
     if (round.reasoning) {
-      lines.push(`Round thinking: ${round.reasoning}`);
-    }
-    if (round.receipt.body) {
-      lines.push('Response body:');
-      lines.push(round.receipt.body);
+      lines.push(`${ROUND_INDENT}Round thinking: ${round.reasoning}`);
     }
     for (const result of round.toolResults) {
+      const receiptCode = exitCodeOf(result.output);
+      const code = receiptCode ?? (result.ok ? 0 : 1);
       lines.push(
-        `Executed ${result.name} (id ${result.tool_call_id}) ok=${result.ok}:`
+        `${ROUND_INDENT}Executed ${result.name} (id ${result.tool_call_id}) ok=${result.ok}, exit_code=${code}:`
       );
-      lines.push(result.output);
+      const plain = plainResultBodyLines(result.output);
+      lines.push(
+        ...(plain.length === 0
+          ? [`${DETAIL_INDENT}(no output)`]
+          : plain.map((line) => `${DETAIL_INDENT}${line}`))
+      );
+    }
+    // The raw body is kept verbatim, just parked in the appendix.
+    if (round.receipt.body) {
+      bodies.push(
+        `${ROUND_INDENT}Round ${round.round} response body:`,
+        ...splitPlainLines(round.receipt.body).map(
+          (line) => `${ROUND_INDENT}${line}`
+        )
+      );
     }
   }
   lines.push('', `Executed tool calls: ${(agent.executed ?? []).length}`);
   for (const entry of agent.executed ?? []) {
     lines.push(
-      `  round ${entry.round}: ${entry.name} ok=${entry.ok} args=${entry.arguments}`
+      `${ROUND_INDENT}round ${entry.round}: ${entry.name} ok=${entry.ok} args=${entry.arguments}`
     );
+  }
+  if (bodies.length > 0) {
+    lines.push('', APPENDIX_MARKER);
+    lines.push(...bodies);
   }
   return lines;
 }
