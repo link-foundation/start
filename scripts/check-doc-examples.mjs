@@ -579,6 +579,7 @@ async function verifyExecutionControls(implementation, context) {
 
   const name = commands.attach[1];
   const id = commands.stop[1];
+  const owner = `start-doc-${process.pid}-${implementation}`;
   const scoped = {
     ...context,
     env: { ...context.env, START_APP_FOLDER: join(context.cwd, 'controls') },
@@ -612,6 +613,8 @@ async function verifyExecutionControls(implementation, context) {
       '-d',
       '-k',
       '--keep-container',
+      '--label',
+      `start-doc.owner=${owner}`,
       '--image',
       'ubuntu:latest',
       '--session-id',
@@ -628,12 +631,12 @@ async function verifyExecutionControls(implementation, context) {
     const initialPid = inspect('{{.State.Pid}}');
 
     const paused = run(commands.pause);
-    assert.match(paused, /^  status paused$/m);
-    assert.match(paused, /^  pausedBy hive-mind$/m);
-    assert.match(paused, /^  pauseReason "?rate limit"?$/m);
+    assert.match(paused, /^ {2}status paused$/m);
+    assert.match(paused, /^ {2}pausedBy hive-mind$/m);
+    assert.match(paused, /^ {2}pauseReason "?rate limit"?$/m);
     assert.equal(inspect('{{.State.Paused}}'), 'true');
     assert.equal(status().paused, true);
-    report(commands.unpause, /^  status unpaused$/m);
+    report(commands.unpause, /^ {2}status unpaused$/m);
     assert.equal(inspect('{{.State.Paused}}'), 'false');
     assert.equal(inspect('{{.State.Pid}}'), initialPid);
     assert.equal(status().paused, false);
@@ -646,17 +649,17 @@ async function verifyExecutionControls(implementation, context) {
         await waitForOutput(read, /control-ready/);
         terminal.write('doc-input\n');
         await waitForOutput(read, /received doc-input/);
-        report(commands.stop, /^  status signal-sent$/m);
+        report(commands.stop, /^ {2}status signal-sent$/m);
       }
     );
-    assert.match(attached, /^  method DOCKER_ATTACH$/m);
+    assert.match(attached, /^ {2}method DOCKER_ATTACH$/m);
     assert.equal(inspect('{{.State.Running}}'), 'false');
     assert.equal(inspect('{{.State.ExitCode}}'), '0');
 
-    report(commands.resume, /^  mode docker-start$/m);
+    report(commands.resume, /^ {2}mode docker-start$/m);
     assert.equal(inspect('{{.Id}}'), container);
     assert.equal(status().status, 'executing');
-    report(commands.resumeAll, /^    action reattached$/m);
+    report(commands.resumeAll, /^ {4}action reattached$/m);
 
     const followed = await withAttachedTerminal(
       implementation,
@@ -664,15 +667,15 @@ async function verifyExecutionControls(implementation, context) {
       commands.readOnly,
       async (_, read) => {
         await waitForOutput(read, /control-ready/);
-        report(commands.stopWithTimeout, /^  stopTimeout 120$/m);
+        report(commands.stopWithTimeout, /^ {2}stopTimeout 120$/m);
       }
     );
-    assert.match(followed, /^  method DOCKER_LOG_FOLLOW$/m);
-    assert.match(followed, /^  readOnly true$/m);
+    assert.match(followed, /^ {2}method DOCKER_LOG_FOLLOW$/m);
+    assert.match(followed, /^ {2}readOnly true$/m);
     assert.equal(inspect('{{.State.Running}}'), 'false');
     assert.equal(inspect('{{.State.ExitCode}}'), '0');
 
-    report(commands.resumeWithCommand, /^  command bash$/m);
+    report(commands.resumeWithCommand, /^ {2}command bash$/m);
     assert.equal(inspect('{{.Id}}'), container);
     assert.equal(
       checkedStdout(
@@ -681,14 +684,22 @@ async function verifyExecutionControls(implementation, context) {
       ).trim(),
       'preserved'
     );
-    report(commands.terminate, /^  status terminated$/m);
+    report(commands.terminate, /^ {2}status terminated$/m);
     assert.equal(inspect('{{.State.ExitCode}}'), '137');
     console.log(
       `${implementation}: verified pause, unpause, attach, read-only attach, stop, timed stop, resume, replacement command, resume-all, and terminate`
     );
   } finally {
-    docker(['unpause', name]);
-    docker(['rm', '-f', name]);
+    const tag = docker([
+      'inspect',
+      '--format',
+      '{{index .Config.Labels "start-doc.owner"}}',
+      name,
+    ]);
+    if (tag.stdout?.trim() === owner) {
+      docker(['unpause', name]);
+      docker(['rm', '-f', name]);
+    }
   }
 }
 
