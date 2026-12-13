@@ -125,14 +125,20 @@ mod version_tests {
     }
 
     #[test]
-    fn test_cargo_version_format() {
-        // Verify Cargo.toml version is accessible and valid
-        let version = env!("CARGO_PKG_VERSION");
-        assert!(!version.is_empty());
-        assert!(
-            version.starts_with("0."),
-            "Version should follow semver format: {}",
-            version
+    fn version_flag_reports_the_cargo_package_version() {
+        let output = Command::new(env!("CARGO_BIN_EXE_start"))
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            stdout.lines().next(),
+            Some(concat!(
+                "start-command version: ",
+                env!("CARGO_PKG_VERSION"),
+                " (Rust)"
+            ))
         );
     }
 
