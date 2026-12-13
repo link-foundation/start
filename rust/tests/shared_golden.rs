@@ -115,7 +115,10 @@ fn cli_parsing_matches_shared_goldens() {
         let mut expected_options = fixture["options"].as_object().unwrap().clone();
         expected_options.entry("shadow").or_insert(json!(false));
         for (key, expected) in &expected_options {
-            assert_eq!(&observed[key], expected, "{}: {}", fixture["name"], key);
+            let actual = observed
+                .get(key)
+                .unwrap_or_else(|| panic!("unknown option {} ({key})", fixture["name"]));
+            assert_eq!(actual, expected, "{}: {}", fixture["name"], key);
         }
     }
 }
