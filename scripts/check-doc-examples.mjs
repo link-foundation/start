@@ -215,6 +215,42 @@ function verifyPipeExamples(run) {
   assert.match(run([pipeline]), /^quoted pipeline\r?$/m);
 }
 
+function verifyArgumentExamples(implementation, context) {
+  const home = '/start-example-home';
+  const run = (argv) =>
+    runCommand(implementation, argv, {
+      ...context,
+      env: { ...context.env, HOME: home },
+    });
+  const usage = 'docs/USAGE.md';
+  const examples = [
+    [
+      "$ printf '<%s>\\n' -- 'a b' ''",
+      ['printf', '<%s>\\n', '--', 'a b', ''],
+      /^<-->\r?\n<a b>\r?\n<>\r?$/m,
+    ],
+    [
+      '$ bun -e "console.log(\'hi\')"',
+      ['bun', '-e', "console.log('hi')"],
+      /^hi\r?$/m,
+    ],
+    ['$ echo "a  b"', ['echo', 'a  b'], /^a {2}b\r?$/m],
+    ["$ bash -c 'echo $((1+1))'", ['bash', '-c', 'echo $((1+1))'], /^2\r?$/m],
+    ["$ 'echo $HOME'", ['echo $HOME'], /^\/start-example-home\r?$/m],
+    ["$ echo '$HOME'", ['echo', '$HOME'], /^\$HOME\r?$/m],
+  ];
+  for (const [text, argv, expected] of examples) {
+    assertReferenceExists({ file: usage, text });
+    assert.match(run(argv), expected);
+  }
+  const pipeline = 'echo "$HOME" | wc -c';
+  assertReferenceExists({ file: 'docs/PIPES.md', text: `$ '${pipeline}'` });
+  assert.match(run([pipeline]), new RegExp(`^ *${home.length + 1}\\r?$`, 'm'));
+  console.log(
+    `${implementation}: verified documented argument boundaries and variable expansion`
+  );
+}
+
 function withExampleTools(context) {
   const bin = join(context.cwd, 'bin');
   mkdirSync(bin);
@@ -867,6 +903,7 @@ for (const implementation of implementations) {
         verifyMultiplexers: args.includes('--isolation-lifecycle'),
       });
       verifyPipeExamples(run);
+      verifyArgumentExamples(implementation, context);
       const toolsContext = withExampleTools(context);
       verifyAliasExamples(implementation, toolsContext);
       verifyExecutionHistory(implementation, toolsContext);

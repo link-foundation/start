@@ -158,13 +158,15 @@ git diff | $ reviewer
 
 `$` reads the arguments your shell already split for it, and passes them on with
 the boundaries intact. Anything you quoted stays one argument, so quotes and
-metacharacters inside it are never re-interpreted:
+metacharacters inside it are never re-interpreted. A `--` after the command
+name is passed to the command.
 
 ```bash
-$ node -e "console.log('hi')"   # runs node with one -e argument
+$ bun -e "console.log('hi')"    # runs Bun with one -e argument
 $ echo "a  b"                   # prints a  b, with both spaces
 $ git commit -m "msg with spaces"
-$ bash -c "echo $((1+1))"       # prints 2
+$ bash -c 'echo $((1+1))'       # prints 2
+$ printf '<%s>\n' -- 'a b' ''   # prints <--> then <a b> then <>
 ```
 
 A **single** argument is treated as a shell script and runs verbatim, which is
@@ -214,14 +216,14 @@ When you need to pass special characters literally to `$`, use quotes:
 ### Examples with Different Quote Styles
 
 ```bash
-# Single quotes - everything literal
+# Single quotes leave the pipeline for Start's shell to run
 $ 'echo "hello" | wc -c'
 
-# Double quotes - variables expand
-$ "echo $HOME | wc -c"      # $HOME expands first!
+# Double quotes let the outer shell expand the variable
+$ "echo $HOME | wc -c"
 
-# Double quotes with escaping
-$ "echo \$HOME | wc -c"     # \$ keeps it literal
+# Escaping the dollar sign lets Start's shell expand the variable
+$ "echo \$HOME | wc -c"
 ```
 
 ## Command Examples
@@ -274,11 +276,14 @@ $ 'sleep 10 && echo "done" &'
 ### Commands with Variables
 
 ```bash
-# Variable expands BEFORE $ sees it (usually what you want)
+# The outer shell expands the variable before Start sees it
 $ echo "$HOME"
 
-# Variable is passed literally to $ (rare use case)
+# Start's shell expands the variable while running the script
 $ 'echo $HOME'
+
+# The command receives the literal variable name
+$ echo '$HOME'
 ```
 
 ## Troubleshooting
@@ -294,9 +299,8 @@ $ 'echo $HOME'
 
 ### Problem: Variables Not Expanding
 
-**Symptom:** `$ 'echo $HOME'` literally prints "$HOME"
-
-**Solution:** Use double quotes: `$ "echo $HOME"` or pipe: `echo "$HOME" | $ processor`
+When `$ echo '$HOME'` prints `$HOME`, use `$ echo "$HOME"` to expand the
+variable in the outer shell. Use `$ 'echo $HOME'` to expand it in Start's shell.
 
 ### Problem: Special Characters Causing Errors
 

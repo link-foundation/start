@@ -86,10 +86,10 @@ Use quotes when:
 
 ### Quote Types
 
-| Quote Type | Behavior           | Example                |
-| ---------- | ------------------ | ---------------------- |
-| `'single'` | Everything literal | `$ 'echo $HOME \| wc'` |
-| `"double"` | Variables expand   | `$ "echo $HOME \| wc"` |
+| Quote Type | When variables expand | Example                |
+| ---------- | --------------------- | ---------------------- |
+| `'single'` | In Start's shell      | `$ 'echo $HOME \| wc'` |
+| `"double"` | In the outer shell    | `$ "echo $HOME \| wc"` |
 
 ## Why This Matters
 
@@ -163,7 +163,7 @@ $ 'cat file.txt | grep "error" | wc -l'
 # Variable expands before piping (shell handles it)
 echo "$HOME" | $ agent
 
-# Variable preserved literally (single quotes)
+# Variable expands in Start's shell
 $ 'echo $HOME | wc -c'
 ```
 
@@ -214,17 +214,14 @@ echo "hello 'world'" | $ processor
 
 ### Problem: Variables not expanding
 
-**Symptom:** `$ 'echo $HOME'` prints literal "$HOME".
-
-**Cause:** Single quotes prevent expansion.
-
-**Solutions:**
+Use double quotes around an argument to expand the variable in the outer
+shell. In a single-quoted pipeline passed to Start, Start's shell expands it.
 
 ```bash
-# Use double quotes (escape the pipe)
-$ "echo $HOME | wc -c"
+# Start's shell expands the variable inside the pipeline
+$ 'echo "$HOME" | wc -c'
 
-# Or pipe TO $ (variable expands in source command)
+# The outer shell expands the variable before piping to Start
 echo "$HOME" | $ wc -c
 ```
 
