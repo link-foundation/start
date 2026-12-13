@@ -18,6 +18,18 @@
     ["create my-project directory", "mkdir -p my-project"],
     ["install requests python package", "pip install requests"]
   ],
+  "executionHistory": [
+    [
+      "--session-id",
+      "23200000-0000-4000-8000-00000000000a",
+      "--",
+      "npm",
+      "test"
+    ],
+    ["--rename", "23200000-0000-4000-8000-00000000000a", "nightly"],
+    ["--continues", "nightly", "--", "npm", "test"],
+    ["--status", "nightly"]
+  ],
   "examples": [
     {
       "id": "direct-echo",

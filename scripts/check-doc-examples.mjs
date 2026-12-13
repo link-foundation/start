@@ -195,7 +195,7 @@ function verifyPipeExamples(run) {
   assert.match(run([pipeline]), /^quoted pipeline\r?$/m);
 }
 
-function verifyAliasExamples(implementation, context) {
+function withExampleTools(context) {
   const bin = join(context.cwd, 'bin');
   mkdirSync(bin);
   for (const executable of ['npm', 'git', 'pip']) {
@@ -211,13 +211,19 @@ function verifyAliasExamples(implementation, context) {
       { mode: 0o700 }
     );
   }
+  return {
+    ...context,
+    env: { ...context.env, PATH: [bin, context.env.PATH].join(delimiter) },
+  };
+}
+
+function verifyAliasExamples(implementation, context) {
   const userRules = join(context.cwd, '.empty-substitutions.lino');
   writeFileSync(userRules, '');
   const aliasContext = {
     ...context,
     env: {
       ...context.env,
-      PATH: [bin, context.env.PATH].join(delimiter),
       START_DISABLE_SUBSTITUTIONS: '0',
       START_DISABLE_TRACKING: '1',
       START_SUBSTITUTIONS_PATH: userRules,
@@ -261,6 +267,33 @@ function verifyAliasExamples(implementation, context) {
   console.log(
     `${implementation}: verified ${manifest.aliases.length} documented aliases`
   );
+}
+
+function verifyExecutionHistory(implementation, context) {
+  const [launch, rename, follow, status] = manifest.executionHistory;
+  for (const argv of manifest.executionHistory) {
+    assertReferenceExists({ file: 'README.md', text: `$ ${argv.join(' ')}` });
+  }
+  const run = (argv) => runCommand(implementation, argv, context);
+  const firstId = launch[1];
+  const name = rename[2];
+  assert.match(run(launch), /^doc-tool <npm> <test>\r?$/m);
+  assert.match(run(rename), /Renamed execution/);
+  assert.match(run(follow), /^doc-tool <npm> <test>\r?$/m);
+  const record = JSON.parse(run([...status, '--output-format', 'json']));
+  assert.equal(record.uuid, firstId);
+  assert.deepEqual(record.aliases, [firstId, name]);
+  assert.equal(record.chain.length, 2);
+  const [first, second] = record.chain;
+  assert.equal(first, firstId);
+  assert.notEqual(first, second);
+  const continuation = JSON.parse(
+    run(['--status', second, '--output-format', 'json'])
+  );
+  assert.equal(continuation.continues, firstId);
+  assert.equal(continuation.status, 'executed');
+  assert.ok(run(status).split('\n').includes('  aliases'));
+  console.log(`${implementation}: verified the documented execution history`);
 }
 
 async function verifyNamedScreen(run, context, implementation) {
@@ -372,7 +405,9 @@ for (const implementation of implementations) {
     }
     if (process.platform !== 'win32') {
       verifyPipeExamples(run);
-      verifyAliasExamples(implementation, context);
+      const toolsContext = withExampleTools(context);
+      verifyAliasExamples(implementation, toolsContext);
+      verifyExecutionHistory(implementation, toolsContext);
       console.log(
         `${implementation}: verified documented stdin and quoted pipelines`
       );
