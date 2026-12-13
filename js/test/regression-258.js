@@ -13,7 +13,7 @@
  * experiments/issue-258/capture-receipts.cjs) for both tool contracts.
  */
 const { describe, it, expect, beforeAll, afterAll } = require('bun:test');
-const { spawnSync } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
@@ -381,29 +381,118 @@ describe('edit requests through the CLI (#258)', () => {
   const checkout = fakeCheckout({ version: '0.355.29' });
   dirs.push(checkout);
 
+  const MOCK_ENTRY = path.join(checkout, 'js', 'server', 'main.mjs');
+
+  /** Ask a helper process for a free IPv4 loopback port. */
+  function freePort() {
+    const result = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        "const s = require('net').createServer();" +
+          "s.listen(0, '127.0.0.1', () => {" +
+          'process.stdout.write(String(s.address().port));' +
+          's.close();' +
+          '});',
+      ],
+      { encoding: 'utf8', timeout: 10000 }
+    );
+    if (result.status !== 0 || !result.stdout) {
+      throw new Error('no free loopback port for the mock server');
+    }
+    return Number(result.stdout);
+  }
+
+  /**
+   * Start the offline mock as its own process on the IPv4 literal address.
+   * Windows CI resolves the hostname `localhost` to ::1 first, so the spawned
+   * CLI must dial the literal 127.0.0.1 through START_FORMAL_AI_URL, never a
+   * hostname. The mock is a child process because spawnSync below blocks this
+   * process's event loop; readiness is probed through helper processes too.
+   * Every request body goes to `log` so sentRequests(root) keeps working.
+   */
+  function startMock(log) {
+    const port = freePort();
+    const child = spawn(
+      process.execPath,
+      [
+        MOCK_ENTRY,
+        '--agent-mode',
+        '--host',
+        '127.0.0.1',
+        '--port',
+        String(port),
+        '--silent',
+      ],
+      {
+        cwd: checkout,
+        env: { PATH: process.env.PATH || '', FORMAL_AI_MEMORY_PATH: log },
+        stdio: 'ignore',
+      }
+    );
+    child.unref();
+    const url = `http://127.0.0.1:${port}`;
+    const probe =
+      `fetch(${JSON.stringify(`${url}/api/openai/v1/models`)})` +
+      '.then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1));';
+    const deadline = Date.now() + 30000;
+    let ready = false;
+    while (!ready && Date.now() < deadline) {
+      const status = spawnSync(process.execPath, ['-e', probe], {
+        timeout: 5000,
+      }).status;
+      if (status === 0) {
+        ready = true;
+        break;
+      }
+      const until = Date.now() + 100;
+      while (Date.now() < until) {
+        // Busy wait: the event loop stays blocked, the mock answers from its
+        // own process, and the probe above is a fresh process each round.
+      }
+    }
+    if (!ready) {
+      child.kill('SIGKILL');
+      throw new Error('the mock server did not become ready');
+    }
+    return { child, url };
+  }
+
   function cli(request, env = {}) {
     const root = tempDir('cli-258');
     const cwd = fixture();
     dirs.push(root);
+    const mock = startMock(path.join(root, 'requests.jsonl'));
     const before = snapshot(cwd);
-    const result = spawnSync(
-      process.execPath,
-      [CLI, '--use-formal-ai', '--', request],
-      {
-        cwd,
-        env: cliEnv(root, { START_FORMAL_AI_ROOT: checkout, ...env }),
-        encoding: 'utf8',
-        timeout: 60000,
-      }
-    );
-    return {
-      ...result,
-      before,
-      after: snapshot(cwd),
-      text: fs.readFileSync(path.join(cwd, 'snippet.mjs'), 'utf8'),
-      requests: sentRequests(root),
-      evidence: readEvidence(readLog(root)),
-    };
+    try {
+      const result = spawnSync(
+        process.execPath,
+        [CLI, '--use-formal-ai', '--', request],
+        {
+          cwd,
+          env: cliEnv(root, {
+            START_FORMAL_AI_URL: mock.url,
+            START_FORMAL_AI_ALLOW_UNVERIFIED: '1',
+            // XDG_CONFIG_HOME keeps the run away from the operator's global
+            // natural-language configuration (see regression-257).
+            XDG_CONFIG_HOME: path.join(root, 'config'),
+            ...env,
+          }),
+          encoding: 'utf8',
+          timeout: 60000,
+        }
+      );
+      return {
+        ...result,
+        before,
+        after: snapshot(cwd),
+        text: fs.readFileSync(path.join(cwd, 'snippet.mjs'), 'utf8'),
+        requests: sentRequests(root),
+        evidence: readEvidence(readLog(root)),
+      };
+    } finally {
+      mock.child.kill('SIGKILL');
+    }
   }
 
   it.skipIf(!posix)('edits a file in workspace-write mode', () => {
