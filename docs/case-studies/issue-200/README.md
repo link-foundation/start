@@ -65,11 +65,10 @@ From the repository root:
 ```sh
 bun experiments/issue-200/reproduce-upload.js
 bun test ./js/test/log-sanitizer.js ./js/test/failure-handler.js
-node --test js/test/log-sanitizer.js
 cargo test --manifest-path rust/Cargo.toml --test log_sanitizer --test failure_handler
 node --max-old-space-size=96 experiments/issue-200/large-log.js
 bash experiments/issue-200/large-log-rust.sh
-node experiments/issue-200/check-directory-builder.mjs
+bun experiments/issue-200/check-directory-builder.mjs
 ```
 
 The finite large-file fixture is 115,343,360 bytes (110MiB). Node sanitized it in 16.4 seconds with maximum RSS 89,012KiB under a 96MiB old-generation limit; the uploaded-copy scan found no assembled fake token. Rust sanitized the same finite fixture in 29.6 seconds under a 256MiB process address-space limit, also without leaking the fake token. These are local measurements, not cross-platform performance guarantees. Test and experiment output is preserved in `data/`.

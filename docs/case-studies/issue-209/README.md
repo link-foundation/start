@@ -161,7 +161,7 @@ stage after the complete JavaScript stage succeeds. Supported generated policy
 code was regenerated and checked; no native adapter was represented as
 translated executable code.
 
-Run `node experiments/issue-209-docker.mjs` on a Linux Docker host to execute
+Run `bun experiments/issue-209-docker.mjs` on a Linux Docker host to execute
 the real probe. Each scenario creates one container limited to 128 MiB memory
 and swap, 32 PIDs and half a CPU. The worker validates its cgroup limit before
 allocating, uses finite allocations, and sets a 70-second alarm. It kills a

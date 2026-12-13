@@ -123,12 +123,14 @@ monitor queries the CLI's TTY and relays size changes to the daemon.
 From the repository root, run the focused integration, or capture an actual
 OpenCode session. The standalone OpenCode binary must match the host architecture
 and, for the Docker capture, the Linux container. Screen, tmux and Docker are
-checked individually when available.
+checked individually when available. Run the recorder with Bun and install
+Node.js for the `command-stream` 3.4.0 PTY helper. For a Docker recording,
+pull `debian:bookworm-slim` before starting the bounded capture.
 
 ```sh
 bun test ./js/test/regression-281.js
-node experiments/issue-280/opencode.mjs bun /absolute/path/to/opencode screen /tmp/opencode-screen
-node experiments/issue-280/command-stream-query.mjs
+bun experiments/issue-280/opencode.mjs bun /absolute/path/to/opencode screen /tmp/opencode-screen
+bun experiments/issue-280/command-stream-query.mjs
 python3 -B experiments/issue-280/tmux_startup_race.py --exercise-stock
 ```
 
