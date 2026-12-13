@@ -60,7 +60,7 @@ Details:
 
 ## Evidence
 
-`experiments/issue-244-tini-exit-evidence.mjs` runs each case with and without
+`experiments/issue-244-tini-exit-evidence.js` runs each case with and without
 `--init` against a real daemon and exits 1 on any difference from the
 expectations. Results from Docker 29.9.1 on this host
 (`ci-logs/issue-244/tini-exit-evidence.txt`), with the OOM row from Docker

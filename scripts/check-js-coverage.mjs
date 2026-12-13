@@ -16,7 +16,7 @@
  * coverage gate a permanent false negative (issue #158), so parsing lives here
  * where it is unit tested and a missing/unparsable report is a hard failure.
  *
- * Usage: bun scripts/check-js-coverage.mjs <coverage.txt> [--threshold 45]
+ * Usage: bun scripts/check-js-coverage.mjs <coverage.txt> [--threshold 80]
  */
 
 import { readFileSync } from 'fs';
@@ -84,7 +84,7 @@ export function checkCoverage(report, threshold) {
 
 function parseArgs(argv) {
   let file = null;
-  let threshold = 45;
+  let threshold = 80;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--threshold' && argv[i + 1]) {
       threshold = Number.parseFloat(argv[i + 1]);
@@ -100,7 +100,7 @@ function main() {
   const { file, threshold } = parseArgs(process.argv.slice(2));
   if (!file) {
     console.error(
-      'Usage: bun scripts/check-js-coverage.mjs <coverage.txt> [--threshold 45]'
+      'Usage: bun scripts/check-js-coverage.mjs <coverage.txt> [--threshold 80]'
     );
     process.exit(2);
   }

@@ -374,18 +374,17 @@ The `$` command is implemented in both JavaScript and Rust. Both implementations
 
 The following are enforced by CI/CD:
 
-1. **Minimum test coverage**: JavaScript must maintain at least **45%** coverage and Rust must maintain at least **50%** coverage
+1. **Minimum line coverage** of **80%** for JavaScript and **50%** for Rust
    - JavaScript: measured with Bun's built-in `--coverage` flag
    - Rust: measured with `cargo-tarpaulin` with `src/bin/main.rs` excluded
    - CI/CD fails if coverage drops below the configured thresholds
 
-2. **Test count parity**: The Rust test count must be within 10% of the JavaScript test count
-   - CI/CD fails if Rust has ≥10% fewer test cases than JavaScript
-   - Checked by `scripts/check-test-parity.mjs`
-   - JavaScript test cases: count `test()` and `it()` calls in `js/test/**/*.js`
-   - Rust test cases: count `#[test]` macros in `rust/tests/**/*.rs` and `rust/src/**/*.rs`
+2. **Behavioral parity** for the runtime inventory in `parity/features.json`
+   - Shared behavior uses golden fixtures in `parity/fixtures/contracts.json`
+   - CI checks the source and test inventory with `scripts/check-feature-parity.mjs`
+   - The test-count script reports changes in the ratio as a secondary diagnostic
 
-3. **Documented examples**: Examples listed in `docs/examples/tested-examples.json` must stay present in the docs and parser-compatible; direct-command examples must match normalized CLI output
+3. **Documented examples** in `docs/examples/tested-examples.json` must stay present in the docs and parser-compatible. Both editions run the direct command, pipeline and list examples and compare their output.
    - Checked by `scripts/check-doc-examples.mjs`
    - Dynamic values such as UUIDs, timestamps, durations, and log paths are normalized before comparison
 

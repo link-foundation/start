@@ -513,7 +513,7 @@ jobs:
         # Runs even when tests failed above, so the report is still evaluated.
         if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
         working-directory: js
-        run: bun ../scripts/check-js-coverage.mjs coverage.txt --threshold 45
+        run: bun ../scripts/check-js-coverage.mjs coverage.txt --threshold 80
 
   # === RELEASE ===
   release:
