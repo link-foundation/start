@@ -22,6 +22,19 @@ import {
   probeSession,
 } from './session-probe.js';
 
+function inspectDockerAttachTarget(command, target, format) {
+  const result = runCommand(command, [
+    'inspect',
+    '--type',
+    'container',
+    '--format',
+    format,
+    '--',
+    target,
+  ]);
+  return result.success ? result.stdout.trim() : '';
+}
+
 /**
  * Run a command with the parent terminal attached (stdin included unless the
  * plan is read-only). Used for `screen -r`, `tmux attach-session`,
@@ -32,8 +45,20 @@ import {
  * @returns {{success: boolean, status: ?number, error: ?string}}
  */
 function runInteractive(command, args, plan = {}) {
+  const isDocker = command === getDockerCommand();
+  const attachTarget =
+    isDocker && plan.method === 'DOCKER_ATTACH' && process.stdin.isTTY
+      ? inspectDockerAttachTarget(
+          command,
+          plan.sessionName,
+          '{{if .Config.Tty}}{{.Id}}{{end}}'
+        )
+      : '';
+  const captureDetach = /^[0-9a-f]{64}$/.test(attachTarget);
   const options = {
-    stdio: plan.interactive ? 'inherit' : ['ignore', 'inherit', 'inherit'],
+    stdio: plan.interactive
+      ? ['inherit', 'inherit', captureDetach ? 'pipe' : 'inherit']
+      : ['ignore', 'inherit', 'inherit'],
   };
   const restoreSettings =
     plan.interactive && command === 'screen' && hasInteractiveTerminal()
@@ -42,9 +67,24 @@ function runInteractive(command, args, plan = {}) {
   try {
     const result = spawnSync(
       command,
-      args,
-      command === getDockerCommand() ? getDockerSpawnOptions(options) : options
+      captureDetach ? ['attach', attachTarget] : args,
+      isDocker ? getDockerSpawnOptions(options) : options
     );
+    // Docker CLI #7607 reports its own terminal detach as an error. For TTY
+    // containers, Docker already sends the combined child output to stdout.
+    if (
+      captureDetach &&
+      !result.error &&
+      result.status === 1 &&
+      result.stderr?.toString().trim() === 'read escape sequence' &&
+      inspectDockerAttachTarget(command, attachTarget, '{{.State.Status}}') ===
+        'running'
+    ) {
+      return { success: true, status: 0, error: null };
+    }
+    if (result.stderr?.length) {
+      process.stderr.write(result.stderr);
+    }
     return {
       success: !result.error && result.status === 0,
       status: result.status,

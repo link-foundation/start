@@ -630,7 +630,8 @@ variables.
 without sending input (`docker logs -f`, `tmux attach-session -r`, or a log
 tail). If the session is already gone, `--attach` says so and points at
 `--resume` instead of leaving you with a `docker exec` command that cannot work
-on a stopped container.
+on a stopped container. With Docker's default detach keys, press `Ctrl+P` then
+`Ctrl+Q` to leave the attached terminal while the container keeps running.
 
 `--resume <id>` continues a **stopped** detached execution:
 

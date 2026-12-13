@@ -16,6 +16,10 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  waitForOutput,
+  withAttachedTerminal,
+} from './doc-example-terminal.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const manifestPath = join(root, 'docs/examples/tested-examples.json');
@@ -570,46 +574,9 @@ async function verifyIsolationLifecycle(implementation, context) {
   }
 }
 
-async function waitForOutput(read, pattern) {
-  for (let attempt = 0; attempt < 100; attempt++) {
-    const output = read();
-    if (pattern.test(output)) {
-      return;
-    }
-    await Bun.sleep(100);
-  }
-  assert.match(read(), pattern);
-}
-
-async function withAttachedTerminal(implementation, context, argv, interact) {
-  const { command, prefix } = commandForImplementation(implementation);
-  let output = '';
-  const child = Bun.spawn([command, ...prefix, ...argv], {
-    ...context,
-    terminal: {
-      cols: 120,
-      rows: 30,
-      data(_, bytes) {
-        output += Buffer.from(bytes).toString();
-      },
-    },
-  });
-  try {
-    await interact(child.terminal, () => output);
-    await waitForOutput(() => output, /^executionAttach\r?$/m);
-    assert.equal(await child.exited, 0, output);
-    return output.replace(/\r/g, '');
-  } finally {
-    if (child.exitCode === null) {
-      child.kill();
-      await child.exited;
-    }
-    child.terminal.close();
-  }
-}
-
 async function verifyExecutionControls(implementation, context) {
   const commands = manifest.executionControls;
+  const cliCommand = commandForImplementation(implementation);
   for (const argv of Object.values(commands)) {
     const cli = argv.map((arg) => (arg.includes(' ') ? `"${arg}"` : arg));
     assertReferenceExists({ file: 'README.md', text: `$ ${cli.join(' ')}\n` });
@@ -642,7 +609,10 @@ async function verifyExecutionControls(implementation, context) {
       'echo preserved > /start-doc-control-state',
       'for ((i = 0; i < 60; i++)); do',
       '  echo control-ready',
-      '  if read -r -t 1 line; then printf "received %s\\n" "$line"; fi',
+      '  if read -r -t 1 line; then',
+      '    if [[ "$line" == doc-fail ]]; then echo "read escape sequence" >&2; exit 1; fi',
+      '    printf "received %s\\n" "$line"',
+      '  fi',
       'done',
     ].join('\n');
     run([
@@ -680,17 +650,21 @@ async function verifyExecutionControls(implementation, context) {
     assert.equal(status().paused, false);
 
     const attached = await withAttachedTerminal(
-      implementation,
+      cliCommand,
       scoped,
       commands.attach,
       async (terminal, read) => {
         await waitForOutput(read, /control-ready/);
         terminal.write('doc-input\n');
         await waitForOutput(read, /received doc-input/);
-        report(commands.stop, /^ {2}status signal-sent$/m);
+        terminal.write('\x10\x11');
       }
     );
     assert.match(attached, /^ {2}method DOCKER_ATTACH$/m);
+    assert.equal(inspect('{{.Id}}'), container);
+    assert.equal(inspect('{{.State.Pid}}'), initialPid);
+    assert.equal(inspect('{{.State.Running}}'), 'true');
+    report(commands.stop, /^ {2}status signal-sent$/m);
     assert.equal(inspect('{{.State.Running}}'), 'false');
     assert.equal(inspect('{{.State.ExitCode}}'), '0');
 
@@ -700,7 +674,7 @@ async function verifyExecutionControls(implementation, context) {
     report(commands.resumeAll, /^ {4}action reattached$/m);
 
     const followed = await withAttachedTerminal(
-      implementation,
+      cliCommand,
       scoped,
       commands.readOnly,
       async (_, read) => {
@@ -712,6 +686,20 @@ async function verifyExecutionControls(implementation, context) {
     assert.match(followed, /^ {2}readOnly true$/m);
     assert.equal(inspect('{{.State.Running}}'), 'false');
     assert.equal(inspect('{{.State.ExitCode}}'), '0');
+
+    report(commands.resume, /^ {2}mode docker-start$/m);
+    const failed = await withAttachedTerminal(
+      cliCommand,
+      scoped,
+      commands.attach,
+      async (terminal, read) => {
+        await waitForOutput(read, /control-ready/);
+        terminal.write('doc-fail\n');
+      },
+      1
+    );
+    assert.match(failed, /read escape sequence/);
+    assert.equal(inspect('{{.State.ExitCode}}'), '1');
 
     report(commands.resumeWithCommand, /^ {2}command bash$/m);
     assert.equal(inspect('{{.Id}}'), container);
@@ -725,7 +713,7 @@ async function verifyExecutionControls(implementation, context) {
     report(commands.terminate, /^ {2}status terminated$/m);
     assert.equal(inspect('{{.State.ExitCode}}'), '137');
     console.log(
-      `${implementation}: verified pause, unpause, attach, read-only attach, stop, timed stop, resume, replacement command, resume-all, and terminate`
+      `${implementation}: verified pause, unpause, attach and detach, read-only attach, stop, timed stop, resume, replacement command, resume-all, and terminate`
     );
   } finally {
     const tag = docker([
