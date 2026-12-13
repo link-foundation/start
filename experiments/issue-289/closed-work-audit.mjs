@@ -51,18 +51,17 @@ for (const pull of pulls) {
     .split('\n')
     .filter(Boolean);
   const survivingPaths = [...new Set(paths.map(currentPath).filter(Boolean))];
+  const closingIssues = pull.closingIssuesReferences.nodes.filter((issue) =>
+    issue.url.startsWith('https://github.com/link-foundation/start/issues/')
+  );
   history.set(pull.number, {
     sha,
+    closingIssues: closingIssues.map((issue) => issue.number),
     changedPaths: paths,
     currentTests: survivingPaths.filter(includesTests),
     currentArtifacts: survivingPaths.filter((path) => artifactPath.test(path)),
   });
-  for (const issue of pull.closingIssuesReferences.nodes) {
-    if (
-      !issue.url.startsWith('https://github.com/link-foundation/start/issues/')
-    ) {
-      continue;
-    }
+  for (const issue of closingIssues) {
     const numbers = deliveries.get(issue.number) || [];
     numbers.push(pull.number);
     deliveries.set(issue.number, numbers);
@@ -98,6 +97,13 @@ for (const issue of items) {
       ? [issue.number]
       : []
     : deliveries.get(issue.number) || [];
+  const body = issue.body || '';
+  const requiredReferences =
+    !issue.pull_request && /closing references/i.test(body)
+      ? [...body.matchAll(/^Fixes #(\d+)[ \r]*$/gm)].map((match) =>
+          Number(match[1])
+        )
+      : [];
   console.log(
     JSON.stringify({
       number: issue.number,
@@ -106,6 +112,9 @@ for (const issue of items) {
       url: issue.html_url,
       closedAt: issue.closed_at,
       stateReason: issue.state_reason,
+      ...(requiredReferences.length && {
+        requiredClosingIssues: [...new Set([issue.number, ...requiredReferences])],
+      }),
       deliveries: pullNumbers.map((number) => ({
         number,
         ...history.get(number),
