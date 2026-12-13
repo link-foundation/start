@@ -380,7 +380,7 @@ Both implementations must:
 
 1. **Support the same CLI flags and behavior** — any new option added to one must be added to the other
 2. **Share behavioral tests** in `parity/fixtures/contracts.json` and maintain the source and test inventory in `parity/features.json`
-3. **Maintain at least 80% line coverage** in both editions. The Rust report includes CLI subprocesses through LLVM instrumentation.
+3. **Maintain at least 80% weighted line coverage** in both editions. The JavaScript report merges Istanbul line counts from Bun subprocesses. Rust includes CLI subprocesses through LLVM instrumentation.
 4. **Share the same substitution patterns** — `substitutions.lino` is shared between both implementations
 
 ### Parity Check Script
