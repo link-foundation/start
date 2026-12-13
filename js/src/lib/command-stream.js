@@ -11,6 +11,7 @@
  */
 
 import { resolveChildExitCode } from './exit-reason.js';
+import { spawnSync } from 'node:child_process';
 
 // Debug mode from environment
 const DEBUG =
@@ -29,6 +30,33 @@ async function getCommandStream() {
     commandStream = await import('command-stream/core');
   }
   return commandStream;
+}
+
+/** Launch a multiplexer with its complete shell script as a single argument. */
+async function launchMultiplexer(file, args, { useCommandStream, env } = {}) {
+  if (!useCommandStream) {
+    const result = spawnSync(file, args, {
+      env,
+      stdio: 'inherit',
+    });
+    if (result.error) {
+      throw result.error;
+    }
+    return resolveChildExitCode(result.status, result.signal);
+  }
+  const { exec } = await getCommandStream();
+  if (DEBUG) {
+    console.error(`[command-stream] Launching ${file}`);
+  }
+  const result = await exec(file, args, {
+    env,
+    stdin: 'ignore',
+    stdout: 'inherit',
+    stderr: 'inherit',
+    mirror: false,
+    capture: false,
+  });
+  return resolveChildExitCode(result.code);
 }
 
 /**
@@ -262,6 +290,7 @@ async function runWithHandlers(command, handlers = {}, options = {}) {
 
 export {
   getCommandStream,
+  launchMultiplexer,
   outputText,
   execCommand,
   execCommandAsync,

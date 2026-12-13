@@ -32,7 +32,7 @@ use start_command::{
     failure_handler::{handle_failure, Config as FailureConfig},
     formal_ai_cli::{request_text, run_formal_ai_cli, CliOptions},
     get_timestamp,
-    isolation::{run_as_isolated_user, run_isolated, IsolationOptions},
+    isolation::{nested_isolation_command, run_as_isolated_user, run_isolated, IsolationOptions},
     launch_identity::{
         apply_launch, claim_launch, direct_execution_env, isolated_user_command, prepare_launch,
         write_launch_log, ClaimError, LaunchPlan,
@@ -343,6 +343,7 @@ fn run_with_isolation(
         &launch_options
     };
     let environment = wrapper_options.isolated.as_deref();
+    let use_command_stream = wrapper_options.use_command_stream || config.use_command_stream;
     let mode = get_effective_mode(wrapper_options);
     let start_time = get_timestamp();
     let start_instant = std::time::Instant::now();
@@ -465,7 +466,7 @@ fn run_with_isolation(
     });
 
     // Create execution tracking record with isolation options
-    let opts_map = build_isolation_options_map(
+    let mut opts_map = build_isolation_options_map(
         environment,
         mode,
         &session_name,
@@ -473,6 +474,9 @@ fn run_with_isolation(
         wrapper_options,
         created_user.as_deref(),
     );
+    if use_command_stream {
+        opts_map.insert("useCommandStream".into(), true.into());
+    }
     let mut execution_record = ExecutionRecord::with_options(ExecutionRecordOptions {
         uuid: Some(session_id.to_string()),
         command: command.to_string(),
@@ -545,6 +549,7 @@ fn run_with_isolation(
             recovery_command: wrapper_options.recovery_command.clone(),
             endpoint: wrapper_options.endpoint.clone(),
             detached: mode == "detached",
+            use_command_stream,
             user: created_user.clone(),
             keep_alive: wrapper_options.keep_alive,
             auto_remove_docker_container: wrapper_options.auto_remove_docker_container,
@@ -562,25 +567,8 @@ fn run_with_isolation(
             defer_completion_watcher: false,
             attempt_number: launch.attempt_number,
         };
-        let nested_command;
-        let effective_command = if nested_args.is_empty() {
-            command
-        } else {
-            use start_command::isolation::{build_command_string_with, ShellQuotingStyle};
-            let argv = [
-                &["$".to_owned()][..],
-                nested_args,
-                &[
-                    format!("--session-id={session_id}"),
-                    "--".to_owned(),
-                    command.to_owned(),
-                ],
-            ]
-            .concat();
-            nested_command = build_command_string_with(&argv, ShellQuotingStyle::Posix);
-            &nested_command
-        };
-        run_isolated(env, effective_command, &options)
+        let nested = nested_isolation_command(command, session_id, nested_args, use_command_stream);
+        run_isolated(env, &nested, &options)
     } else if let Some(ref user) = created_user {
         // Run directly as the created user; sudo resets the environment.
         run_as_isolated_user(&isolated_user_command(command, session_id, launch), user)

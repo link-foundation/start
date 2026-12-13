@@ -76,6 +76,7 @@ describe('Isolation Stacking - Args Parser', () => {
       '--isolated',
       '(screen tmux docker)',
       '--session=(outer _ inner)',
+      '--use-command-stream',
       '--',
       'echo',
       'hello',
@@ -88,6 +89,7 @@ describe('Isolation Stacking - Args Parser', () => {
       validateOptions(parsed.wrapperOptions);
       expect(parsed.wrapperOptions.isolated).toBe(level);
       expect(parsed.wrapperOptions.session).toBe(name);
+      expect(parsed.wrapperOptions.useCommandStream).toBe(true);
       const next = buildNextLevelCommand(parsed.wrapperOptions, parsed.command);
       if (level === 'docker') {
         expect(next).toBe('echo hello');

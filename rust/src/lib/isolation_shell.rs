@@ -1,5 +1,6 @@
 //! Shell command classification and argv rebuilding shared by isolation backends.
 
+use std::borrow::Cow;
 use std::process::{Command, Stdio};
 
 use super::{is_debug, IsolationOptions};
@@ -72,6 +73,29 @@ pub fn build_command_string_with(argv: &[String], style: ShellQuotingStyle) -> S
             .collect::<Vec<_>>()
             .join(" "),
     }
+}
+
+/// Build the next Start invocation, with the original script as a single argument.
+pub fn nested_isolation_command<'a>(
+    command: &'a str,
+    session_id: &str,
+    nested_args: &[String],
+    use_command_stream: bool,
+) -> Cow<'a, str> {
+    if nested_args.is_empty() {
+        return Cow::Borrowed(command);
+    }
+    let mut argv = vec!["$".to_owned()];
+    if use_command_stream {
+        argv.push("--use-command-stream".to_owned());
+    }
+    argv.extend_from_slice(nested_args);
+    argv.extend([
+        format!("--session-id={session_id}"),
+        "--".into(),
+        command.into(),
+    ]);
+    Cow::Owned(build_command_string_with(&argv, ShellQuotingStyle::Posix))
 }
 
 /// Rebuild a shell command line from the argv the user typed, for the host shell (issue #164).

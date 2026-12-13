@@ -124,6 +124,9 @@ function buildNextLevelCommand(options, command) {
   }
 
   // Pass through global flags
+  if (options.useCommandStream) {
+    parts.push('--use-command-stream');
+  }
   if (options.timeoutMs) {
     parts.push(`--timeout=${options.timeoutMs}ms`);
   }

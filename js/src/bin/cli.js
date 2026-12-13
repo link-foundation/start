@@ -335,6 +335,10 @@ async function runWithIsolation(
 ) {
   const environment = options.isolated;
   const mode = getEffectiveMode(options);
+  const commandStreamLaunch =
+    useCommandStream &&
+    ['screen', 'tmux'].includes(environment) &&
+    (mode === 'detached' || !hasInteractiveTerminal());
   const startTime = getTimestamp();
   const startTimeMs = Date.now();
 
@@ -423,7 +427,7 @@ async function runWithIsolation(
   if (createdUser) {
     extraLines.push(`[Isolation] User: ${createdUser} (isolated)`);
   }
-  if (useCommandStream) {
+  if (commandStreamLaunch) {
     extraLines.push('[Isolation] Using command-stream library');
   }
 
@@ -529,10 +533,9 @@ async function runWithIsolation(
 
   if (environment) {
     // Run in isolation environment (screen, tmux, docker, ssh)
-    // Note: Isolation environments currently use native spawn/execSync
-    // Future: Add command-stream support with raw() function for multiplexers
     result = await runIsolated(environment, cmd, {
       ...options,
+      useCommandStream,
       session: sessionName,
       sessionId,
       attemptNumber: launch.attemptNumber,

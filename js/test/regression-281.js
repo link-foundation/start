@@ -2,13 +2,13 @@ import { describe, it, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { formatKeptReason } from '../src/lib/detached-finalize.js';
 import { resolveExitReason } from '../src/lib/exit-reason.js';
 import { buildResumePlan, ResumeMode } from '../src/lib/execution-resume.js';
 import { preflightSnapshot } from '../src/lib/docker-snapshot-safety.js';
 import { canRunLinuxDockerImages } from '../src/lib/isolation.js';
+import contracts from '../../parity/fixtures/contracts.json';
 
 const experiment = path.resolve(
   import.meta.dirname,
@@ -120,25 +120,30 @@ describe('issue #280: interactive command in a real caller terminal', () => {
     'starts a detached tmux command once after losing the first server connection',
     () => {
       const fixture = path.join(experiment, 'tmux_startup_race.py');
-      const result = spawnSync(
-        'python3',
-        [
-          '-B',
-          fixture,
-          '--expect-log',
-          process.execPath,
-          cli,
-          '-i',
-          'tmux',
-          '--detached',
-          '--keep-alive',
-          '--session',
-          'startup-probe',
-          '--',
-        ],
-        { encoding: 'utf8' }
-      );
-      assert.equal(result.status, 0, result.stdout + result.stderr);
+      for (const setting of ['0', '1']) {
+        const result = spawnSync(
+          'python3',
+          [
+            '-B',
+            fixture,
+            '--expect-log',
+            process.execPath,
+            cli,
+            '-i',
+            'tmux',
+            '--detached',
+            '--keep-alive',
+            '--session',
+            'startup-probe',
+            '--',
+          ],
+          {
+            encoding: 'utf8',
+            env: { ...process.env, START_USE_COMMAND_STREAM: setting },
+          }
+        );
+        assert.equal(result.status, 0, result.stdout + result.stderr);
+      }
     },
     30000
   );
@@ -255,39 +260,67 @@ describe('issue #280: interactive command in a real caller terminal', () => {
   }
 });
 
-it.skipIf(!available('tmux', '-V'))(
-  'waits for attached tmux output and exit status without a caller terminal',
-  () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-tmux-headless-'));
-    const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
-    const { TMUX: _tmux, ...host } = process.env;
-    const env = {
-      ...host,
-      START_APP_FOLDER: path.join(root, 'app'),
-      START_LOG_DIR: path.join(root, 'logs'),
-      START_DISABLE_AUTO_ISSUE: '1',
-      START_DISABLE_LOG_UPLOAD: '1',
-      TMUX_TMPDIR: root,
-    };
-    try {
-      const { status, stdout, stderr } = spawnSync(
-        process.execPath,
-        [
-          cli,
-          '-i',
-          'tmux',
-          '--',
-          'test -t 1 || exit 13; echo headless-tmux-child; exit 7',
-        ],
-        { encoding: 'utf8', env }
-      );
-      assert.equal(status, 7, stdout + stderr);
-      assert.match(stdout, /^headless-tmux-child\r?$/m);
-      const [, log] = stdout.match(/^│ log +(.+)$/m);
-      assert.match(fs.readFileSync(log, 'utf8'), /^headless-tmux-child\r?$/m);
-    } finally {
-      spawnSync('tmux', ['kill-server'], { env, stdio: 'ignore' });
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  }
-);
+const multiplexer = contracts['command-stream'].multiplexers;
+for (const backend of multiplexer.backends) {
+  const found =
+    backend === 'screen' ? hasScreen(screen) : available('tmux', '-V');
+  it.skipIf(!found)(
+    `runs attached ${backend} without a caller terminal in both launch modes`,
+    () => {
+      const root = fs.mkdtempSync('/tmp/start-mux-headless-');
+      const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
+      const { TMUX: _tmux, STY: _sty, ...host } = process.env;
+      const env = {
+        ...host,
+        START_APP_FOLDER: path.join(root, 'app'),
+        START_LOG_DIR: path.join(root, 'logs'),
+        START_TEMP_ROOT: path.join(root, 'temp'),
+        START_DISABLE_AUTO_ISSUE: '1',
+        START_DISABLE_LOG_UPLOAD: '1',
+        START_DEBUG: '1',
+        SCREENDIR: path.join(root, 'screen-sockets'),
+        TMUX_TMPDIR: root,
+      };
+      fs.mkdirSync(env.SCREENDIR, { mode: 0o700 });
+      try {
+        for (const { options, environment, selected } of multiplexer.cases) {
+          const { status, stdout, stderr } = spawnSync(
+            process.execPath,
+            [
+              cli,
+              ...options,
+              '-i',
+              backend,
+              '--attached',
+              '--',
+              multiplexer.script,
+            ],
+            {
+              encoding: 'utf8',
+              env: { ...env, START_USE_COMMAND_STREAM: environment },
+            }
+          );
+          assert.equal(status, multiplexer.exitCode, stdout + stderr);
+          assert.equal(
+            stderr.includes(`[command-stream] Launching ${backend}`),
+            selected
+          );
+          assert.ok(stdout.split(/\r?\n/).includes(multiplexer.output));
+          const [, log] = stdout.match(/^│ log +(.+)$/m);
+          assert.ok(
+            fs
+              .readFileSync(log, 'utf8')
+              .split(/\r?\n/)
+              .includes(multiplexer.output)
+          );
+        }
+      } finally {
+        if (backend === 'tmux') {
+          spawnSync('tmux', ['kill-server'], { env, stdio: 'ignore' });
+        }
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    },
+    15000
+  );
+}

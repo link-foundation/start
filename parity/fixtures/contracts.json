@@ -9,7 +9,22 @@
     "stdin": "input-253\n",
     "stderr": "err-253\n",
     "exitCode": 7,
-    "executionMode": "command-stream"
+    "executionMode": "command-stream",
+    "multiplexers": {
+      "backends": ["screen", "tmux"],
+      "cases": [
+        { "options": [], "environment": "0", "selected": false },
+        {
+          "options": ["--use-command-stream"],
+          "environment": "0",
+          "selected": true
+        },
+        { "options": [], "environment": "1", "selected": true }
+      ],
+      "script": "test -t 1 || exit 13; printf '%s\\n' \"headless 'child' & kept\"; exit 7",
+      "output": "headless 'child' & kept",
+      "exitCode": 7
+    }
   },
   "shadow-mode": {
     "argv": [

@@ -1,9 +1,10 @@
 /** Screen-specific isolation helpers extracted from isolation.js */
 
-import { execSync, spawn, spawnSync } from 'node:child_process';
+import { execSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { launchMultiplexer } from './command-stream.js';
 import {
   ensureParentDirectory,
   getTempDir,
@@ -159,6 +160,7 @@ function isScreenRunFinished(listed, exitCodeReady, unlistedPolls) {
  * @param {string|null} logPath - Log file to append to (optional)
  * @param {object|null} env - Extra environment, e.g. START_* (optional)
  * @param {boolean} managedCompletion - A session deadline controls completion
+ * @param {boolean} useCommandStream - Use command-stream for detached launches
  * @returns {Promise<{success: boolean, sessionName: string, message: string, output: string, exitCode: number}>}
  */
 function runScreenWithLogCapture(
@@ -170,7 +172,8 @@ function runScreenWithLogCapture(
   isInteractiveShellCommand,
   logPath = null,
   env = null,
-  managedCompletion = false
+  managedCompletion = false,
+  useCommandStream = false
 ) {
   const { shell, shellArg } = shellInfo;
   const interactive = hasInteractiveTerminal();
@@ -408,18 +411,6 @@ function runScreenWithLogCapture(
         return;
       }
 
-      // Each detached GNU Screen server inherits START_* (issue #230).
-      const result = spawnSync('screen', screenArgs, {
-        stdio: 'inherit',
-        env: screenEnv,
-      });
-      if (result.error || result.status !== 0) {
-        cleanupTempFiles();
-        throw (
-          result.error || new Error(`screen exited with code ${result.status}`)
-        );
-      }
-
       // Poll for session completion
       const checkInterval = 100; // ms
       const maxWait = 300000; // 5 minutes max
@@ -484,8 +475,25 @@ function runScreenWithLogCapture(
         setTimeout(checkCompletion, checkInterval);
       };
 
-      // Start checking after a brief delay
-      setTimeout(checkCompletion, checkInterval);
+      // Each detached GNU Screen server inherits START_* (issue #230).
+      launchMultiplexer('screen', screenArgs, {
+        useCommandStream,
+        env: screenEnv,
+      })
+        .then((status) => {
+          if (status !== 0) {
+            throw new Error(`screen exited with code ${status}`);
+          }
+          setTimeout(checkCompletion, checkInterval);
+        })
+        .catch((error) => {
+          cleanupTempFiles();
+          resolve({
+            success: false,
+            sessionName,
+            message: `Failed to run in screen: ${error.message}`,
+          });
+        });
     } catch (err) {
       resolve({
         success: false,
@@ -501,7 +509,7 @@ function runScreenWithLogCapture(
  * The command itself prints the final footer through the terminal so screen writes it
  * after the command output in the same log stream.
  */
-function startDetachedScreenWithLogCapture(
+async function startDetachedScreenWithLogCapture(
   command,
   sessionName,
   shellInfo,
@@ -515,6 +523,7 @@ function startDetachedScreenWithLogCapture(
     wrapCommandWithUser,
     env = null,
     managedCompletion = false,
+    useCommandStream = false,
   } = options;
 
   const screenTempDir = getTempDir('isolation', 'screen');
@@ -564,18 +573,15 @@ function startDetachedScreenWithLogCapture(
   }
 
   try {
-    const result = spawnSync('screen', screenArgs, {
-      stdio: 'inherit',
+    const status = await launchMultiplexer('screen', screenArgs, {
+      useCommandStream,
       env: { ...process.env, ...env },
     });
-    if (result.error) {
-      throw result.error;
-    }
-    if (result.status !== 0) {
+    if (status !== 0) {
       return {
         success: false,
         sessionName,
-        message: `Failed to start screen session (exit code ${result.status})`,
+        message: `Failed to start screen session (exit code ${status})`,
       };
     }
   } catch (err) {

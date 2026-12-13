@@ -78,6 +78,8 @@ pub struct IsolationOptions {
     pub endpoint: Option<String>,
     /// Run in detached mode
     pub detached: bool,
+    /// Use command-stream for detached multiplexer launches.
+    pub use_command_stream: bool,
     /// User to run command as
     pub user: Option<String>,
     /// Keep environment alive after command exits
@@ -129,6 +131,7 @@ impl Default for IsolationOptions {
             recovery_command: None,
             endpoint: None,
             detached: false,
+            use_command_stream: false,
             user: None,
             keep_alive: false,
             auto_remove_docker_container: false,
@@ -142,6 +145,54 @@ impl Default for IsolationOptions {
             log_path: None,
         }
     }
+}
+
+fn launch_multiplexer(
+    command: &mut Command,
+    use_command_stream: bool,
+    quiet: bool,
+) -> io::Result<i32> {
+    if !use_command_stream {
+        if quiet {
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+        return command.status().map(crate::exit_reason::child_status_code);
+    }
+    if is_debug() {
+        eprintln!(
+            "[command-stream] Launching {}",
+            command.get_program().to_string_lossy()
+        );
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()?;
+    runtime.block_on(async {
+        let env = command
+            .get_envs()
+            .filter_map(|(name, value)| {
+                Some((name.to_str()?.to_owned(), value?.to_str()?.to_owned()))
+            })
+            .collect();
+        let options = command_stream::RunOptions {
+            mirror: false,
+            capture: quiet,
+            stdin: command_stream::StdinOption::Null,
+            env: Some(env),
+            trace: false,
+            ..Default::default()
+        };
+        let mut runner = command_stream::ProcessRunner::from_argv(
+            command.get_program(),
+            command.get_args(),
+            options,
+        );
+        runner
+            .run()
+            .await
+            .map(|result| result.code)
+            .map_err(io::Error::other)
+    })
 }
 
 /// Check if a command is available on the system
@@ -236,9 +287,7 @@ fn run_screen_command(
         isolation_screen::start_detached_screen_with_log_capture(
             command,
             &session_name,
-            options.user.as_deref(),
-            options.keep_alive,
-            options.log_path.as_deref(),
+            options,
             &launch_env,
             managed_completion,
         )
@@ -247,8 +296,7 @@ fn run_screen_command(
         isolation_screen::run_screen_with_log_capture(
             command,
             &session_name,
-            options.user.as_deref(),
-            options.log_path.as_deref(),
+            options,
             &launch_env,
             managed_completion,
         )
@@ -360,7 +408,7 @@ fn run_tmux_command(
 
         let status = prepare_detached_tmux_session(&session_name).and_then(|created| {
             if !created.success() {
-                return Ok(created);
+                return Ok(crate::exit_reason::child_status_code(created));
             }
             let target = format!("={}:", session_name);
             let mut launch = Command::new("tmux");
@@ -375,8 +423,12 @@ fn run_tmux_command(
             if options.log_path.is_some() {
                 launch.args([&shell, &shell_arg]);
             }
-            let status = launch.arg(&final_command).status();
-            if !status.as_ref().is_ok_and(|status| status.success()) {
+            let status = launch_multiplexer(
+                launch.arg(&final_command),
+                options.use_command_stream,
+                false,
+            );
+            if !matches!(status, Ok(0)) {
                 let _ = Command::new("tmux")
                     .args(["kill-session", "-t", &format!("={session_name}")])
                     .output();
@@ -385,7 +437,7 @@ fn run_tmux_command(
         });
 
         match status {
-            Ok(s) if s.success() => {
+            Ok(0) => {
                 let mut message =
                     format!("Command started in detached tmux session: {}", session_name);
                 if options.keep_alive {
@@ -418,6 +470,7 @@ fn run_tmux_command(
             &session_name,
             &effective_command,
             options.log_path.as_deref(),
+            options.use_command_stream,
         );
 
         match output {
@@ -445,6 +498,7 @@ fn run_attached_tmux(
     session: &str,
     command: &str,
     log: Option<&std::path::Path>,
+    use_command_stream: bool,
 ) -> std::io::Result<i32> {
     use crate::exit_reason::child_status_code;
     use crate::interactive_terminal;
@@ -472,7 +526,8 @@ fn run_attached_tmux(
             .and_then(|code| code.trim().parse().ok())
     };
     if !interactive_terminal::available() {
-        let fallback = run_tmux_without_terminal(session, &pane, &pipe, log, &drained)?;
+        let fallback =
+            run_tmux_without_terminal(session, &pane, &pipe, log, &drained, use_command_stream)?;
         return Ok(read_code().unwrap_or(fallback));
     }
     let command = format!(
@@ -500,6 +555,7 @@ fn run_tmux_without_terminal(
     pipe: &str,
     log: &std::path::Path,
     drained: &std::path::Path,
+    use_command_stream: bool,
 ) -> io::Result<i32> {
     use std::fs::OpenOptions;
     use std::io::{Seek, SeekFrom};
@@ -519,7 +575,8 @@ fn run_tmux_without_terminal(
     }
     let target = format!("={session}");
     let window = format!("{target}:");
-    let launched = Command::new("tmux")
+    let mut launch = Command::new("tmux");
+    launch
         .args([
             "set-option",
             "-w",
@@ -530,13 +587,13 @@ fn run_tmux_without_terminal(
             ";",
         ])
         .args(["pipe-pane", "-t", &window, pipe, ";"])
-        .args(["respawn-pane", "-k", "-t", &window, "sh", "-c", pane])
-        .status();
-    if !launched.as_ref().is_ok_and(|status| status.success()) {
+        .args(["respawn-pane", "-k", "-t", &window, "sh", "-c", pane]);
+    let launched = launch_multiplexer(&mut launch, use_command_stream, false);
+    if !matches!(launched, Ok(0)) {
         let _ = Command::new("tmux")
             .args(["kill-session", "-t", &target])
             .output();
-        return launched.map(child_status_code);
+        return launched;
     }
     while Command::new("tmux")
         .args(["has-session", "-t", &target])
@@ -904,9 +961,9 @@ pub use self::isolation_log::{
 pub use isolation_shell::{
     build_command_string, build_command_string_with, build_display_command,
     build_shell_with_args_cmd_args, command_name, detect_shell_in_environment,
-    is_interactive_shell_command, is_shell_invocation_with_args, quote_shell_arg,
-    quote_shell_arg_with, split_shell_words, split_shell_words_with, to_shell_words,
-    ShellQuotingStyle,
+    is_interactive_shell_command, is_shell_invocation_with_args, nested_isolation_command,
+    quote_shell_arg, quote_shell_arg_with, split_shell_words, split_shell_words_with,
+    to_shell_words, ShellQuotingStyle,
 };
 
 fn is_debug() -> bool {

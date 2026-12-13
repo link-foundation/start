@@ -1,11 +1,12 @@
 /** Isolation Runners for start-command (screen, tmux, docker, ssh) */
 
-import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
+import { execSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { generateSessionName } from './args-parser.js';
+import { launchMultiplexer } from './command-stream.js';
 import {
   hasInteractiveTerminal,
   spawnInteractiveTerminal,
@@ -13,7 +14,7 @@ import {
 import {
   getScreenVersion,
   supportsLogfileOption,
-  runScreenWithLogCapture as _runScreenWithLogCapture,
+  runScreenWithLogCapture,
   startDetachedScreenWithLogCapture,
   resetScreenVersionCache,
 } from './screen-isolation.js';
@@ -200,43 +201,12 @@ function wrapCommandWithUser(command, user) {
 }
 
 /**
- * Run command in GNU Screen using detached mode with log capture.
- * Supports screen >= 4.5.1 (native -Logfile) and older versions (tee fallback).
- * @param {string} command - Command to execute
- * @param {string} sessionName - Session name
- * @param {object} shellInfo - Shell info from getShell()
- * @param {string|null} user - Username to run command as (optional)
- * @returns {Promise<{success: boolean, sessionName: string, message: string, output: string}>}
- */
-function runScreenWithLogCapture(
-  command,
-  sessionName,
-  shellInfo,
-  user = null,
-  logPath = null,
-  env = null,
-  managedCompletion = false
-) {
-  return _runScreenWithLogCapture(
-    command,
-    sessionName,
-    shellInfo,
-    user,
-    wrapCommandWithUser,
-    isInteractiveShellCommand,
-    logPath,
-    env,
-    managedCompletion
-  );
-}
-
-/**
  * Run command in GNU Screen
  * @param {string} command - Command to execute
  * @param {object} options - Options (session, detached, user, keepAlive)
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
-function runInScreen(command, options = {}) {
+async function runInScreen(command, options = {}) {
   if (options.timeoutMs) {
     return runTimedTerminal(
       'screen',
@@ -270,15 +240,19 @@ function runInScreen(command, options = {}) {
 
   try {
     if (options.detached) {
-      return Promise.resolve(
-        startDetachedScreenWithLogCapture(command, sessionName, shellInfo, {
+      return await startDetachedScreenWithLogCapture(
+        command,
+        sessionName,
+        shellInfo,
+        {
           user: options.user,
           keepAlive: options.keepAlive,
           logPath: options.logPath,
           wrapCommandWithUser,
           env: options.executionEnv,
           managedCompletion: options.managedCompletion,
-        })
+          useCommandStream: options.useCommandStream,
+        }
       );
     } else {
       return runScreenWithLogCapture(
@@ -286,9 +260,12 @@ function runInScreen(command, options = {}) {
         sessionName,
         shellInfo,
         options.user,
+        wrapCommandWithUser,
+        isInteractiveShellCommand,
         options.logPath,
         options.executionEnv,
-        options.managedCompletion
+        options.managedCompletion,
+        options.useCommandStream
       );
     }
   } catch (err) {
@@ -327,7 +304,11 @@ function prepareDetachedTmuxSession(sessionName) {
   }
 }
 
-async function runTmuxWithoutTerminal(command, session, logPath) {
+async function runTmuxWithoutTerminal(
+  command,
+  session,
+  { logPath, useCommandStream }
+) {
   const state = fs.mkdtempSync(
     path.join(getTempDir('isolation', 'tmux'), 'exit-')
   );
@@ -342,7 +323,7 @@ async function runTmuxWithoutTerminal(command, session, logPath) {
     const start = fs.statSync(log).size;
     prepareDetachedTmuxSession(session);
     try {
-      execFileSync(
+      const status = await launchMultiplexer(
         'tmux',
         [
           'set-option',
@@ -365,8 +346,11 @@ async function runTmuxWithoutTerminal(command, session, logPath) {
           '-c',
           pane,
         ],
-        { stdio: 'inherit' }
+        { useCommandStream }
       );
+      if (status !== 0) {
+        throw new Error(`tmux could not start the pane (exit code ${status})`);
+      }
     } catch (error) {
       spawnSync('tmux', ['kill-session', '-t', `=${session}`], {
         stdio: 'ignore',
@@ -406,7 +390,7 @@ async function runTmuxWithoutTerminal(command, session, logPath) {
  * @param {object} options - Options (session, detached, user, keepAlive)
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
-function runInTmux(command, options = {}) {
+async function runInTmux(command, options = {}) {
   if (options.timeoutMs) {
     return runTimedTerminal(
       'tmux',
@@ -478,7 +462,14 @@ function runInTmux(command, options = {}) {
               : effectiveCommand
           );
         }
-        execFileSync('tmux', launch, { stdio: 'inherit' });
+        const status = await launchMultiplexer('tmux', launch, {
+          useCommandStream: options.useCommandStream,
+        });
+        if (status !== 0) {
+          throw new Error(
+            `tmux could not start the pane (exit code ${status})`
+          );
+        }
       } catch (error) {
         spawnSync('tmux', ['kill-session', '-t', `=${sessionName}`], {
           stdio: 'ignore',
@@ -510,7 +501,7 @@ function runInTmux(command, options = {}) {
         return runTmuxWithoutTerminal(
           effectiveCommand,
           sessionName,
-          options.logPath
+          options
         ).then(
           (code) => ({
             success: code === 0,

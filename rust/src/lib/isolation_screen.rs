@@ -1,12 +1,14 @@
 //! Screen-specific isolation helpers extracted from isolation.rs
 
 use std::fs;
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
-use super::{get_shell, is_debug, wrap_command_with_user, IsolationResult};
+use super::{
+    get_shell, is_debug, launch_multiplexer, wrap_command_with_user, IsolationOptions,
+    IsolationResult,
+};
 use crate::isolation::isolation_log::{get_temp_dir, wrap_command_with_log_footer};
 
 /// Get the installed screen version
@@ -83,11 +85,12 @@ pub fn is_screen_run_finished(listed: bool, exit_code_ready: bool, unlisted_poll
 pub fn run_screen_with_log_capture(
     command: &str,
     session_name: &str,
-    user: Option<&str>,
-    log_path: Option<&Path>,
+    options: &IsolationOptions,
     env: &crate::execution_env::ExecutionEnv,
     managed_completion: bool,
 ) -> IsolationResult {
+    let user = options.user.as_deref();
+    let log_path = options.log_path.as_deref();
     let (shell, shell_arg) = get_shell();
     let interactive = crate::interactive_terminal::available();
     let screen_temp_dir = get_temp_dir(&["isolation", "screen"]);
@@ -240,9 +243,9 @@ pub fn run_screen_with_log_capture(
     }
 
     // Each detached GNU Screen server inherits START_* (issue #230).
-    let status = screen.stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let status = launch_multiplexer(&mut screen, options.use_command_stream, true);
 
-    if !status.is_ok_and(|status| status.success()) {
+    if !matches!(status, Ok(0)) {
         // Clean up temp files on error
         let _ = fs::remove_file(&screenrc_path);
         return IsolationResult {
@@ -412,12 +415,13 @@ pub fn run_screen_with_log_capture(
 pub fn start_detached_screen_with_log_capture(
     command: &str,
     session_name: &str,
-    user: Option<&str>,
-    keep_alive: bool,
-    log_path: Option<&Path>,
+    options: &IsolationOptions,
     env: &crate::execution_env::ExecutionEnv,
     managed_completion: bool,
 ) -> IsolationResult {
+    let user = options.user.as_deref();
+    let keep_alive = options.keep_alive;
+    let log_path = options.log_path.as_deref();
     let (shell, shell_arg) = get_shell();
     let screen_temp_dir = get_temp_dir(&["isolation", "screen"]);
     let log_file = log_path
@@ -467,12 +471,12 @@ pub fn start_detached_screen_with_log_capture(
         eprintln!("[screen-isolation] Log file: {}", log_file.display());
     }
 
-    match Command::new("screen")
+    let mut screen = Command::new("screen");
+    screen
         .args(&screen_args)
-        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .status()
-    {
-        Ok(status) if status.success() => {
+        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    match launch_multiplexer(&mut screen, options.use_command_stream, false) {
+        Ok(0) => {
             let mut message = format!(
                 "Command started in detached screen session: {}",
                 session_name
@@ -494,10 +498,7 @@ pub fn start_detached_screen_with_log_capture(
         Ok(status) => IsolationResult {
             success: false,
             session_name: Some(session_name.to_string()),
-            message: format!(
-                "Failed to start screen session (exit code {})",
-                status.code().unwrap_or(-1)
-            ),
+            message: format!("Failed to start screen session (exit code {})", status),
             ..Default::default()
         },
         Err(e) => IsolationResult {
