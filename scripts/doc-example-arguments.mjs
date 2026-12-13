@@ -161,7 +161,7 @@ export function verifyPipeExamples({ context, cli, assertReferenceExists }) {
       pipes,
       text,
       expectedWc,
-      text.replace('|', '\\|'),
+      text.replaceAll('|', '\\|'),
     ]),
   ];
   const usageCommands = [
