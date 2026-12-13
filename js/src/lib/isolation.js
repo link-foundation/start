@@ -411,12 +411,13 @@ function runInTmux(command, options = {}) {
           ? fs.mkdtempSync(path.join(getTempDir('isolation', 'tmux'), 'exit-'))
           : null;
         const exitFile = exitDir && path.join(exitDir, 'code');
+        const drainedFile = exitDir && path.join(exitDir, 'drained');
         const paneLog =
           interactive && (options.logPath || path.join(exitDir, 'output'));
         const offset =
           paneLog && fs.existsSync(paneLog) ? fs.statSync(paneLog).size : 0;
         const paneCommand = interactive
-          ? `tmux set-option status off; tmux pipe-pane ${shellQuote(`exec cat >> ${shellQuote(paneLog)}`)}; ` +
+          ? `tmux set-option status off; tmux pipe-pane ${shellQuote(`cat >> ${shellQuote(paneLog)}; : > ${shellQuote(drainedFile)}`)}; ` +
             `( ${effectiveCommand}\n); printf '%s\\n' $? > ${shellQuote(exitFile)}`
           : effectiveCommand;
         const args = ['new-session', '-s', sessionName, paneCommand];
@@ -424,7 +425,11 @@ function runInTmux(command, options = {}) {
         try {
           child = interactive
             ? spawnInteractiveTerminal('tmux', args, {
-                frameLog: { path: paneLog, start: offset },
+                frameLog: {
+                  path: paneLog,
+                  start: offset,
+                  pipeCompletion: { exitFile, drainedFile },
+                },
               })
             : spawn('tmux', args, { stdio: 'inherit' });
         } catch (error) {

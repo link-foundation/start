@@ -424,12 +424,14 @@ fn run_attached_tmux(
     }
     let dir = tempfile::tempdir()?;
     let code = dir.path().join("code");
+    let drained = dir.path().join("drained");
     let temporary_log = dir.path().join("output");
     let log = log.unwrap_or(&temporary_log);
     let offset = std::fs::metadata(log).map_or(0, |info| info.len());
     let pipe = shell_quote(&format!(
-        "exec cat >> {}",
-        shell_quote(&log.to_string_lossy())
+        "cat >> {}; : > {}",
+        shell_quote(&log.to_string_lossy()),
+        shell_quote(&drained.to_string_lossy())
     ));
     let command = format!(
         "tmux set-option status off; tmux pipe-pane {}; ( {}\n); printf '%s\\n' $? > {}",
@@ -440,7 +442,14 @@ fn run_attached_tmux(
     let status = interactive_terminal::run(
         Command::new("tmux").args(["new-session", "-s", session, &command]),
         None,
-        Some((log.to_path_buf(), offset)),
+        Some(interactive_terminal::FrameLog {
+            path: log.to_path_buf(),
+            offset,
+            pipe_completion: Some(interactive_terminal::PipeCompletion {
+                exit_file: code.clone(),
+                drained_file: drained,
+            }),
+        }),
     )?;
     Ok(std::fs::read_to_string(code)
         .ok()

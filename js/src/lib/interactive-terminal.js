@@ -2,7 +2,9 @@
 const { spawnSync } = require('child_process');
 const { EventEmitter } = require('events');
 const fs = require('fs');
+const { performance } = require('node:perf_hooks');
 const { clearTimeout, setTimeout } = require('timers');
+const { setTimeout: delay } = require('node:timers/promises');
 
 const ALTERNATE_MODES = [47, 1047, 1049];
 const LEAVE_ALTERNATE_SCREEN = '\x1b[?47;1047;1049l';
@@ -118,7 +120,18 @@ function captureScreen(cols, rows) {
   };
 }
 
-async function readFrame({ path, start = 0 }, cols, rows) {
+async function readFrame({ path, start = 0, pipeCompletion }, cols, rows) {
+  if (pipeCompletion && fs.existsSync(pipeCompletion.exitFile)) {
+    // tmux can exit after submitting its final bytes to the pipe while the
+    // logger still has bytes to write. A detached client skips this wait.
+    const deadline = performance.now() + 1000;
+    while (
+      !fs.existsSync(pipeCompletion.drainedFile) &&
+      performance.now() < deadline
+    ) {
+      await delay(10);
+    }
+  }
   const screen = captureScreen(cols, rows);
   try {
     for await (const chunk of fs.createReadStream(path, { start })) {

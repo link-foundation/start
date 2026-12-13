@@ -185,9 +185,17 @@ describe('issue #280: interactive command in a real caller terminal', () => {
         delete env.STY;
         fs.mkdirSync(env.SCREENDIR, { mode: 0o700 });
         try {
+          if (mode === 'tmux' || screenBinary) {
+            env.PATH = `${root}${path.delimiter}${env.PATH}`;
+          }
+          if (mode === 'tmux') {
+            fs.symlinkSync(
+              path.join(experiment, 'tmux-delayed-cat.py'),
+              path.join(root, 'cat')
+            );
+          }
           if (screenBinary) {
             env.START_TEST_SCREEN = screenBinary;
-            env.PATH = `${root}${path.delimiter}${env.PATH}`;
             fs.symlinkSync(
               path.join(experiment, 'screen-exit-mode.sh'),
               path.join(root, 'screen')

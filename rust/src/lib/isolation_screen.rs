@@ -204,7 +204,11 @@ pub fn run_screen_with_log_capture(
         let client = crate::interactive_terminal::run(
             &mut screen,
             None,
-            Some((log_file.clone(), log_start_offset as u64)),
+            Some(crate::interactive_terminal::FrameLog {
+                path: log_file.clone(),
+                offset: log_start_offset as u64,
+                pipe_completion: None,
+            }),
         );
         let code = fs::read_to_string(&exit_code_file)
             .ok()

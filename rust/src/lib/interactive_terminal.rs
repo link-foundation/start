@@ -1,12 +1,28 @@
 //! Relay an attached Unix terminal while retaining an alternate-screen frame.
+use std::path::PathBuf;
+
+#[cfg_attr(not(unix), allow(dead_code))]
+pub struct FrameLog {
+    pub(crate) path: PathBuf,
+    pub(crate) offset: u64,
+    pub(crate) pipe_completion: Option<PipeCompletion>,
+}
+
+#[cfg_attr(not(unix), allow(dead_code))]
+pub(crate) struct PipeCompletion {
+    pub(crate) exit_file: PathBuf,
+    pub(crate) drained_file: PathBuf,
+}
+
 #[cfg(unix)]
 mod unix {
+    use super::{FrameLog, PipeCompletion};
     use std::fs::{File, OpenOptions};
     use std::io::{self, Read, Seek, SeekFrom, Write};
     use std::num::NonZeroU16;
     use std::os::fd::{AsRawFd, FromRawFd};
     use std::os::unix::process::CommandExt;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::sync::atomic::{AtomicPtr, Ordering};
     use std::time::{Duration, Instant};
@@ -100,7 +116,7 @@ mod unix {
         child: Child,
         master: File,
         log: Option<File>,
-        frame_log: Option<(PathBuf, u64)>,
+        frame_log: Option<FrameLog>,
         size: (u16, u16),
         retry_resize: bool,
     }
@@ -109,7 +125,7 @@ mod unix {
         pub fn spawn(
             command: &mut Command,
             log: Option<&Path>,
-            frame_log: Option<(PathBuf, u64)>,
+            frame_log: Option<FrameLog>,
         ) -> io::Result<Self> {
             let log = log
                 .map(|path| OpenOptions::new().create(true).append(true).open(path))
@@ -202,9 +218,13 @@ mod unix {
             reset?;
             terminal.write_all(RESET)?;
             terminal.flush()?;
-            if let Some((path, offset)) = &self.frame_log {
+            if let Some(log) = &self.frame_log {
+                if let Some(completion) = &log.pipe_completion {
+                    wait_for_pane_log(completion);
+                }
                 let mut logged_screen = Screen::new(self.size);
-                if logged_screen.read_log(path, *offset).is_ok() && !logged_screen.frame.is_empty()
+                if logged_screen.read_log(&log.path, log.offset).is_ok()
+                    && !logged_screen.frame.is_empty()
                 {
                     screen.frame = logged_screen.frame;
                 }
@@ -291,6 +311,17 @@ mod unix {
                 }
             }
             Ok(())
+        }
+    }
+
+    fn wait_for_pane_log(completion: &PipeCompletion) {
+        // tmux can exit with its final output still pending in the logger.
+        // A detached client skips this wait because the pane may still be open.
+        if completion.exit_file.exists() {
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while !completion.drained_file.exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
         }
     }
 
@@ -424,7 +455,7 @@ pub(crate) fn run_with_saved_settings(
 pub fn run(
     command: &mut std::process::Command,
     log: Option<&std::path::Path>,
-    frame_log: Option<(std::path::PathBuf, u64)>,
+    frame_log: Option<FrameLog>,
 ) -> std::io::Result<std::process::ExitStatus> {
     #[cfg(unix)]
     if available() {

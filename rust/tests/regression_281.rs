@@ -105,6 +105,17 @@ fn interactive_commands_preserve_viewport_input_and_final_frame() {
         if mode != "direct" {
             probe.args(["-i", mode]);
         }
+        if mode == "tmux" {
+            std::os::unix::fs::symlink(
+                experiment.join("tmux-delayed-cat.py"),
+                root.path().join("cat"),
+            )
+            .unwrap();
+            let path = std::env::var_os("PATH").unwrap_or_default();
+            let paths =
+                std::iter::once(root.path().to_path_buf()).chain(std::env::split_paths(&path));
+            probe.env("PATH", std::env::join_paths(paths).unwrap());
+        }
         if mode == "docker" {
             probe
                 .args([

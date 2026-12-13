@@ -65,6 +65,15 @@ reattach. [Before](tmux-startup-before.log.gz) [After](tmux-startup-after.log.gz
 [Linux test transcript](https://github.com/link-foundation/start/actions/runs/49039276777/job/150841697515)
 [tmux report](https://github.com/tmux/tmux/issues/6016)
 
+Rust coverage later caught an attached tmux session replaying an earlier
+frame after drawing the final frame live. tmux drained its pane data into
+the logging pipe, and the client exited before `cat` had written the final
+bytes to the log. The probe now delays the pipe writer to reproduce the
+race. Both launchers use the writer's completion marker before rendering a
+completed pane's log. Detaching from a live pane skips the wait.
+[Coverage transcript](https://github.com/link-foundation/start/actions/runs/49044899028/job/150862316387)
+[tmux pane teardown](https://github.com/tmux/tmux/blob/3.8a/window.c#L495-L516)
+
 | Run    | Live at 137×42                | Scrollback after exit             | Terminal recording          |
 | ------ | ----------------------------- | --------------------------------- | --------------------------- |
 | Direct | [Screenshot](direct-live.png) | [Screenshot](direct-finished.png) | [asciicast](direct.cast.gz) |
