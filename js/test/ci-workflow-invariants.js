@@ -557,7 +557,10 @@ describe('CI workflow invariants', () => {
     assert.match(coverage.body, /set -o pipefail/);
     assert.match(coverage.body, /cargo tarpaulin --engine llvm/);
     assert.match(coverage.body, /--objects "\$PWD\/target\/debug\/start"/);
-    assert.match(coverage.body, /scripts\/check-rust-coverage\.mjs/);
+    assert.match(
+      coverage.body,
+      /scripts\/check-rust-coverage\.mjs coverage\/tarpaulin\.log --threshold 80\b/
+    );
     assert.doesNotMatch(
       coverage.body,
       /grep -oP/,

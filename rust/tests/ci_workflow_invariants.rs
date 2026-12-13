@@ -759,7 +759,9 @@ fn rust_coverage_reports_a_failed_test_as_a_failed_test() {
         .find(|job| job.name == "coverage")
         .expect("rust.yml has no coverage job");
     assert!(coverage.body.contains("set -o pipefail"));
-    assert!(coverage.body.contains("scripts/check-rust-coverage.mjs"));
+    assert!(coverage
+        .body
+        .contains("scripts/check-rust-coverage.mjs coverage/tarpaulin.log --threshold 80"));
     assert!(
         !coverage.body.contains("grep -oP"),
         "parse tarpaulin output through the tested helper"

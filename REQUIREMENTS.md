@@ -374,9 +374,9 @@ The `$` command is implemented in both JavaScript and Rust. Both implementations
 
 The following are enforced by CI/CD:
 
-1. **Minimum line coverage** of **80%** for JavaScript and **50%** for Rust
+1. **Minimum line coverage** of **80%** for both JavaScript and Rust
    - JavaScript: measured with Bun's built-in `--coverage` flag
-   - Rust: measured with `cargo-tarpaulin` with `src/bin/main.rs` excluded
+   - Rust: measured with `cargo-tarpaulin` using LLVM instrumentation, including CLI subprocesses
    - CI/CD fails if coverage drops below the configured thresholds
 
 2. **Behavioral parity** for the runtime inventory in `parity/features.json`
@@ -384,7 +384,7 @@ The following are enforced by CI/CD:
    - CI checks the source and test inventory with `scripts/check-feature-parity.mjs`
    - The test-count script reports changes in the ratio as a secondary diagnostic
 
-3. **Documented examples** in `docs/examples/tested-examples.json` must stay present in the docs and parser-compatible. Both editions run the direct command, pipeline and list examples and compare their output.
+3. **Documented examples** in `docs/examples/tested-examples.json` must stay present in the docs and parser-compatible. Both editions run the direct command, pipeline, list, and alias examples and compare their output.
    - Checked by `scripts/check-doc-examples.mjs`
    - Dynamic values such as UUIDs, timestamps, durations, and log paths are normalized before comparison
 

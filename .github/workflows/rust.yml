@@ -496,7 +496,7 @@ jobs:
         # Runs even when tests failed above, so the log is still explained.
         if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
         working-directory: rust
-        run: bun ../scripts/check-rust-coverage.mjs coverage/tarpaulin.log --threshold 50
+        run: bun ../scripts/check-rust-coverage.mjs coverage/tarpaulin.log --threshold 80
 
       - name: Preserve Rust coverage evidence
         if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
