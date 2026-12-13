@@ -77,17 +77,14 @@ for (const fixture of fixtures.cases) {
       const config = path.join(root, 'config', 'start-command');
       fs.mkdirSync(config, { recursive: true });
       const base = `http://127.0.0.1:${server.port}`;
+      const settings = fixture.config.replaceAll('@BASE@', base);
       fs.writeFileSync(
         path.join(config, 'shadow.json'),
-        JSON.stringify({
-          enabled: fixture.enabled,
-          targets: fixture.targets,
-          logDir: fixture.logDir,
-          prDir: fixture.standalone ? undefined : 'pr',
-          formalAiBaseUrl: `${base}/formal-ai/`,
-          qwenBaseUrl: `${base}/qwen`,
-        })
+        '{"enabled":true,"targets":["formal-ai"]}'
       );
+      if (settings) {
+        fs.writeFileSync(path.join(config, 'shadow.lino'), settings);
+      }
       const env = {};
       if (fixture.mode) {
         env.START_SHADOW_MODE = fixture.mode;

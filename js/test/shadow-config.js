@@ -59,28 +59,39 @@ describe('shadow-config loadShadowConfig', () => {
     fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
     fs.writeFileSync(
       configFilePath(env),
-      JSON.stringify({ enabled: true, targets: ['qwen'], logDir: '/tmp/logs' })
+      '(\n  # only mirror to Qwen\n  enabled true\n  targets (\n    "qwen"\n  )\n  logDir "receipts with spaces"\n)'
     );
     const cfg = loadShadowConfig(env);
     expect(cfg.enabled).toBe(true);
     expect(cfg.targets).toEqual(['qwen']);
-    expect(cfg.logDir).toBe('/tmp/logs');
+    expect(cfg.logDir).toBe('receipts with spaces');
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   it('env wins over the config file', () => {
     const { tmp, env } = isolatedEnv({ START_SHADOW_MODE: '1' });
     fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
-    fs.writeFileSync(configFilePath(env), JSON.stringify({ enabled: false }));
+    fs.writeFileSync(configFilePath(env), '(\n  enabled false\n)');
     expect(loadShadowConfig(env).enabled).toBe(true);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('tolerates a malformed config file', () => {
+  it('rejects JSON, malformed documents and duplicate keys without exposing values', () => {
     const { tmp, env } = isolatedEnv();
     fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
-    fs.writeFileSync(configFilePath(env), 'not json');
-    expect(loadShadowConfig(env).enabled).toBe(false);
+    const diagnostics = [];
+    for (const file of [
+      '{"enabled":true}',
+      '(\n  enabled true',
+      '(\n  enabled false\n  enabled true\n  logDir "private value"\n)',
+    ]) {
+      fs.writeFileSync(configFilePath(env), file);
+      expect(
+        loadShadowConfig(env, (message) => diagnostics.push(message)).enabled
+      ).toBe(false);
+    }
+    expect(diagnostics).toHaveLength(3);
+    expect(diagnostics.join(' ')).not.toContain('private value');
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 });

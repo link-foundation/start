@@ -5,6 +5,8 @@
  */
 
 const assert = require('assert');
+const { test } = require('bun:test');
+const contracts = require('../../parity/fixtures/contracts.json');
 const {
   parseLinoContent,
   matchAndSubstitute,
@@ -233,3 +235,13 @@ function runTests() {
 
 // Run tests
 runTests();
+
+for (const fixture of contracts.substitutions) {
+  test(fixture.name, () => {
+    const rules = parseLinoContent(fixture.config);
+    assert.equal(
+      matchAndSubstitute(fixture.input, rules).command,
+      fixture.expected
+    );
+  });
+}

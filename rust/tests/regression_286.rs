@@ -133,15 +133,15 @@ fn shadow_cli_matches_shared_contract() {
         fs::create_dir_all(&config_dir).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        let config = json!({
-            "enabled": case["enabled"],
-            "targets": case["targets"],
-            "logDir": case["logDir"],
-            "prDir": (case["standalone"] != true).then_some("pr"),
-            "formalAiBaseUrl": format!("{base}/formal-ai/"),
-            "qwenBaseUrl": format!("{base}/qwen"),
-        });
-        fs::write(config_dir.join("shadow.json"), config.to_string()).unwrap();
+        fs::write(
+            config_dir.join("shadow.json"),
+            r#"{"enabled":true,"targets":["formal-ai"]}"#,
+        )
+        .unwrap();
+        let settings = case["config"].as_str().unwrap().replace("@BASE@", &base);
+        if !settings.is_empty() {
+            fs::write(config_dir.join("shadow.lino"), settings).unwrap();
+        }
         let observed = root.join("observed.txt");
         let observed_by_server = observed.clone();
         let collection = root.join(case["expectedRoot"].as_str().unwrap());

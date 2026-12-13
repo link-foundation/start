@@ -1,5 +1,6 @@
 //! Global shadow-mode configuration. Mirrors js/src/lib/shadow-config.js.
-use serde_json::Value;
+use links_notation::comments::strip_comments;
+use lino_objects_codec::{decode_with_options, DecodeOptions, LinoValue as Value};
 use std::{env, fs, path::PathBuf};
 
 pub(crate) const TARGETS: [&str; 2] = ["formal-ai", "qwen"];
@@ -16,13 +17,20 @@ pub(crate) struct ShadowConfig {
 fn boolean(value: &Value) -> Option<bool> {
     match value {
         Value::Bool(enabled) => Some(*enabled),
-        Value::Number(number) if number.as_f64() == Some(1.0) => Some(true),
-        Value::Number(number) if number.as_f64() == Some(0.0) => Some(false),
+        Value::Int(1) | Value::Float(1.0) => Some(true),
+        Value::Int(0) | Value::Float(0.0) => Some(false),
         Value::String(text) => match text.trim().to_ascii_lowercase().as_str() {
             "1" | "true" | "on" | "yes" | "enabled" => Some(true),
             "0" | "false" | "off" | "no" | "disabled" => Some(false),
             _ => None,
         },
+        _ => None,
+    }
+}
+
+fn text(value: &Value) -> Option<&str> {
+    match value {
+        Value::String(value) => Some(value),
         _ => None,
     }
 }
@@ -41,7 +49,7 @@ fn targets(value: &Value) -> Option<Vec<&'static str>> {
         }
     };
     match value {
-        Value::Array(values) => values.iter().filter_map(Value::as_str).for_each(add),
+        Value::Array(values) => values.iter().filter_map(text).for_each(add),
         Value::String(text) => text
             .split(|c: char| c == ',' || c.is_whitespace())
             .for_each(&mut add),
@@ -50,8 +58,32 @@ fn targets(value: &Value) -> Option<Vec<&'static str>> {
     (!result.is_empty()).then_some(result)
 }
 
+fn read_config(path: &std::path::Path, verbose: bool) -> Vec<(String, Value)> {
+    let source = match fs::read_to_string(path) {
+        Ok(source) => source,
+        Err(error) => {
+            if verbose && error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("[shadow] could not read shadow.lino");
+            }
+            return Vec::new();
+        }
+    };
+    let options = DecodeOptions {
+        readable_only: true,
+        reject_duplicate_keys: true,
+        max_depth: Some(8),
+    };
+    if let Ok(Value::Object(fields)) = decode_with_options(&strip_comments(&source), options) {
+        return fields;
+    }
+    if verbose {
+        eprintln!("[shadow] invalid shadow.lino; expected a readable Links Notation object");
+    }
+    Vec::new()
+}
+
 impl ShadowConfig {
-    pub(crate) fn load() -> Self {
+    pub(crate) fn load(verbose: bool) -> Self {
         let env_text = |name| env::var(name).ok().filter(|value| !value.is_empty());
         let config_path = env::var_os("XDG_CONFIG_HOME")
             .filter(|value| !value.is_empty())
@@ -64,15 +96,20 @@ impl ShadowConfig {
                     .or_else(dirs::home_dir)
                     .map(|home| home.join(".config"))
             })
-            .map(|base| base.join("start-command").join("shadow.json"));
-        let file: Value = config_path
-            .and_then(|path| fs::read_to_string(path).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or(Value::Null);
-        let setting = |name, key: &str| {
+            .map(|base| base.join("start-command").join("shadow.lino"));
+        let fields = config_path
+            .map(|path| read_config(&path, verbose))
+            .unwrap_or_default();
+        let file = |key| {
+            fields
+                .iter()
+                .find(|(name, _)| name == key)
+                .map(|(_, value)| value)
+        };
+        let setting = |name, key| {
             env_text(name).or_else(|| {
-                file[key]
-                    .as_str()
+                file(key)
+                    .and_then(text)
                     .filter(|value| !value.is_empty())
                     .map(str::to_owned)
             })
@@ -80,11 +117,11 @@ impl ShadowConfig {
         Self {
             enabled: env_text("START_SHADOW_MODE")
                 .and_then(|value| boolean(&Value::String(value)))
-                .or_else(|| boolean(&file["enabled"]))
+                .or_else(|| file("enabled").and_then(boolean))
                 .unwrap_or(false),
             targets: env_text("START_SHADOW_TARGETS")
                 .and_then(|value| targets(&Value::String(value)))
-                .or_else(|| targets(&file["targets"]))
+                .or_else(|| file("targets").and_then(targets))
                 .unwrap_or_else(|| TARGETS.to_vec()),
             log_dir: setting("START_SHADOW_LOG_DIR", "logDir").map(PathBuf::from),
             pr_dir: setting("START_SHADOW_PR_DIR", "prDir").map(PathBuf::from),

@@ -14,6 +14,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { stripComments } = require('links-notation');
+const { decode } = require('lino-objects-codec');
 
 const KNOWN_TARGETS = Object.freeze(['formal-ai', 'qwen']);
 const DEFAULT_TARGETS = Object.freeze(['formal-ai', 'qwen']);
@@ -37,7 +39,7 @@ function configDirectory(env) {
  * @returns {string}
  */
 function configFilePath(env) {
-  return path.join(configDirectory(env), 'shadow.json');
+  return path.join(configDirectory(env), 'shadow.lino');
 }
 
 /**
@@ -84,33 +86,47 @@ function parseTargets(value, fallback) {
 }
 
 /**
- * Read the optional JSON config file, tolerating a missing or malformed file.
- * @param {string} file - Config file path
- * @returns {object} Parsed config, or an empty object
+ * Read an optional readable Links Notation object. Keep diagnostics free of
+ * raw file content, which can include private paths and endpoint credentials.
  */
-function readFileConfig(file) {
+function readFileConfig(file, report) {
+  let notation;
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      !Array.isArray(parsed)
-    ) {
+    notation = fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      report?.('[shadow] could not read shadow.lino');
+    }
+    return {};
+  }
+
+  try {
+    const parsed = decode({
+      notation: stripComments(notation),
+      readableOnly: true,
+      rejectDuplicateKeys: true,
+      maxDepth: 8,
+    });
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
       return parsed;
     }
   } catch {
-    // A missing or malformed config file simply contributes no overrides.
+    // Report the kind of failure without printing parser data.
   }
+  report?.(
+    '[shadow] invalid shadow.lino; expected a readable Links Notation object'
+  );
   return {};
 }
 
 /**
  * Load the effective shadow-mode configuration.
  * @param {object} [env] - Environment (process.env)
+ * @param {Function} [report] - Optional configuration diagnostic sink
  * @returns {{enabled: boolean, targets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null}}
  */
-function loadShadowConfig(env = process.env) {
-  const fileConfig = readFileConfig(configFilePath(env));
+function loadShadowConfig(env = process.env, report) {
+  const fileConfig = readFileConfig(configFilePath(env), report);
   const setting = (key, fileKey) =>
     env[key] ||
     (typeof fileConfig[fileKey] === 'string' && fileConfig[fileKey]) ||

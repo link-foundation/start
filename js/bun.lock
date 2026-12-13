@@ -8,6 +8,7 @@
         "@link-foundation/sensitive-data-sanitizer": "^2.3.0",
         "@xterm/headless": "^6.0.0",
         "command-stream": "^3.1.0",
+        "links-notation": "^0.33.0",
         "lino-objects-codec": "^1.3.0",
       },
       "devDependencies": {
@@ -332,7 +333,7 @@
 
     "libphonenumber-js": ["libphonenumber-js@1.13.17", "", {}, "sha512-V92dxRHhYTsHF5B6IjR8rtKW6qL7xKuERPFFqZt7XQl8A+NikbwEzjhxGpM+R6JnWjaL7/wokWSdTG/eyYAscQ=="],
 
-    "links-notation": ["links-notation@0.32.0", "", {}, "sha512-2XOfVxYFL2QfTrvrYra4ZFhAo4uEJy2Vxz8zX75HsJTMQlyuQzfxj+TsX8fQcC7kXrzK106x2ZJsNP1NfRDqSQ=="],
+    "links-notation": ["links-notation@0.33.0", "", {}, "sha512-CV1wU83H1gc+suIgU+pj7gx/dyjmKTWavWta4GrmbJfHJOlDk8zfwpu7nCb56Sfj895n7H5Y9d8Us3VCERIpPQ=="],
 
     "lino-arguments": ["lino-arguments@0.4.1", "", { "dependencies": { "getenv": "^2.0.0", "links-notation": "^0.31.2", "lino-env": "^0.2.8", "yargs": "^18.2.0" }, "peerDependencies": { "@dotenvx/dotenvx": "^2.38.2" }, "optionalPeers": ["@dotenvx/dotenvx"] }, "sha512-ebJMxoR5RZIkCGCFIobRMjZ0JUECwIYXSE++wiQLuWhMcy1Rz2Z83no7PEF6YR/wcRbZULnvUtnPv0gShaviFQ=="],
 
@@ -470,6 +471,8 @@
 
     "@link-foundation/sensitive-data-sanitizer/command-stream": ["command-stream@3.0.1", "", { "dependencies": { "acorn": "8.19.0", "cross-spawn": "^7.1.2", "execa": "10.2.1", "meta-language": "^0.46.0" }, "optionalDependencies": { "node-pty": "^1.1.0" }, "peerDependencies": { "@resvg/resvg-js": "^2.6.2", "@xterm/headless": "^6.0.0", "gifenc": "^1.0.3" }, "optionalPeers": ["@resvg/resvg-js", "@xterm/headless", "gifenc"], "bin": { "$fy": "src/fy-cli.mjs", "command-stream": "src/cli.mjs" } }, "sha512-a4fZXx+mrCMWqTH0n1eH+/INo7Tkte7ldNdSH/vC1kwE/3C5QooXkDhn5B6XW1H9uvUfO0AQbLtv6N65G7gz5w=="],
 
+    "@link-foundation/sensitive-data-sanitizer/links-notation": ["links-notation@0.32.0", "", {}, "sha512-2XOfVxYFL2QfTrvrYra4ZFhAo4uEJy2Vxz8zX75HsJTMQlyuQzfxj+TsX8fQcC7kXrzK106x2ZJsNP1NfRDqSQ=="],
+
     "@link-foundation/sensitive-data-sanitizer/lino-objects-codec": ["lino-objects-codec@1.2.0", "", { "dependencies": { "links-notation": "^0.31.8" }, "bundled": true }, "sha512-uAVQGue/lV98JRY570U7eZtVYnoU2KX2zHNvxcVteyFBGjP1fnfs3DPAFFoQqMfQ956tz+0ydqCQnTL4mhsBOg=="],
 
     "@peggyjs/from-mem/semver": ["semver@7.7.4", "", { "bin": { "semver": "bin/semver.js" } }, "sha512-vFKC2IEtQnVhpT78h1Yp8wzwrf8CM+MzKMHGJZfBtzhZNycRFnXsHk6E5TxIkkMsgNS7mdX3AGB7x2QM2di4lA=="],
@@ -481,6 +484,8 @@
     "lino-env/links-notation": ["links-notation@0.11.2", "", {}, "sha512-VPyELWBXpaCCiNPVeZhMbG7RuvOQR51nhqELK+s/rbSzKYhSs+tyiSOdQ7z8I7Kh3PLABF3bZETtWSFwx3vFfg=="],
 
     "lino-i18n/links-notation": ["links-notation@0.31.8", "", {}, "sha512-jUGSCZEqlRV4NkofLMfD2eziJBz86kG/QfqoOCcYXEMh+e4JWba5Wc+4gJKD1Pi6TqlrBMJSerBRj7P6n/f9ig=="],
+
+    "lino-objects-codec/links-notation": ["links-notation@0.32.0", "", {}, "sha512-2XOfVxYFL2QfTrvrYra4ZFhAo4uEJy2Vxz8zX75HsJTMQlyuQzfxj+TsX8fQcC7kXrzK106x2ZJsNP1NfRDqSQ=="],
 
     "meta-language/links-notation": ["links-notation@0.13.0", "", {}, "sha512-52FoUAVOhjfC23bdvrxv6b4Eosp02WeM3qTN9Rsb3ouPof5YVQ5fOMlRPMJmKMmdseVzEnewNLFq3lADRpWTFg=="],
 

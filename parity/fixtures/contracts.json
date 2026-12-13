@@ -24,54 +24,68 @@
     "cases": [
       {
         "name": "environment disables an enabled file",
-        "enabled": true,
+        "config": "(\n  # Shadow settings\n  enabled true\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n)",
         "mode": "0",
         "expectedTargets": [],
         "expectedRoot": "pr"
       },
       {
         "name": "environment enables Formal AI and overrides the file targets",
-        "enabled": false,
+        "config": "(\n  # Shadow settings\n  enabled false\n  targets (\n    \"qwen\"\n  )\n  logDir \"receipts\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n)",
         "mode": " yes ",
-        "targets": [
-          "qwen"
-        ],
         "envTargets": " unknown, Formal-AI ",
-        "logDir": "receipts",
-        "expectedTargets": [
-          "formal-ai"
-        ],
+        "expectedTargets": ["formal-ai"],
         "expectedRoot": "pr/receipts"
       },
       {
         "name": "CLI override enables Qwen only",
-        "enabled": true,
+        "config": "(\n  # Shadow settings\n  enabled true\n  targets (\n    \"QWEN\"\n    \"qwen\"\n    \"unknown\"\n  )\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n)",
         "mode": "no",
         "flag": true,
-        "targets": [
-          "QWEN",
-          "qwen",
-          "unknown"
-        ],
-        "expectedTargets": [
-          "qwen"
-        ],
+        "expectedTargets": ["qwen"],
         "expectedRoot": "pr"
       },
       {
         "name": "enabled file defaults to both and uses a standalone log directory",
-        "enabled": true,
+        "config": "(\n  # Shadow settings\n  enabled true\n  logDir \"receipts\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n)",
         "envTargets": "unknown",
-        "standalone": true,
-        "logDir": "receipts",
-        "expectedTargets": [
-          "formal-ai",
-          "qwen"
-        ],
+        "expectedTargets": ["formal-ai", "qwen"],
         "expectedRoot": "receipts"
+      },
+      {
+        "name": "legacy JSON configuration is ignored",
+        "config": "",
+        "expectedTargets": [],
+        "expectedRoot": ".start-shadow"
+      },
+      {
+        "name": "a malformed Links Notation file falls back to defaults",
+        "config": "(\n  enabled true",
+        "expectedTargets": [],
+        "expectedRoot": ".start-shadow"
+      },
+      {
+        "name": "duplicate keys cannot enable shadow mode",
+        "config": "(\n  enabled false\n  enabled true\n)",
+        "expectedTargets": [],
+        "expectedRoot": ".start-shadow"
       }
     ]
   },
+  "substitutions": [
+    {
+      "name": "indented aliases preserve punctuation and shell quoting",
+      "config": "# User rules\nrule:\n  \"show (#fixture): $name\"\n  'printf \"%s\\n\" \"$name # kept\"' # explanation\n",
+      "input": "show (#fixture): sample",
+      "expected": "printf \"%s\\n\" \"sample # kept\""
+    },
+    {
+      "name": "unquoted legacy rules are not aliases",
+      "config": "(\n  show $name\n  echo $name\n)\n",
+      "input": "show sample",
+      "expected": "show sample"
+    }
+  ],
   "cli-parsing": [
     {
       "name": "shadow wrapper flag",

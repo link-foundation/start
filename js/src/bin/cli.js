@@ -262,6 +262,7 @@ async function finishCommand(exitCode) {
       finishShadow = resolve;
     });
     shadowCompletion = maybeRunShadowMode({
+      verbose: config.verbose,
       wrapperOptions,
       request: parsedArgs.rawCommand.join(' '),
       waitForCommand,

@@ -125,19 +125,26 @@ the requested command runs. After the command finishes, the CLI saves a
 receipt per target and returns the command's exit status.
 
 Set `START_SHADOW_MODE=1` in your environment or put this configuration in
-`$XDG_CONFIG_HOME/start-command/shadow.json` (defaults to
-`~/.config/start-command/shadow.json`).
+`$XDG_CONFIG_HOME/start-command/shadow.lino` (defaults to
+`~/.config/start-command/shadow.lino`).
 
-```json
-{
-  "enabled": true,
-  "targets": ["formal-ai", "qwen"],
-  "formalAiBaseUrl": "http://127.0.0.1:8080/api/openai/v1",
-  "qwenBaseUrl": "http://127.0.0.1:8081/v1",
-  "prDir": "/path/to/your/log-review-checkout",
-  "logDir": "shadow-data"
-}
+```lino
+(
+  enabled true
+  targets (
+    "formal-ai"
+    "qwen"
+  )
+  formalAiBaseUrl "http://127.0.0.1:8080/api/openai/v1"
+  qwenBaseUrl "http://127.0.0.1:8081/v1"
+  prDir "/path/to/your/log-review-checkout"
+  logDir "shadow-data"
+)
 ```
+
+To migrate from `shadow.json`, move the settings into `shadow.lino` using the same
+field names. Enable `START_VERBOSE=1` to diagnose unreadable or malformed
+configuration files. A rejected file contributes no overrides.
 
 Replace the example URLs with your OpenAI-compatible endpoints. Each endpoint
 receives a POST to `<base URL>/chat/completions` with the target name as the
@@ -162,19 +169,16 @@ Repeated prompts reuse their folder and append new logs.
 
 Commands can be expressed in plain English using patterns defined in `substitutions.lino`. This file uses [Links Notation](https://github.com/link-foundation/links-notation) style patterns with variables.
 
-Each pattern is defined as a doublet link - a pair of pattern and replacement wrapped in parentheses:
+Define each rule with two quoted references, the pattern and the shell command.
+Indent both beneath `rule:`.
 
+```lino
+rule:
+  "install $packageName npm package"
+  "npm install $packageName"
 ```
-# Pattern definition in substitutions.lino:
-(
-  install $packageName npm package
-  npm install $packageName
-)
 
-# Usage:
-$ install express npm package
-# Executes: npm install express
-```
+For example, `$ install express npm package` executes `npm install express`.
 
 Variables like `$packageName`, `$version`, `$repository` are captured and used in the substitution.
 
@@ -1168,7 +1172,7 @@ START_SUBSTITUTIONS_PATH=/path/to/my-rules.lino $ install mypackage npm package
 
 ### Custom Substitutions
 
-You can create your own substitution patterns by placing a `substitutions.lino` file in `~/.start-command/substitutions.lino`. User patterns take precedence over the default ones.
+You can create your own substitution patterns by placing a `substitutions.lino` file in `~/.start-command/substitutions.lino`. User patterns take precedence over the default ones. Convert old parenthesized rules to the indented `rule:` form above and quote each reference.
 
 ## Log File Format
 
