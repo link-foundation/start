@@ -479,11 +479,11 @@ fn both_upload_paths_stream_oversized_records_without_scratch() {
     let bin = root.join("node_modules/test-tool");
     fs::create_dir_all(&bin).unwrap();
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../experiments/issue-269/fake-gh.cjs");
+        .join("../js/test/fixtures/fake-upload-gh.mjs");
     for (path, body) in [
         (bin.join("fail"), "#!/bin/sh\nexit 1\n".to_owned()),
         (root.join("npm"), "#!/bin/sh\nif [ \"$1\" = root ]; then echo /nonexistent/lib; else echo https://github.com/octocat/test; fi\n".to_owned()),
-        (root.join("gh"), format!("#!/bin/sh\nexec node '{}' \"$@\"\n", fixture.display())),
+        (root.join("gh"), format!("#!/bin/sh\nexec bun '{}' \"$@\"\n", fixture.display())),
     ] {
         fs::write(&path, body).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();

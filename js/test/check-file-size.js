@@ -44,7 +44,7 @@ function runChecker(files) {
       writeFileSync(full, 'const x = 1;\n'.repeat(lines));
     }
     try {
-      const output = execFileSync('node', [script], {
+      const output = execFileSync(process.execPath, [script], {
         cwd: dir,
         encoding: 'utf8',
       });

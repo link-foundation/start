@@ -285,11 +285,15 @@ describe('re-check step end to end', () => {
 
   function runRecheck(env) {
     return new Promise((resolve) => {
-      const child = spawn('node', ['scripts/recheck-broken-links.mjs'], {
-        cwd: root,
-        env: { ...process.env, ...env },
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+      const child = spawn(
+        process.execPath,
+        ['scripts/recheck-broken-links.mjs'],
+        {
+          cwd: root,
+          env: { ...process.env, ...env },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }
+      );
       let output = '';
       child.stdout.on('data', (chunk) => {
         output += chunk;

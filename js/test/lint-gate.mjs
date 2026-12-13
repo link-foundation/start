@@ -76,9 +76,23 @@ describe('lint gate', () => {
       );
       const probe = spawnSync(process.execPath, [script], { encoding: 'utf8' });
       expect(probe.stderr).toContain(
-        'experiments/probe.mjs: use native module imports and exports in CI probes'
+        'experiments/probe.mjs: use native module imports and exports'
       );
       expect(probe.status).toBe(1);
+
+      rmSync(join(root, '.github', 'workflows', 'probe.yml'));
+      mkdirSync(join(root, 'examples'));
+      writeFileSync(
+        join(root, 'examples', 'example.js'),
+        'module.exports = 1;'
+      );
+      const example = spawnSync(process.execPath, [script], {
+        encoding: 'utf8',
+      });
+      expect(example.stderr).toContain(
+        'examples/example.js: use native module imports and exports'
+      );
+      expect(example.status).toBe(1);
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

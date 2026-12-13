@@ -486,7 +486,7 @@ describe('log sanitization', () => {
       );
       const fixture = path.resolve(
         import.meta.dirname,
-        '../../experiments/issue-269/fake-gh.cjs'
+        'fixtures/fake-upload-gh.mjs'
       );
       fs.writeFileSync(
         path.join(dir, 'gh'),

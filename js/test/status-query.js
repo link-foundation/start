@@ -51,7 +51,7 @@ function runCli(args, env = {}) {
 function fakeGitHub(root) {
   const fixture = path.resolve(
     import.meta.dirname,
-    '../../experiments/issue-269/fake-gh.cjs'
+    'fixtures/fake-upload-gh.mjs'
   );
   const capture = path.join(root, 'parts');
   fs.mkdirSync(capture);
