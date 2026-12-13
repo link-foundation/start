@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -318,6 +318,44 @@ function verifyExecutionHistory(implementation, context) {
     events.map(({ uuid }) => uuid),
     [first, second]
   );
+}
+
+function verifyAppendAttempt(run, implementation) {
+  for (const reference of manifest.appendAttemptReferences) {
+    assertReferenceExists(reference);
+  }
+  const id = '22900000-0000-4000-8000-000000000001';
+  const launch = ['--session-id', id];
+  const status = () =>
+    JSON.parse(run(['--status', id, '--output-format', 'json']));
+  assert.match(
+    run([...launch, '--', 'echo', 'first-doc-attempt']),
+    /^first-doc-attempt\r?$/m
+  );
+  const initial = status();
+  const offset = statSync(initial.logPath).size;
+  assert.match(
+    run([
+      ...launch,
+      '--append-attempt',
+      '--',
+      'sh',
+      '-c',
+      'echo second-doc-attempt "$START_ATTEMPT"',
+    ]),
+    /^second-doc-attempt 2\r?$/m
+  );
+  const appended = status();
+  assert.equal(appended.uuid, id);
+  assert.equal(appended.logPath, initial.logPath);
+  assert.equal(appended.attempt.number, 2);
+  assert.equal(appended.attempt.mode, 'append-attempt');
+  assert.equal(appended.attempt.logOffset, offset);
+  assert.equal(appended.attemptHistory.length, 1);
+  const log = readFileSync(initial.logPath);
+  assert.match(log.subarray(0, offset).toString(), /^first-doc-attempt\r?$/m);
+  assert.match(log.subarray(offset).toString(), /^second-doc-attempt 2\r?$/m);
+  console.log(`${implementation}: verified the documented appended attempt`);
 }
 
 function captureUpload(implementation, context, argv) {
@@ -703,6 +741,86 @@ async function verifyExecutionControls(implementation, context) {
   }
 }
 
+function verifyDockerRuntime(implementation, context, run) {
+  for (const reference of manifest.dockerRuntimeReferences) {
+    assertReferenceExists(reference);
+  }
+  const name = `${basename(context.cwd)}-sidecar`.toLowerCase();
+  const network = `${name}-net`;
+  const docker = (argv) =>
+    spawnSync('docker', argv, { ...context, encoding: 'utf8' });
+  const execute = (argv) =>
+    checkedStdout(docker(argv), `docker ${argv.join(' ')}`).trim();
+  execute(['network', 'create', '--internal', network]);
+  try {
+    run([
+      '-i',
+      'docker',
+      '--init',
+      '-d',
+      '--session',
+      name,
+      '--image',
+      'alpine:3.23',
+      '--network',
+      network,
+      '--network-alias',
+      'sidecar',
+      '--label',
+      'task.tool=codex',
+      '--label',
+      'task.url=https://github.com/o/r/issues/1',
+      '--',
+      'sleep',
+      '30',
+    ]);
+    assert.equal(
+      execute(['inspect', '-f', '{{.HostConfig.Init}}', name]),
+      'true'
+    );
+    assert.equal(execute(['exec', name, 'cat', '/proc/1/comm']), 'docker-init');
+    assert.equal(
+      execute(['inspect', '-f', '{{index .Config.Labels "task.url"}}', name]),
+      'https://github.com/o/r/issues/1'
+    );
+    assert.ok(
+      execute([
+        'ps',
+        '--filter',
+        'label=task.tool=codex',
+        '--format',
+        '{{.Names}}',
+      ])
+        .split('\n')
+        .includes(name)
+    );
+    assert.match(
+      run([
+        '--isolated',
+        'docker',
+        '--image',
+        'alpine:3.23',
+        '--network',
+        'bridge',
+        '--network',
+        network,
+        '--',
+        'ping',
+        '-c',
+        '1',
+        'sidecar',
+      ]),
+      /1 packets transmitted, 1 packets received, 0% packet loss/
+    );
+    console.log(
+      `${implementation}: verified documented Docker labels, init, and private sidecar routing`
+    );
+  } finally {
+    docker(['rm', '-f', name]);
+    docker(['network', 'rm', network]);
+  }
+}
+
 async function verifyParseOnly(example) {
   if (!example.parseOnly) {
     return;
@@ -768,6 +886,9 @@ for (const implementation of implementations) {
     if (args.includes('--execution-controls')) {
       await verifyExecutionControls(implementation, context);
     }
+    if (args.includes('--docker-runtime')) {
+      verifyDockerRuntime(implementation, context, run);
+    }
     for (const example of manifest.examples) {
       runExample(example, implementation, run);
     }
@@ -776,6 +897,7 @@ for (const implementation of implementations) {
       const toolsContext = withExampleTools(context);
       verifyAliasExamples(implementation, toolsContext);
       verifyExecutionHistory(implementation, toolsContext);
+      verifyAppendAttempt(run, implementation);
       verifyLogUpload(implementation, toolsContext);
       console.log(
         `${implementation}: verified documented stdin and quoted pipelines`

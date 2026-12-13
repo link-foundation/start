@@ -30,6 +30,38 @@
     ["--continues", "nightly", "--", "npm", "test"],
     ["--status", "nightly"]
   ],
+  "appendAttemptReferences": [
+    {
+      "file": "README.md",
+      "text": "`--session-id <uuid> --append-attempt` runs the command as the next attempt"
+    },
+    {
+      "file": "js/README.md",
+      "text": "$ --session-id <uuid> --append-attempt -- <command>"
+    },
+    {
+      "file": "rust/README.md",
+      "text": "start --session-id <uuid> --append-attempt -- <command>"
+    }
+  ],
+  "dockerRuntimeReferences": [
+    {
+      "file": "README.md",
+      "text": "$ -i docker -d --label task.tool=codex --label task.url=https://github.com/o/r/issues/1 -- my-task"
+    },
+    {
+      "file": "README.md",
+      "text": "--network bridge --network my-sidecar-net -- ping -c 1 sidecar"
+    },
+    {
+      "file": "README.md",
+      "text": "$ -i docker --init -d --image alpine:3.23 -- my-long-running-task"
+    },
+    {
+      "file": "README.md",
+      "text": "docker inspect -f '{{.HostConfig.Init}}' <session>   # true"
+    }
+  ],
   "uploadLog": ["--upload-log", "29d6c026-b168-44a6-8a3f-c3919c7e5327"],
   "executionControls": {
     "stop": ["--stop", "29d6c026-b168-44a6-8a3f-c3919c7e5327"],

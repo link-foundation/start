@@ -363,7 +363,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           bun scripts/check-doc-examples.mjs --implementation rust \
-            --docker-resource-controls --isolation-lifecycle --named-screen-status --execution-controls
+            --docker-resource-controls --isolation-lifecycle --named-screen-status \
+            --execution-controls --docker-runtime
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen rust/target/release/start
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-docker rust/target/release/start
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-nine rust/target/release/start
