@@ -131,7 +131,8 @@
           "js/test/version.js",
           "js/test/regression-201.js",
           "js/test/regression-202.js",
-          "js/test/regression-222.js"
+          "js/test/regression-222.js",
+          "js/test/regression-286.js"
         ]
       },
       "rust": {
@@ -149,7 +150,8 @@
           "rust/tests/signal_handler.rs",
           "rust/tests/regression_201.rs",
           "rust/tests/regression_202.rs",
-          "rust/tests/regression_222.rs"
+          "rust/tests/regression_222.rs",
+          "rust/tests/regression_286.rs"
         ]
       },
       "manualRust": [
