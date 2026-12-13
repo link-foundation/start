@@ -9,9 +9,14 @@
  *   - single (default): the one-layer timeline the main start command draws
  *     via output-blocks.js. A bar (`│`) prefixes metadata lines with
  *     10-char padded labels, a dollar (`$`) prefixes tool command lines, and
- *     result markers (`✓` / `✗`) appear directly after the command they
- *     close. Agent speech is printed as plain un-prefixed lines. Nothing
- *     nests: no branch connectors, no indented sub-timelines.
+ *     result markers (`✓` / `✗`) close each command block. Agent speech is
+ *     drawn inside the spine: one bar-prefixed line per text line
+ *     (`│ <line>`), the speech group surrounded by empty spine lines (a bar
+ *     alone with no content) above and below, so speech never breaks the
+ *     spine. A command block breaks the spine — a completely empty line, the
+ *     dollar command line, the output lines, an empty line, the result marker
+ *     on its own line, an empty line, then the spine resumes with a bar line.
+ *     Nothing nests: no branch connectors, no indented sub-timelines.
  *   - nested: a git-log-graph style renderer restored as an alternative —
  *     the session header sits on the bar spine, tool call lines sit on a
  *     branch (`├─ $ …`), each result sits one level deeper under a nested
@@ -19,16 +24,16 @@
  *     and the session closes with an elbow footer (`└─ ✓ …`) carrying the
  *     verdict.
  *
- * Spacing follows the issue-96 timeline example and the full rules in
- * docs/output-guidelines.md: an empty bar line separates the session header
- * metadata from the first command line, and every non-empty speech block is
- * surrounded by one truly empty line before and after (spacedSpeechLines) —
- * speech never sits jammed against a spine or command line. A command block is the dollar command
- * line, one empty line, the output lines, one empty line, the check/cross
- * marker on its own line, then one bar spine line — the marker never sits on
- * the command line nor immediately follows it, and the spine keeps the
- * timeline from jumping from a marker to the next command. Empty bar lines
- * separate sessions.
+ * Spacing follows the new spine model in docs/output-guidelines.md: speech
+ * sits inside the spine separated by empty spine lines; command blocks break
+ * the spine with the empty lines outside; between one agent section and the
+ * next agent header a T-shaped handoff separator (a vertical bar spine line
+ * with a horizontal separator run branching from it, `│──`) sits on its own
+ * line, surrounded by completely empty lines above and below. When an agent
+ * round produces neither speech nor tool calls, an explicit line inside the
+ * spine reading `(no output)` marks the emptiness instead of a bare verdict.
+ * The speech rendering applies to both agent targets (formal-ai and qwen):
+ * the renderer set is chosen once from config and drawn for every session.
  *
  * The summary block also carries the logged-targets and final-authority
  * bar metadata lines (summaryLines). The mode is the single source of
@@ -57,6 +62,7 @@ const {
   createCommandLine,
   createCommandBlockClosing,
   createResultMarkerLine,
+  createHandoffSeparatorLine,
   getResultMarker,
 } = require('./output-blocks');
 
@@ -65,6 +71,15 @@ const BRANCH_CONNECTOR = '├─';
 const NESTED_RESULT_MARKER = '│ └─';
 const NESTED_RESULT_TEXT = '│    ';
 const FOOTER_ELBOW = '└─';
+
+// The bar and a space: the speech prefix that keeps every speech line on the
+// spine without the padded-label metadata shape.
+const TIMELINE_MARKER_PREFIX = '│ ';
+
+// The explicit marker drawn inside the spine when an agent round produces
+// neither speech nor tool calls, so the emptiness is visible instead of a
+// bare verdict.
+const NO_OUTPUT_MARKER = '(no output)';
 
 // Labels printed after the dollar for tools whose call is really a file
 // operation: `$ read <path>` and `$ write <path>` read like the shell command
@@ -278,7 +293,8 @@ function sessionFooterLines(target, ok, detail) {
 }
 
 /**
- * The agent's speech as plain un-prefixed lines, shown when it happens.
+ * The agent's speech as plain text lines (used by the nested style, which
+ * indents them under the branch column).
  * @param {string} text - The agent's speech (multi-line answers allowed)
  * @returns {string[]} The speech lines, un-prefixed
  */
@@ -290,17 +306,50 @@ function speechLines(text) {
 }
 
 /**
- * The agent's speech as a spaced block: one truly empty line before and
- * after, exactly like command output, so the timeline reads spine, empty,
- * speech, empty, next command — speech is never jammed against the
- * surrounding lines. Empty speech renders as nothing.
+ * The agent's speech inside the spine (single style, part 1 of the new spec):
+ * one line per text line, each prefixed with a bar and a space (`│ <line>`),
+ * the group surrounded by empty spine lines (a bar alone with no content)
+ * above and below. Speech never breaks the spine — every line stays on the
+ * bar. Empty speech renders as nothing. Applies to both agent targets
+ * (formal-ai and qwen) because the renderer set is drawn for every session.
  * @param {string} text - The agent's speech (multi-line answers allowed)
- * @returns {string[]} The speech lines wrapped in one empty line each side,
- *   or an empty array when the speech is empty
+ * @returns {string[]} The bar-prefixed speech lines wrapped in empty spine
+ *   lines, or an empty array when the speech is empty
  */
-function spacedSpeechLines(text) {
+function spineSpeechLines(text) {
   const lines = speechLines(text);
-  return lines.length === 0 ? [] : ['', ...lines, ''];
+  if (lines.length === 0) {
+    return [];
+  }
+  const prefix = createEmptyTimelineLine();
+  return [
+    prefix,
+    ...lines.map((line) => `${TIMELINE_MARKER_PREFIX}${line}`),
+    prefix,
+  ];
+}
+
+/**
+ * The no-output marker (part 2 of the new spec): an explicit line inside the
+ * spine reading `(no output)`, drawn when an agent round produces neither
+ * speech nor tool calls, so the emptiness is visible instead of a bare
+ * verdict.
+ * @returns {string} The bar-prefixed no-output line
+ */
+function noOutputLine() {
+  return `${TIMELINE_MARKER_PREFIX}${NO_OUTPUT_MARKER}`;
+}
+
+/**
+ * The T-shaped agent handoff separator (part 4 of the new spec): a vertical
+ * bar spine line with a horizontal separator run branching from it, drawn on
+ * its own line between one agent section and the next agent header, and
+ * surrounded by completely empty lines above and below. The block is built
+ * here so every caller draws the same shape.
+ * @returns {string[]} Empty line, T-shaped separator line, empty line
+ */
+function handoffSeparatorLines() {
+  return ['', createHandoffSeparatorLine(), ''];
 }
 
 /**
@@ -319,29 +368,33 @@ function toolCallLine(name, args, options = {}) {
 }
 
 /**
- * Narrate one executed tool call's result: its output narration lines
- * first — the plain stdout/stderr text from the JSON receipt by default, or
- * the raw lines when embedJson is true — then the check or cross marker
- * that closes the call. A failed result also carries the exit code on its
- * marker line when the receipt has one.
+ * Narrate one executed tool call as a command block that breaks the spine
+ * (part 3 of the new spec). The block is: a completely empty line, the
+ * dollar command line, the output lines, an empty line, the result marker on
+ * its own line (with the optional exit note on failure), an empty line, then
+ * the spine resumes with a bar line. Speech never sits between the marker and
+ * the spine resume — the closing sequence is emitted in one piece.
+ * @param {string} name - Tool name (the command label under the dollar)
+ * @param {string|null} args - Raw arguments JSON from the tool call
  * @param {{ok: boolean, output: string}} result - Execution result
  * @param {{embedJson?: boolean}} [options] - Rendering options
- * @returns {string[]} The rendered narration lines and the closing marker
+ * @returns {string[]} The rendered block lines
  */
-function toolResultLines(result, options = {}) {
+function toolResultLines(name, args, result, options = {}) {
   const exitCode = result?.ok ? 0 : (exitCodeOf(result?.output) ?? 1);
   const exitNote =
     !result?.ok && exitCodeOf(result?.output) !== null
       ? `exit ${exitCodeOf(result?.output)}`
       : null;
-  // The canonical issue-96 shape lives in output-blocks.js: empty line, the
-  // output lines, empty line, the marker on its own line, then one bar spine
-  // line so a marker is never directly followed by the next command line.
-  return createCommandBlockClosing(
-    outputLines(result?.output, options.embedJson === true),
-    exitCode,
-    exitNote
-  );
+  return [
+    '',
+    toolCallLine(name, args, options),
+    ...createCommandBlockClosing(
+      outputLines(result?.output, options.embedJson === true),
+      exitCode,
+      exitNote
+    ),
+  ];
 }
 
 // Bounded number of narration lines drawn for one result: enough to read a
@@ -448,11 +501,13 @@ function sessionNoteLine(label, value) {
 }
 
 /**
- * An empty bar line separating two session blocks.
- * @returns {string} The empty timeline line
+ * The plain session separator: a completely empty line. Agent sections are
+ * separated by the T-shaped handoff separator block
+ * (handoffSeparatorLines); this stays for non-agent seams.
+ * @returns {string} The empty separator line
  */
 function sessionSeparator() {
-  return createEmptyTimelineLine();
+  return '';
 }
 
 /**
@@ -498,15 +553,17 @@ function nestedToolCallLine(name, args, options = {}) {
 }
 
 /**
- * One executed result one level deeper under a nested connector: its
- * narration text sits on the `│` column and the closing marker hangs off
- * `│ └─` after the text.
+ * One executed result one level deeper under a nested connector: the branch
+ * command line and its narration text sit on the `│` column and the closing
+ * marker hangs off `│ └─` after the text.
+ * @param {string} name - Tool name
+ * @param {string|null} args - Raw arguments JSON from the tool call
  * @param {{ok: boolean, output: string}} result - Execution result
  * @param {{embedJson?: boolean}} [options] - Rendering options
- * @returns {string[]} The nested text lines and the closing marker line
+ * @returns {string[]} The nested branch line, text lines and closing marker
  */
-function nestedToolResultLines(result, options = {}) {
-  const lines = toolResultLines(result, options);
+function nestedToolResultLines(name, args, result, options = {}) {
+  const lines = toolResultLines(name, args, result, options);
   const markerLine = lines.at(-1);
   return [
     ...lines.slice(0, -1).map((line) => `${NESTED_RESULT_TEXT}${line}`),
@@ -587,23 +644,20 @@ function createRenderers(config = {}) {
     header: sessionHeaderLines,
     footer: nested ? nestedSessionFooterLines : sessionFooterLines,
     separator: sessionSeparator,
+    handoffSeparator: handoffSeparatorLines,
+    noOutput: noOutputLine,
     noteLine: sessionNoteLine,
     summary: summaryLines,
-    speech: nested ? nestedSpeechLines : speechLines,
-    spacedSpeech: nested
-      ? (text) =>
-          spacedSpeechLines(text).map((line) =>
-            line === '' ? line : `  ${line}`
-          )
-      : spacedSpeechLines,
+    speech: nested ? nestedSpeechLines : spineSpeechLines,
+    spacedSpeech: nested ? nestedSpeechLines : spineSpeechLines,
     call: (name, args) =>
       nested
         ? nestedToolCallLine(name, args, { embedJson })
         : toolCallLine(name, args, { embedJson }),
-    result: (result) =>
+    result: (name, args, result) =>
       nested
-        ? nestedToolResultLines(result, { embedJson })
-        : toolResultLines(result, { embedJson }),
+        ? nestedToolResultLines(name, args, result, { embedJson })
+        : toolResultLines(name, args, result, { embedJson }),
     roundFailure: nested ? nestedRoundFailureLines : roundFailureLines,
   };
 }
@@ -664,7 +718,10 @@ function renderAgentTranscript(agent) {
 module.exports = {
   createRenderers,
   spineGuardedNote,
-  spacedSpeechLines,
+  handoffSeparatorLines,
+  noOutputLine,
+  NO_OUTPUT_MARKER,
+  spineSpeechLines,
   TOOL_LABELS,
   nestedRoundFailureLines,
   nestedSessionFooterLines,

@@ -19,80 +19,101 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
    the command in a shell. Read and write file calls keep their plain tool
    labels (`$ read <path>`, `$ write <path>`).
 
-3. **One empty line before and after command output.** The command line is
-   followed by one truly empty line, then the output lines, then one truly
-   empty line. When a result has no output at all, the command line is
-   followed by one empty line and then the marker.
+3. **Command blocks break the spine.** A command block is preceded by a
+   completely empty line, then the dollar command line, then the output
+   lines, then one empty line, then the result marker on its own line, then
+   one empty line before the spine resumes with a bar line (`│`). The empty
+   lines sit outside the block: the block never carries content on its
+   edges. The result marker (`✓` / `✗`) stands alone on its own line — never
+   on the command line and never immediately after it. A failed result may
+   carry an exit note (`✗ exit 3`) on the marker line. When a result has no
+   output the block reads: empty line, dollar command, empty line, marker,
+   empty line, bar spine line. Speech never sits between the marker and the
+   spine resume — the closing sequence is emitted in one piece.
 
-4. **The result marker stands alone.** The success (`✓`) or cross (`✗`) marker
-   is drawn after the output on its own line. It never sits on the command
-   line and never immediately follows it — there is always at least the
-   output block (or an empty line) between the command and the marker.
-   A failed result may carry an exit note (`✗ exit 3`) on the marker line.
+4. **Speech inside the spine.** The assistant text an agent emits is drawn
+   inside the spine: one line per text line, each prefixed with a bar and a
+   space (`│ <line>`). The speech group is surrounded by empty spine lines —
+   a bar alone with no content — above and below, so speech is separated from
+   the surrounding lines but never breaks the spine. Empty speech renders as
+   nothing. This speech rendering applies to both agent targets (formal-ai
+   and qwen): the renderer set is drawn once from config and used for every
+   session.
 
-5. **A bar spine line after every marker, and a lead-in spine line before
-   every command line.** After every result marker comes one bar spine line
-   (`│`). Before every dollar-prefixed command line there is always a bar
-   spine line (`│`) immediately above it: when the line before a command is
-   not already a spine line — a session footer, a speech block, the summary
-   block, or a round-failure line — one lead-in spine line is drawn first.
-   When the previous line is already a spine line (for example right after a
-   session header separator or a command block's closing spine) no extra line
-   is drawn, so the clean shape is unchanged. The timeline therefore never
-   jumps from a marker, speech block, footer or summary straight into the
-   next command line — the spine preserves the feeling of timeline
-   continuation (enforced by `createSpineGuardedNote` in
-   `js/src/lib/spine-sink.js`, wired into `js/src/lib/natural-language-console.js`).
+5. **The no-output marker.** When an agent round produces neither speech nor
+   tool calls, an explicit line inside the spine reads `(no output)`, so the
+   emptiness of the round is visible instead of a bare verdict. The marker is
+   a bar-prefixed spine line: `│ (no output)`.
 
-6. **Plain agent speech lines.** The agent's speech is printed as plain,
-   un-prefixed lines: no bar, no dollar, no indentation (single style).
+6. **T-shaped agent handoff separator.** Between one agent section and the
+   next agent header, a T-shaped separator is drawn on its own line: a
+   vertical bar spine line with a horizontal separator run branching from it
+   (`│──`). The separator line is surrounded by a completely empty line above
+   and below, so the handoff between agents is unmistakable while the spine
+   column continues down the left edge.
 
-7. **One empty line before and after every speech block.** A non-empty
-   speech block is surrounded by one truly empty line before and after,
-   exactly like command output — speech is never jammed against a spine or
-   command line. A speech block never leaves a following command line
-   without its leading spine: the block reads spine, empty, speech, empty,
-   lead-in spine, next command. Empty speech renders as nothing.
-
-8. **Bar separators between sessions.** An empty bar line (`│`) separates
-   one session block from the next.
-
-9. **`embedJson` keeps raw JSON rendering.** By default narration is
+7. **`embedJson` keeps raw JSON rendering.** By default narration is
    human-readable and raw JSON is stripped; when `embedJson` is true, the raw
    JSON rendering is kept instead.
 
-10. **The mode is the single source of console rendering.** The
-    natural-language mode streams every session, the summary block and the
-    final authority answer itself; the CLI never re-prints what the mode
-    already streamed — no duplicate answer or calls summary lines.
+8. **The mode is the single source of console rendering.** The
+   natural-language mode streams every session, the summary block and the
+   final authority answer itself; the CLI never re-prints what the mode
+   already streamed — no duplicate answer or calls summary lines.
 
-## Canonical command-block shape
+## Canonical shapes
 
-A tool call block renders as:
+A tool call block breaks the spine and resumes it:
 
 ```
-$ <command>
 <empty>
+$ <command>
 <output lines>
 <empty>
 <result marker>            (optionally with an exit note, e.g. `✗ exit 3`)
-│                          (bar spine — timeline continuity)
+<empty>
+│                          (bar spine — timeline resumes)
 ```
 
 When the result has no output:
 
 ```
+<empty>
 $ <command>
 <empty>
 <result marker>
+<empty>
 │
 ```
 
-These rules are implemented by the helper functions
-`createResultMarkerLine` (marker line with the optional exit note) and
-`createCommandBlockClosing` (empty line, output lines, empty line, marker
-line, bar spine line) in `js/src/lib/output-blocks.js`, and by the spine
-invariant guard `createSpineGuardedNote` in `js/src/lib/spine-sink.js`, which
-wraps the narration sink so a lead-in spine line is emitted immediately before
-every dollar-prefixed command line whenever the last drawn line is not already
-a bar spine line.
+Agent speech sits inside the spine, separated by empty spine lines:
+
+```
+│
+│ <speech line>
+│ <speech line>
+│
+```
+
+A settled agent round with no speech and no tool calls draws the no-output
+marker inside the spine:
+
+```
+│ (no output)
+```
+
+Between one agent section and the next agent header, the T-shaped handoff
+separator sits on its own line between completely empty lines:
+
+```
+<empty>
+│──
+<empty>
+```
+
+These rules are implemented by `createCommandBlockClosing` (output lines,
+empty line, marker line, empty line, bar spine line) and
+`createHandoffSeparatorLine` (`│──`) in `js/src/lib/output-blocks.js`, and by
+`spineSpeechLines` (bar-prefixed speech inside empty spine lines),
+`noOutputLine` (`│ (no output)`) and `handoffSeparatorLines` (empty line,
+T-shaped separator, empty line) in `js/src/lib/natural-language-console.js`.

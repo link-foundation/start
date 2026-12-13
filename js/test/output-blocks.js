@@ -31,6 +31,7 @@ const {
   getResultMarker,
   createResultMarkerLine,
   createCommandBlockClosing,
+  createHandoffSeparatorLine,
   parseIsolationMetadata,
   generateIsolationLines,
 
@@ -75,15 +76,33 @@ describe('output-blocks module', () => {
       expect(isCommandLine('│')).toBe(false);
     });
 
-    it('draws a lead-in spine before a command after a speech block', () => {
+    it('keeps the block shape: speech inside the spine, empty line before the command', () => {
       const drawn = [];
       const guarded = createSpineGuardedNote((line) => drawn.push(line));
-      // marker → closing spine → speech block → command: the speech seam gets
-      // a lead-in spine so the command is never bare.
-      for (const line of ['✓', '│', '', 'done', '', '$ ls']) {
+      // marker → closing spine → speech group (empty spine lines around bar
+      // lines) → the command block's own empty line → command: the block's
+      // leading empty line separates the command, so no lead-in is drawn.
+      for (const line of ['✓', '│', '│', '│ done', '│', '', '$ ls']) {
         guarded(line);
       }
-      expect(drawn).toEqual(['✓', '│', '', 'done', '', '│', '$ ls']);
+      expect(drawn).toEqual(['✓', '│', '│', '│ done', '│', '', '$ ls']);
+    });
+
+    it('draws the T-shaped handoff separator between agent sections', () => {
+      // Part 4 of the new spec: the vertical bar with a horizontal run
+      // branching from it, surrounded by completely empty lines.
+      expect(createHandoffSeparatorLine()).toBe('│──');
+    });
+
+    it('draws a lead-in spine only after a bare non-spine, non-empty line', () => {
+      const drawn = [];
+      const guarded = createSpineGuardedNote((line) => drawn.push(line));
+      // Safety net: a bare marker followed straight by a command still gets
+      // the lead-in spine.
+      for (const line of ['✗', '$ ls']) {
+        guarded(line);
+      }
+      expect(drawn).toEqual(['✗', '│', '$ ls']);
     });
 
     it('renders shell command lines as dollar plus the command string', () => {
@@ -173,38 +192,38 @@ describe('output-blocks module', () => {
   });
 
   describe('createCommandBlockClosing', () => {
-    it('should build empty line, output, empty line, marker, spine', () => {
+    it('should build output, empty line, marker, empty line, spine', () => {
       expect(createCommandBlockClosing(['out'], 0)).toEqual([
-        '',
         'out',
         '',
         '✓',
+        '',
         '│',
       ]);
       expect(createCommandBlockClosing(['l1', 'l2'], 3, 'exit 3')).toEqual([
-        '',
         'l1',
         'l2',
         '',
         '✗ exit 3',
+        '',
         '│',
       ]);
     });
 
-    it('should render command, empty line, marker, spine for no output', () => {
-      expect(createCommandBlockClosing([], 0)).toEqual(['', '', '✓', '│']);
+    it('should render marker, empty line, spine for no output', () => {
+      expect(createCommandBlockClosing([], 0)).toEqual(['', '✓', '', '│']);
     });
 
-    it('should keep the marker off the command line and follow with the spine', () => {
+    it('should keep the marker off the command line and resume the spine after the empty line', () => {
       const block = [
         createCommandLine('echo hi'),
         ...createCommandBlockClosing(['hi'], 0),
       ];
       expect(block[0]).toBe('$ echo hi');
-      expect(block[1]).toBe('');
-      expect(block[2]).toBe('hi');
-      expect(block[3]).toBe('');
-      expect(block[4]).toBe('✓');
+      expect(block[1]).toBe('hi');
+      expect(block[2]).toBe('');
+      expect(block[3]).toBe('✓');
+      expect(block[4]).toBe('');
       expect(block[5]).toBe('│');
     });
   });

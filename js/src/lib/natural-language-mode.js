@@ -518,28 +518,40 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
         note(line);
       }
     }
+    const speech =
+      receipt.ok && message && typeof message.content === 'string'
+        ? message.content
+        : '';
     if (!receipt.ok || calls.length === 0) {
       settled = receipt.ok && calls.length === 0;
+      // A settled round that produced neither speech nor tool calls gets the
+      // explicit no-output marker inside the spine, so the emptiness is
+      // visible instead of a bare verdict (new spec, part 2).
+      if (settled && speech.trim() === '') {
+        note(renderer.noOutput());
+      }
       break;
     }
-    const speech = typeof message.content === 'string' ? message.content : '';
     messages.push({
       role: 'assistant',
       content: speech,
       tool_calls: calls,
     });
-    // Intermediate assistant speech between rounds is shown as a spaced
-    // block — one truly empty line before and after — as it happens
-    // (rendering only).
+    // Intermediate assistant speech sits inside the spine: bar-prefixed
+    // lines with empty spine lines around the group, so speech never breaks
+    // the spine (new spec, part 1) — drawn as it happens (rendering only).
     for (const line of renderer.spacedSpeech(speech)) {
       note(line);
     }
     for (const call of calls) {
       const name = call?.function?.name ?? 'unknown';
       const args = call?.function?.arguments ?? null;
-      note(renderer.call(name, args));
       const result = executeToolCall(call, cwd, commandTimeoutMs);
-      for (const line of renderer.result(result)) {
+      // The command block breaks the spine: empty line, dollar command,
+      // output, empty line, marker, empty line, spine resume — drawn as one
+      // piece so no speech can wedge between the marker and the spine
+      // (new spec, part 3).
+      for (const line of renderer.result(name, args, result)) {
         note(line);
       }
       executed.push({
@@ -645,13 +657,17 @@ async function runNaturalLanguageMode(options) {
 
   // Each session streams live in configured order: the header metadata lines
   // open it, tool calls and result markers narrate as they happen, and closing
-  // the session here prints the agent's speech as plain lines and the verdict
-  // footer. An empty bar line separates sessions, and nothing is re-rendered
-  // at the end, so no line is printed twice.
+  // the session here prints the agent's speech inside the spine and the
+  // verdict footer. Between one agent section and the next agent header the
+  // T-shaped handoff separator sits on its own line, surrounded by completely
+  // empty lines (new spec, part 4); nothing is re-rendered at the end, so no
+  // line is printed twice.
   let sessionBlocks = 0;
   const separateSessions = () => {
     if (sessionBlocks > 0) {
-      note(renderer.separator());
+      for (const line of renderer.handoffSeparator()) {
+        note(line);
+      }
     }
     sessionBlocks += 1;
   };
@@ -664,10 +680,9 @@ async function runNaturalLanguageMode(options) {
     for (const line of sessionHeaderLines(target, detail)) {
       note(line);
     }
-    // The issue-96 timeline example puts an empty bar line between the session
-    // header metadata and the first command line, so the header block and the
-    // command / output / marker / footer block read as separate beats.
-    note(renderer.separator());
+    // The header block and the command / output / marker / footer block read
+    // as separate beats: the command block breaks the spine with a completely
+    // empty line outside, so no separator line is drawn after the header.
   };
 
   const callTarget = async (target) => {

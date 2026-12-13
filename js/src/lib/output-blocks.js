@@ -11,10 +11,17 @@
  * 3. One truly empty line is drawn before and after the command output.
  * 4. The result marker (`✓` / `✗`) is drawn after the output on its own
  *    line — never on the command line and never immediately after it.
- * 5. A bar spine line (`│`) is drawn after every marker, so the timeline
- *    never jumps from a marker straight into the next command line.
+ * 5. A command block breaks the spine: one truly empty line precedes the
+ *    dollar command line, the output lines follow, then one truly empty
+ *    line, the result marker on its own line, one more truly empty line, and
+ *    the spine resumes with a bar line (`│`). Speech never sits between the
+ *    marker and the spine resume.
  * 6. A failed result may carry an exit note on its marker line (e.g.
  *    `✗ exit 3`), drawn via createResultMarkerLine.
+ * 7. Between one agent section and the next agent header a T-shaped
+ *    handoff separator (`│──`, a vertical bar spine line with a horizontal
+ *    run branching from it) sits on its own line, surrounded by completely
+ *    empty lines.
  *
  * Core concepts:
  * - `│` prefix → tool metadata (timeline marker)
@@ -32,6 +39,11 @@ const SPINE = TIMELINE_MARKER;
 // Result markers
 const SUCCESS_MARKER = '✓';
 const FAILURE_MARKER = '✗';
+
+// Handoff separator: the vertical bar spine with a horizontal run branching
+// from it (T-shape), drawn between one agent section and the next agent
+// header.
+const HANDOFF_SEPARATOR = `${TIMELINE_MARKER}──`;
 
 /**
  * Create a metadata line with timeline marker prefix
@@ -106,11 +118,13 @@ function createResultMarkerLine(exitCode, exitNote) {
 
 /**
  * Build the canonical command-block closing sequence that follows the
- * dollar-prefixed command line: one empty line, the output lines, one empty
- * line, the result marker on its own line (with the optional exit note),
- * then one bar spine line so the timeline never jumps from a marker into the
- * next command (docs/output-guidelines.md, rules 3-5). When the result has
- * no output the sequence is: empty line, marker line, bar spine line.
+ * dollar-prefixed command line: the output lines, one empty line, the result
+ * marker on its own line (with the optional exit note), one empty line, then
+ * one bar spine line so the spine resumes after the block breaks it
+ * (docs/output-guidelines.md, rule 5). Speech never sits between the marker
+ * and the spine resume — the closing sequence is emitted in one piece. When
+ * the result has no output the sequence is: empty line, marker line, empty
+ * line, bar spine line.
  * @param {string[]} outputLines - The output lines (may be empty)
  * @param {number} exitCode - Exit code (0 = success)
  * @param {string} [exitNote] - Optional note appended to the marker line,
@@ -118,13 +132,24 @@ function createResultMarkerLine(exitCode, exitNote) {
  * @returns {string[]} The closing sequence lines
  */
 function createCommandBlockClosing(outputLines, exitCode, exitNote) {
-  const lines = [
-    '',
+  return [
     ...outputLines,
     '',
     createResultMarkerLine(exitCode, exitNote),
+    '',
+    createEmptyTimelineLine(),
   ];
-  return [...lines, createEmptyTimelineLine()];
+}
+
+/**
+ * The T-shaped agent handoff separator: a vertical bar spine line with a
+ * horizontal separator run branching from it, drawn on its own line. It is
+ * surrounded by completely empty lines (drawn by the caller), marking the
+ * handoff between one agent section and the next agent header.
+ * @returns {string} The T-shaped separator line (`│──`)
+ */
+function createHandoffSeparatorLine() {
+  return HANDOFF_SEPARATOR;
 }
 
 /**
@@ -525,6 +550,7 @@ module.exports = {
   SPINE, // deprecated, use TIMELINE_MARKER
   SUCCESS_MARKER,
   FAILURE_MARKER,
+  HANDOFF_SEPARATOR,
   createTimelineLine,
   createSpineLine, // deprecated, use createTimelineLine
   createEmptyTimelineLine,
@@ -533,6 +559,7 @@ module.exports = {
   getResultMarker,
   createResultMarkerLine,
   createCommandBlockClosing,
+  createHandoffSeparatorLine,
   parseIsolationMetadata,
   generateIsolationLines,
 

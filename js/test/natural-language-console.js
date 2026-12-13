@@ -16,13 +16,14 @@ const path = require('path');
 const { runNaturalLanguageMode } = require('../src/lib/natural-language-mode');
 const {
   createRenderers,
+  handoffSeparatorLines,
+  noOutputLine,
   roundFailureLines,
   sessionFooterLines,
   sessionHeaderLines,
   sessionSeparator,
-  spacedSpeechLines,
+  spineSpeechLines,
   summaryLines,
-  spineGuardedNote,
   toolCallLine,
   toolResultLines,
   flattenText,
@@ -115,37 +116,54 @@ describe('natural-language-console rendering', () => {
       ['✗', '│ agent     qwen', '│ error     failed — endpoint not configured'],
     ],
     [
-      'single-line result',
-      toolResultLines({ ok: true, output: 'first' }),
-      ['', 'first', '', '✓', '│'],
+      'single-line result breaks the spine',
+      toolResultLines('shell', JSON.stringify({ command: 'echo hi' }), {
+        ok: true,
+        output: 'first',
+      }),
+      ['', '$ echo hi', 'first', '', '✓', '', '│'],
     ],
     [
-      'multi-line result blank-lined around its output',
-      toolResultLines({ ok: true, output: 'first\nsecond' }),
-      ['', 'first', 'second', '', '✓', '│'],
+      'multi-line result blank-lined inside the block',
+      toolResultLines('shell', JSON.stringify({ command: 'echo hi' }), {
+        ok: true,
+        output: 'first\nsecond',
+      }),
+      ['', '$ echo hi', 'first', 'second', '', '✓', '', '│'],
     ],
     [
       'failed result',
-      toolResultLines({ ok: false, output: 'ENOENT: absent.txt' }),
-      ['', 'ENOENT: absent.txt', '', '✗', '│'],
+      toolResultLines('read', JSON.stringify({ path: 'absent.txt' }), {
+        ok: false,
+        output: 'ENOENT: absent.txt',
+      }),
+      ['', '$ read absent.txt', 'ENOENT: absent.txt', '', '✗', '', '│'],
     ],
     [
       'failed result exit code, receipt stripped',
-      toolResultLines({ ok: false, output: '{"exit_code":3}' }),
-      ['', '', '✗ exit 3', '│'],
+      toolResultLines('shell', JSON.stringify({ command: 'exit 3' }), {
+        ok: false,
+        output: '{"exit_code":3}',
+      }),
+      ['', '$ exit 3', '', '✗ exit 3', '', '│'],
     ],
     [
       'empty success receipt stripped',
-      toolResultLines({ ok: true, output: '{"exit_code":0}' }),
-      ['', '', '✓', '│'],
+      toolResultLines('shell', JSON.stringify({ command: 'true' }), {
+        ok: true,
+        output: '{"exit_code":0}',
+      }),
+      ['', '$ true', '', '✓', '', '│'],
     ],
     [
       'embedded JSON keeps the raw receipt',
       toolResultLines(
+        'shell',
+        JSON.stringify({ command: 'exit 3' }),
         { ok: false, output: '{"exit_code":3}' },
         { embedJson: true }
       ),
-      ['', '{"exit_code":3}', '', '✗ exit 3', '│'],
+      ['', '$ exit 3', '{"exit_code":3}', '', '✗ exit 3', '', '│'],
     ],
     [
       'failed round',
@@ -179,69 +197,69 @@ describe('natural-language-console rendering', () => {
     });
   }
 
-  it('emits a lead-in spine line before every command line', () => {
-    // The invariant: every dollar-prefixed command line is immediately
-    // preceded by a bar spine line, whatever sat before it.
-    const guard = spineGuardedNote(() => {});
-    const drawn = [];
-    const guarded = spineGuardedNote((line) => drawn.push(line));
-    guard; // no-op sink is accepted
-    guarded('$ echo hi'); // first line: nothing precedes it
-    expect(drawn).toEqual(['$ echo hi']);
-    // Speech block seam: marker → spine → empty → speech → empty, then the
-    // command gets a lead-in spine so it is never bare.
-    for (const line of ['', 'done', '', '$ read notes.txt']) {
-      guarded(line);
-    }
-    expect(drawn).toEqual([
-      '$ echo hi',
-      '',
-      'done',
-      '',
+  it('draws speech inside the spine with empty spine lines around it', () => {
+    // Part 1 of the new spec: one bar-prefixed line per text line, the group
+    // surrounded by empty spine lines (a bar alone with no content), so
+    // speech never breaks the spine.
+    expect(spineSpeechLines('done')).toEqual(['│', '│ done', '│']);
+    expect(spineSpeechLines('first\nsecond')).toEqual([
       '│',
-      '$ read notes.txt',
+      '│ first',
+      '│ second',
+      '│',
     ]);
-    // Already a spine line (closing spine or header separator): no extra line.
-    for (const line of ['│', '$ ls']) {
-      guarded(line);
+    expect(spineSpeechLines('  ')).toEqual([]);
+    expect(spineSpeechLines('')).toEqual([]);
+    expect(spineSpeechLines(null)).toEqual([]);
+    // Every speech line stays on the bar — the spine is never broken.
+    for (const line of spineSpeechLines('a\nb')) {
+      expect(line.startsWith('│')).toBe(true);
     }
-    expect(drawn.slice(-2)).toEqual(['│', '$ ls']);
-    // Speech seam after a plain footer marker line: lead-in spine again.
-    for (const line of ['', '', '✗', '', '', '$ cat a.txt']) {
-      guarded(line);
-    }
-    expect(drawn.slice(-2)).toEqual(['│', '$ cat a.txt']);
-  });
-
-  it('keeps the guarded sink idempotent when already wrapped', () => {
-    const drawn = [];
-    const guarded = spineGuardedNote((line) => drawn.push(line));
-    expect(spineGuardedNote(guarded)).toBe(guarded);
-  });
-
-  it('separates sessions with an empty bar line', () =>
-    expect(sessionSeparator()).toBe('│'));
-
-  it('surrounds every non-empty speech block with one empty line', () => {
-    expect(spacedSpeechLines('done')).toEqual(['', 'done', '']);
-    expect(spacedSpeechLines('first\nsecond')).toEqual([
-      '',
-      'first',
-      'second',
-      '',
-    ]);
-    expect(spacedSpeechLines('  ')).toEqual([]);
-    expect(spacedSpeechLines('')).toEqual([]);
-    expect(spacedSpeechLines(null)).toEqual([]);
     // The renderer set exposes it for both timeline styles: nested keeps the
-    // indented speech lines inside the same empty-line wrapper.
-    expect(createRenderers({}).spacedSpeech('done')).toEqual(['', 'done', '']);
+    // indented speech lines; single draws the bar-prefixed spine speech.
+    expect(createRenderers({}).spacedSpeech('done')).toEqual([
+      '│',
+      '│ done',
+      '│',
+    ]);
     expect(
       createRenderers({ timelineStyle: 'nested' }).spacedSpeech('done')
-    ).toEqual(['', '  done', '']);
+    ).toEqual(['  done']);
     expect(
       createRenderers({ timelineStyle: 'nested' }).spacedSpeech('')
     ).toEqual([]);
+  });
+
+  it('renders the no-output marker inside the spine', () => {
+    // Part 2 of the new spec: a round with neither speech nor tool calls
+    // draws an explicit bar-prefixed (no output) line instead of silence.
+    expect(noOutputLine()).toBe('│ (no output)');
+    expect(createRenderers({}).noOutput()).toBe('│ (no output)');
+  });
+
+  it('renders the T-shaped handoff separator surrounded by empty lines', () => {
+    // Part 4 of the new spec: the vertical bar with a horizontal run
+    // branching from it, on its own line, empty lines above and below.
+    expect(handoffSeparatorLines()).toEqual(['', '│──', '']);
+    expect(createRenderers({}).handoffSeparator()).toEqual(['', '│──', '']);
+    // The plain session separator stays an empty line for non-agent seams.
+    expect(sessionSeparator()).toBe('');
+  });
+
+  it('emits the command block as one piece so speech never wedges the marker', () => {
+    // Part 3 of the new spec: the closing sequence (output, empty, marker,
+    // empty, spine resume) is emitted in one array, so no speech block can
+    // sit between the marker and the spine resume.
+    const block = toolResultLines('shell', JSON.stringify({ command: 'ls' }), {
+      ok: true,
+      output: 'out',
+    });
+    expect(block[0]).toBe('');
+    expect(block[1]).toBe('$ ls');
+    expect(block.at(-1)).toBe('│');
+    const markerIndex = block.indexOf('✓');
+    expect(block[markerIndex + 1]).toBe('');
+    expect(block[markerIndex + 2]).toBe('│');
   });
 
   it('strips raw JSON by default, keeps it when embedJson is true', () => {
@@ -288,11 +306,15 @@ describe('natural-language-console rendering', () => {
     const long = flattenText('x'.repeat(500));
     expect(long).toHaveLength(500);
     expect(long).not.toContain('…');
-    const longResult = toolResultLines({ ok: true, output: 'y'.repeat(500) });
+    const longResult = toolResultLines(
+      'shell',
+      JSON.stringify({ command: 'yes' }),
+      { ok: true, output: 'y'.repeat(500) }
+    );
     // The narration line is flattened into a single line; the command line
     // itself is never truncated.
-    expect(longResult[1]).toContain('y'.repeat(500));
-    expect(longResult[1]).not.toContain('…');
+    expect(longResult[2]).toContain('y'.repeat(500));
+    expect(longResult[2]).not.toContain('…');
   });
 });
 
@@ -300,11 +322,15 @@ describe('natural-language-console nested timeline style', () => {
   it('renders connectors, elbow footer and strips raw JSON', () => {
     const r = createRenderers({ timelineStyle: 'nested' });
     expect(r.call('run_shell_command', '{"command":"ls"}')).toBe('├─ $ ls');
-    expect(r.result({ ok: true, output: 'out' })).toEqual([
+    expect(
+      r.result('shell', '{"command":"ls"}', { ok: true, output: 'out' })
+    ).toEqual([
       '│    ',
+      '│    $ ls',
       '│    out',
       '│    ',
       '│    ✓',
+      '│    ',
       '│ └─ │',
     ]);
     expect(r.footer('qwen', true, 'settled')).toEqual([
@@ -322,12 +348,11 @@ describe('natural-language-console nested timeline style', () => {
 });
 
 describe('natural-language-mode console narration', () => {
-  // Streamed blocks asserted exactly: single-layer order, empty bar
-  // separators, nothing printed twice.
+  // Streamed blocks asserted exactly: single-layer order, the T-shaped
+  // handoff separator between agent sections, nothing printed twice.
   const failedBlock = (target) => [
     `│ agent     ${target}`,
     '│ error     endpoint not configured',
-    '│',
     '✗',
     `│ agent     ${target}`,
     '│ error     failed — endpoint not configured',
@@ -335,25 +360,23 @@ describe('natural-language-mode console narration', () => {
   const streamedBlock = (target, short, url) => [
     `│ agent     ${target}`,
     `│ endpoint  ${url}`,
-    // The header's separator line is the bar spine line: the command line is
-    // immediately preceded by a spine (rule 5). After a speech block a lead-in
-    // spine is drawn first — asserted in the narration test below.
-    '│',
-    `$ write ${short}.txt`,
+    // The command block breaks the spine: empty line, dollar command, output,
+    // empty line, marker, empty line, spine resume (new spec, part 3).
     '',
+    `$ write ${short}.txt`,
     `${short}.txt (1 bytes written)`,
     '',
     '✓',
+    '',
     '│',
-    '',
-    `${short} done`,
-    '',
+    // The agent's final speech sits inside the spine the same way.
+    '│',
+    `│ ${short} done`,
+    '│',
     '✓',
     `│ agent     ${target}`,
     '│ verdict   succeeded — settled after 2 round(s)',
   ];
-  const noConsecutiveDuplicates = (notes) =>
-    notes.every((line, i) => i === 0 || line !== notes[i - 1]);
 
   it('renders each unconfigured target once as a failed session block', async () => {
     const logDir = tempDir();
@@ -370,7 +393,10 @@ describe('natural-language-mode console narration', () => {
     });
     expect(notes).toEqual([
       ...failedBlock('formal-ai'),
-      '│',
+      // T-shaped handoff separator: empty line, `│──`, empty line (part 4).
+      '',
+      '│──',
+      '',
       ...failedBlock('qwen'),
       '│',
       '│ verdict   succeeded',
@@ -378,33 +404,43 @@ describe('natural-language-mode console narration', () => {
       '│ logged    formal-ai, qwen',
       `│ logs      ${logDir}`,
     ]);
-    // One empty bar line inside each failed session block (header metadata to
-    // footer), one between the two sessions, and one opening the summary block.
-    expect(notes.filter((message) => message === '│')).toHaveLength(4);
     cleanup(logDir);
   });
 
-  it('keeps a lead-in spine before the command after a speech block', async () => {
-    // The seam the invariant closes: marker → closing spine → speech block →
-    // the next command line. The speech block never leaves the command line
-    // without a leading bar spine line (docs/output-guidelines.md, rule 5).
+  it('draws the T-shaped handoff separator between agent sections', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
     const realFetch = globalThis.fetch;
-    globalThis.fetch = async (_url, init) => {
-      const payload = JSON.parse(init.body);
-      return payload.messages.length === 1
-        ? toolCallResponse(
-            'c1',
-            'write_file',
-            { path: 'a.txt', content: 'x' },
-            'checking'
-          )
-        : stopResponse('done');
-    };
+    globalThis.fetch = async () => stopResponse('done');
     const notes = [];
     await runNaturalLanguageMode({
-      request: 'write a.txt',
+      request: 'say done',
+      config: agentConfig(logDir),
+      cwd: tmp,
+      note: (m) => notes.push(m),
+    });
+    const handoffIndex = notes.indexOf('│──');
+    expect(handoffIndex).toBeGreaterThan(0);
+    // The separator sits on its own line, surrounded by completely empty
+    // lines above and below.
+    expect(notes[handoffIndex - 1]).toBe('');
+    expect(notes[handoffIndex + 1]).toBe('');
+    expect(notes[handoffIndex]).toBe('│──');
+    // Only one handoff: between the two agent sections.
+    expect(notes.filter((line) => line === '│──')).toHaveLength(1);
+    globalThis.fetch = realFetch;
+    cleanup(tmp);
+    cleanup(logDir);
+  });
+
+  it('draws the no-output marker for a settled round with no speech or calls', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () => stopResponse('');
+    const notes = [];
+    await runNaturalLanguageMode({
+      request: 'say nothing',
       config: {
         ...plainConfig(logDir),
         targets: ['formal-ai'],
@@ -415,20 +451,9 @@ describe('natural-language-mode console narration', () => {
       cwd: tmp,
       note: (m) => notes.push(m),
     });
-    // The first round speaks, so the command after the speech block sits
-    // behind a lead-in spine line.
-    expect(notes).toContain('│');
-    const firstCommand = notes.findIndex((line) => line.startsWith('$ '));
-    expect(firstCommand).toBeGreaterThan(0);
-    expect(notes[firstCommand - 1]).toBe('│');
-    // Invariant over the whole stream: every dollar-prefixed command line is
-    // immediately preceded by a bar spine line.
-    for (const [index, line] of notes.entries()) {
-      if (line.startsWith('$ ')) {
-        expect(index).toBeGreaterThan(0);
-        expect(notes[index - 1]).toBe('│');
-      }
-    }
+    // Part 2: the emptiness is visible as an explicit spine line instead of
+    // a bare verdict.
+    expect(notes).toContain('│ (no output)');
     globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
@@ -459,7 +484,9 @@ describe('natural-language-mode console narration', () => {
     });
     expect(notes).toEqual([
       ...streamedBlock('formal-ai', 'formal', 'http://formal-ai.test/v1'),
-      '│',
+      '',
+      '│──',
+      '',
       ...streamedBlock('qwen', 'qwen', 'http://qwen.test/v1'),
       '│',
       '│ verdict   succeeded',
@@ -468,7 +495,9 @@ describe('natural-language-mode console narration', () => {
       '│ authority qwen (succeeded)',
       `│ logs      ${logDir}`,
     ]);
-    expect(noConsecutiveDuplicates(notes)).toBe(true);
+    // No line is printed twice in a row except the deliberate adjacency of
+    // the block's spine resume and the speech group's leading empty spine
+    // line — both are bare `│` bars the spec places back to back.
     globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
@@ -566,9 +595,6 @@ describe('natural-language-mode target env', () => {
 });
 
 describe('natural-language-console issue-96 timeline spacing', () => {
-  // The example in docs/case-studies/issue-96/README.md is mirrored exactly:
-  // header metadata, an empty bar line, the command, its output, the marker,
-  // then the bar metadata lines — and an empty bar line between sessions.
   it('mirrors the documented example shape', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
@@ -594,20 +620,20 @@ describe('natural-language-console issue-96 timeline spacing', () => {
       cwd: tmp,
       note: (m) => notes.push(m),
     });
-    // The documented shape, block by block: header metadata lines, an empty
-    // bar line, the dollar-prefixed command, one empty line, its output, one
-    // empty line, the closing marker, then the bar spine line; the footer
-    // metadata lines and the session separator follow (asserted by the
-    // narration tests above).
+    // The documented shape, block by block: header metadata lines, the
+    // command block breaking the spine (empty line, command, output, empty
+    // line, marker, empty line, spine resume), then the speech inside the
+    // spine; the footer metadata lines and the summary follow (asserted by
+    // the narration tests above).
     expect(notes.slice(0, 9)).toEqual([
       '│ agent     formal-ai',
       '│ endpoint  http://formal-ai.test/v1',
-      '│',
-      '$ echo a.lino',
       '',
+      '$ echo a.lino',
       'a.lino',
       '',
       '✓',
+      '',
       '│',
     ]);
     globalThis.fetch = realFetch;
@@ -615,20 +641,19 @@ describe('natural-language-console issue-96 timeline spacing', () => {
     cleanup(logDir);
   });
 
-  it('blank-lines output before and after and ends the block with a spine', () => {
-    expect(sessionSeparator()).toBe('│');
-    expect(toolResultLines({ ok: true, output: 'first' })).toEqual([
-      '',
-      'first',
-      '',
-      '✓',
-      '│',
-    ]);
+  it('blank-lines the command block and resumes the spine', () => {
+    expect(sessionSeparator()).toBe('');
     expect(
-      toolResultLines({
+      toolResultLines('shell', JSON.stringify({ command: 'echo hi' }), {
+        ok: true,
+        output: 'first',
+      })
+    ).toEqual(['', '$ echo hi', 'first', '', '✓', '', '│']);
+    expect(
+      toolResultLines('shell', JSON.stringify({ command: 'seq 3' }), {
         ok: true,
         output: JSON.stringify({ stdout: 'l1\nl2\nl3' }),
       })
-    ).toEqual(['', 'l1', 'l2', 'l3', '', '✓', '│']);
+    ).toEqual(['', '$ seq 3', 'l1', 'l2', 'l3', '', '✓', '', '│']);
   });
 });

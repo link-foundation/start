@@ -617,7 +617,9 @@ describe('natural-language-mode agent target integration', () => {
       cwd: tmp,
       note: (m) => notes.push(m),
     });
-    expect(notes).toContain('working on it');
+    // Speech sits inside the spine: bar-prefixed, never plain (new spec,
+    // part 1) — applied to both agent targets.
+    expect(notes).toContain('│ working on it');
     expect(summary.failures).toBe(0);
     expect(summary.results).toHaveLength(1);
     expect(summary.results[0].executed).toHaveLength(1);
