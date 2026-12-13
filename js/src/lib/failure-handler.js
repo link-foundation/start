@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
+import { TextDecoder } from 'node:util';
 import { getTimestamp } from './isolation.js';
 import { sanitizeText } from './log-sanitizer.js';
 import { uploadLogPath } from './log-uploader.js';
@@ -140,6 +141,62 @@ function registryRepository(packageName) {
   return null;
 }
 
+function bunShimTarget(commandPath) {
+  const extension = path.extname(commandPath);
+  if (extension.toLowerCase() !== '.exe') {
+    return null;
+  }
+  try {
+    const sidecar = fs.openSync(
+      `${commandPath.slice(0, -extension.length)}.bunx`,
+      'r'
+    );
+    let data;
+    try {
+      // Bun's Windows bin linker limits its sidecar to 32,768 UTF-16 units.
+      data = Buffer.alloc(65537);
+      data = data.subarray(0, fs.readSync(sidecar, data));
+    } finally {
+      fs.closeSync(sidecar);
+    }
+
+    if (data.length < 8 || data.length % 2 !== 0) {
+      return null;
+    }
+    // Bun's BinLinkingShim v5 stores the quoted UTF-16 path before the
+    // optional shebang data, followed by its format and path flags.
+    const flags = data.readUInt16LE(data.length - 2);
+    if (flags >> 4 !== 2739) {
+      return null;
+    }
+    const hasShebang = (flags & 4) !== 0;
+    if (hasShebang && data.length < 18) {
+      return null;
+    }
+    const length = hasShebang
+      ? data.readUInt32LE(data.length - 10)
+      : data.length - 6;
+    if (
+      length < 2 ||
+      length % 2 !== 0 ||
+      length > data.length - 6 ||
+      data.readUInt32LE(length) !== 0x22
+    ) {
+      return null;
+    }
+    const target = new TextDecoder('utf-16le', { fatal: true }).decode(
+      data.subarray(0, length)
+    );
+    const absolute = (flags & 8) !== 0;
+    if (path.isAbsolute(target) !== absolute) {
+      return null;
+    }
+    return absolute ? target : path.resolve(commandPath, '..', '..', target);
+  } catch {
+    return null;
+  }
+}
+
 /** Detect the repository of an installed JavaScript command. */
 function detectRepository(cmdName) {
   const tool = process.platform === 'win32' ? 'where' : 'which';
@@ -149,7 +206,7 @@ function detectRepository(cmdName) {
   }
 
   try {
-    const realPath = fs.realpathSync(cmdPath);
+    const realPath = fs.realpathSync(bunShimTarget(cmdPath) ?? cmdPath);
     const installed = packagePathMatch(realPath);
     if (installed) {
       const packageDir = realPath.slice(

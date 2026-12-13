@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { parseGitUrl, handleFailure } from '../src/lib/failure-handler.js';
+import { installGlobalPackage } from './fixtures/bun-global-package.mjs';
 
 /**
  * Run `createIssue` in a child process whose PATH starts with a fake `gh`
@@ -59,6 +60,44 @@ function createIssueWithFakeGh(fullCommand) {
 
 describe('failure-handler', () => {
   describe('detectRepository', () => {
+    it('finds offline metadata for a global Bun executable shim', () => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bun global '));
+      try {
+        const binDir = installGlobalPackage(directory);
+        const command =
+          process.platform === 'win32'
+            ? 'start-package-probe'
+            : 'start-package-probe.exe';
+        const source = new URL(
+          '../src/lib/failure-handler.js',
+          import.meta.url
+        );
+        const detected = execFileSync(
+          process.execPath,
+          [
+            '-e',
+            `import { detectRepository } from ${JSON.stringify(source.href)};
+            console.log(JSON.stringify(detectRepository(${JSON.stringify(command)})));`,
+          ],
+          {
+            encoding: 'utf8',
+            cwd: directory,
+            env: {
+              ...process.env,
+              PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
+            },
+          }
+        );
+        assert.deepStrictEqual(JSON.parse(detected), {
+          owner: 'example',
+          repo: 'tool.js',
+          url: 'https://github.com/example/tool.js',
+        });
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
     for (const manager of ['manifest', 'bun', 'npm']) {
       it.skipIf(process.platform === 'win32')(
         `finds the repository from ${manager} metadata for a scoped command`,

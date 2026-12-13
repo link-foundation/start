@@ -4,7 +4,8 @@
 
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
 
@@ -146,12 +147,66 @@ fn registry_repository(package_name: &str) -> Option<RepoInfo> {
     None
 }
 
+fn bun_shim_target(command_path: &Path) -> Option<PathBuf> {
+    if !command_path.extension()?.eq_ignore_ascii_case("exe") {
+        return None;
+    }
+
+    // Bun's Windows bin linker limits its sidecar to 32,768 UTF-16 units.
+    let mut data = Vec::new();
+    fs::File::open(command_path.with_extension("bunx"))
+        .ok()?
+        .take(65537)
+        .read_to_end(&mut data)
+        .ok()?;
+    if data.len() < 8 || data.len() % 2 != 0 {
+        return None;
+    }
+
+    // Bun's BinLinkingShim v5 stores the quoted UTF-16 path before the
+    // optional shebang data, followed by its format and path flags.
+    let flags = u16::from_le_bytes(data[data.len() - 2..].try_into().ok()?);
+    if flags >> 4 != 2739 {
+        return None;
+    }
+    let length = if flags & 4 != 0 {
+        if data.len() < 18 {
+            return None;
+        }
+        u32::from_le_bytes(data[data.len() - 10..data.len() - 6].try_into().ok()?) as usize
+    } else {
+        data.len() - 6
+    };
+    if length < 2
+        || length % 2 != 0
+        || length > data.len() - 6
+        || data[length..length + 4] != [b'"', 0, 0, 0]
+    {
+        return None;
+    }
+    let units: Vec<_> = data[..length]
+        .chunks_exact(2)
+        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .collect();
+    let target = PathBuf::from(String::from_utf16(&units).ok()?);
+    let absolute = flags & 8 != 0;
+    if target.is_absolute() != absolute {
+        return None;
+    }
+    if absolute {
+        Some(target)
+    } else {
+        Some(command_path.parent()?.parent()?.join(target))
+    }
+}
+
 /// Detect the repository of an installed JavaScript command.
 pub fn detect_repository(cmd_name: &str) -> Option<RepoInfo> {
     let tool = if cfg!(windows) { "where" } else { "which" };
     let resolved = tool_output(tool, &[cmd_name])?;
     let cmd_path = Path::new(resolved.lines().next()?.trim());
-    let real_path = fs::canonicalize(cmd_path).ok()?;
+    let target = bun_shim_target(cmd_path);
+    let real_path = fs::canonicalize(target.as_deref().unwrap_or(cmd_path)).ok()?;
     let real_path = real_path.to_string_lossy();
     if let Some(installed) = package_path_match(&real_path) {
         let package_dir = Path::new(&real_path[..installed.end()]);

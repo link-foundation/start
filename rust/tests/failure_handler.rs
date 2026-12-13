@@ -7,6 +7,69 @@ use start_command::failure_handler::{
     parse_git_url, Config,
 };
 
+mod bun_global_shim {
+    use start_command::failure_handler::detect_repository;
+    use std::{env, io, path::Path, process::Command};
+
+    #[test]
+    #[ignore = "spawned by detects_bun_global_shim"]
+    fn check_fixture_repository() {
+        let command = if cfg!(windows) {
+            "start-package-probe"
+        } else {
+            "start-package-probe.exe"
+        };
+        let detected =
+            detect_repository(command).expect("Bun's global package repository was not found");
+        assert_eq!(detected.owner, "example");
+        assert_eq!(detected.repo, "tool.js");
+        assert_eq!(detected.url, "https://github.com/example/tool.js");
+    }
+
+    #[test]
+    fn detects_bun_global_shim() {
+        let temp = tempfile::Builder::new()
+            .prefix("bun global ")
+            .tempdir()
+            .unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../js/test/fixtures/bun-global-package.mjs");
+        let setup = match Command::new("bun").arg(fixture).arg(temp.path()).output() {
+            Ok(output) => output,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                eprintln!("Bun is required to install the global shim fixture");
+                return;
+            }
+            Err(error) => panic!("could not install the global shim fixture: {error}"),
+        };
+        assert!(
+            setup.status.success(),
+            "fixture setup: {}",
+            String::from_utf8_lossy(&setup.stderr)
+        );
+        let bin = String::from_utf8(setup.stdout).unwrap();
+        let paths = env::var_os("PATH").unwrap_or_default();
+        let path =
+            env::join_paths(std::iter::once(bin.into()).chain(env::split_paths(&paths))).unwrap();
+        let output = Command::new(env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "bun_global_shim::check_fixture_repository",
+            ])
+            .current_dir(temp.path())
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
 #[cfg(unix)]
 mod detect_repository_tests {
     use start_command::failure_handler::detect_repository;
