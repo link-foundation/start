@@ -58,7 +58,88 @@ function createIssueWithFakeGh(fullCommand) {
 }
 
 describe('failure-handler', () => {
+  describe('detectRepository', () => {
+    for (const manager of ['manifest', 'bun', 'npm']) {
+      it.skipIf(process.platform === 'win32')(
+        `finds the repository from ${manager} metadata for a scoped command`,
+        () => {
+          const dir = fs.mkdtempSync(
+            path.join(os.tmpdir(), 'failure-package-')
+          );
+          try {
+            const install = path.join(dir, 'node_modules', '@test', 'tool');
+            fs.mkdirSync(install, { recursive: true });
+            const command = path.join(install, 'cli.js');
+            fs.writeFileSync(command, '');
+            const tool = (name, script) =>
+              fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${script}\n`, {
+                mode: 0o700,
+              });
+            tool('which', 'printf "%s\\n" "$START_FIXTURE_COMMAND"');
+            const url = `https://github.com/example/${manager}`;
+            if (manager === 'manifest') {
+              fs.writeFileSync(
+                path.join(install, 'package.json'),
+                JSON.stringify({ repository: { url } })
+              );
+            } else if (manager === 'bun') {
+              tool(
+                'bun',
+                `[ "$#" -eq 4 ] && [ "$*" = "info @test/tool bugs.url --json" ] || exit 1
+printf '%s\\n' '"${url}/issues"'`
+              );
+            } else {
+              tool(
+                'npm',
+                `[ "$#" -eq 3 ] && [ "$*" = "view @test/tool repository.url" ] || exit 1
+printf '%s\\n' '${url}'`
+              );
+            }
+            const source = new URL(
+              '../src/lib/failure-handler.js',
+              import.meta.url
+            );
+            const detected = execFileSync(
+              process.execPath,
+              [
+                '-e',
+                `import { detectRepository } from ${JSON.stringify(source.href)};
+                console.log(JSON.stringify(detectRepository('tool')));`,
+              ],
+              {
+                encoding: 'utf8',
+                env: {
+                  ...process.env,
+                  PATH: dir,
+                  START_FIXTURE_COMMAND: command,
+                },
+              }
+            );
+            assert.deepStrictEqual(JSON.parse(detected), {
+              owner: 'example',
+              repo: manager,
+              url,
+            });
+          } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+          }
+        }
+      );
+    }
+  });
+
   describe('parseGitUrl', () => {
+    it('keeps dots that are part of the repository name', () => {
+      assert.deepStrictEqual(
+        parseGitUrl('git+https://github.com/example/tool.js.git'),
+        {
+          owner: 'example',
+          repo: 'tool.js',
+          url: 'https://github.com/example/tool.js',
+        }
+      );
+    });
+
     it('should parse HTTPS GitHub URL', () => {
       const result = parseGitUrl('https://github.com/owner/my-repo');
       assert.ok(result !== null);

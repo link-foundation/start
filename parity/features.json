@@ -2911,7 +2911,7 @@
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/failure-handler.js",
-          "line": 232,
+          "line": 106,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
@@ -2923,13 +2923,13 @@
         {
           "construct": "array/list operations",
           "source": "js/src/lib/failure-handler.js",
-          "line": 114,
+          "line": 97,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/failure-handler.js",
-          "line": 104,
+          "line": 161,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
@@ -2941,13 +2941,13 @@
         {
           "construct": "regular expressions",
           "source": "js/src/lib/failure-handler.js",
-          "line": 143,
+          "line": 99,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/failure-handler.js",
-          "line": 95,
+          "line": 109,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ]

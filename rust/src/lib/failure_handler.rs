@@ -4,7 +4,9 @@
 
 use std::env;
 use std::fs;
+use std::path::Path;
 use std::process::Command;
+use std::sync::LazyLock;
 
 use crate::isolation::get_timestamp;
 use crate::log_sanitizer::sanitize_text;
@@ -92,140 +94,105 @@ pub fn handle_failure(
     }
 }
 
-/// Detect repository URL for a command (currently supports NPM global packages)
-pub fn detect_repository(cmd_name: &str) -> Option<RepoInfo> {
-    let is_windows = cfg!(windows);
+fn tool_output(command: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(command).args(args).output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
 
-    // Find command location
-    let which_cmd = if is_windows { "where" } else { "which" };
-    let cmd_path = Command::new(which_cmd)
-        .arg(cmd_name)
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())?;
+fn package_path_match(value: &str) -> Option<regex::Match<'_>> {
+    static PACKAGE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?:^|[/\\'"\s])node_modules[/\\]((?:@[^/\\'"\s]+[/\\])?[^@/\\'"\s]+)"#)
+            .expect("valid package path pattern")
+    });
+    PACKAGE.captures_iter(value).last()?.get(1)
+}
 
-    if cmd_path.is_empty() {
-        return None;
-    }
+fn installed_repository(package_dir: &Path) -> Option<RepoInfo> {
+    let bytes = fs::read(package_dir.join("package.json")).ok()?;
+    let manifest: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    ["repository", "bugs"].into_iter().find_map(|field| {
+        let value = manifest.get(field)?;
+        let url = value.get("url").unwrap_or(value).as_str()?;
+        parse_git_url(url)
+    })
+}
 
-    // Handle Windows where command that returns multiple lines
-    let cmd_path = if is_windows {
-        cmd_path
-            .lines()
-            .next()
-            .unwrap_or(&cmd_path)
-            .trim()
-            .to_string()
-    } else {
-        cmd_path
-    };
-
-    // Check if it's in npm global modules
-    let _npm_global_path = Command::new("npm")
-        .args(["root", "-g"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())?;
-
-    // Check if the command is related to npm
-    let real_path = fs::canonicalize(&cmd_path).ok()?;
-    let real_path_str = real_path.to_string_lossy();
-
-    let mut package_name = None;
-    let mut is_npm_package = false;
-
-    // Check if the real path is within node_modules
-    if real_path_str.contains("node_modules") {
-        is_npm_package = true;
-        // Extract package name from path
-        if let Some(idx) = real_path_str.find("node_modules/") {
-            let after = &real_path_str[idx + 13..];
-            package_name = after.split('/').next().map(String::from);
-        }
-    }
-
-    // Try to read the bin script to extract package info
-    if package_name.is_none() {
-        if let Ok(content) = fs::read_to_string(&cmd_path) {
-            if content.starts_with("#!/usr/bin/env node") || content.contains("node_modules") {
-                is_npm_package = true;
-
-                // Look for package path in the script
-                let re = regex::Regex::new(r#"node_modules/([^/'"]+)"#).ok()?;
-                if let Some(cap) = re.captures(&content) {
-                    package_name = cap.get(1).map(|m| m.as_str().to_string());
-                }
+fn registry_repository(package_name: &str) -> Option<RepoInfo> {
+    for (manager, command) in [("bun", "info"), ("npm", "view")] {
+        for field in ["repository.url", "bugs.url"] {
+            let mut args = vec![command, package_name, field];
+            if manager == "bun" {
+                args.push("--json");
+            }
+            let Some(output) = tool_output(manager, &args) else {
+                continue;
+            };
+            let url = if manager == "bun" {
+                let Ok(url) = serde_json::from_str::<String>(&output) else {
+                    continue;
+                };
+                url
+            } else {
+                output
+            };
+            if let Some(repo) = parse_git_url(&url) {
+                return Some(repo);
             }
         }
     }
-
-    // If we couldn't confirm this is an npm package, don't proceed
-    if !is_npm_package {
-        return None;
-    }
-
-    // Use command name if package name not found
-    let package_name = package_name.unwrap_or_else(|| cmd_name.to_string());
-
-    // Try to get repository URL from npm
-    if let Some(npm_url) = get_npm_repository_url(&package_name) {
-        if let Some(info) = parse_git_url(&npm_url) {
-            return Some(info);
-        }
-    }
-
-    // Try to get bugs URL as fallback
-    if let Ok(output) = Command::new("npm")
-        .args(["view", &package_name, "bugs.url"])
-        .output()
-    {
-        if output.status.success() {
-            let bugs_url = String::from_utf8_lossy(&output.stdout).trim().to_string();
-            // parse_git_url anchors on the github.com host itself, so no
-            // separate (and substring-only) host check is needed here.
-            if let Some(info) = parse_git_url(&bugs_url) {
-                return Some(info);
-            }
-        }
-    }
-
     None
 }
 
-/// Get repository URL from npm registry
-fn get_npm_repository_url(package_name: &str) -> Option<String> {
-    let output = Command::new("npm")
-        .args(["view", package_name, "repository.url"])
-        .output()
-        .ok()?;
+/// Detect the repository of an installed JavaScript command.
+pub fn detect_repository(cmd_name: &str) -> Option<RepoInfo> {
+    let tool = if cfg!(windows) { "where" } else { "which" };
+    let resolved = tool_output(tool, &[cmd_name])?;
+    let cmd_path = Path::new(resolved.lines().next()?.trim());
+    let real_path = fs::canonicalize(cmd_path).ok()?;
+    let real_path = real_path.to_string_lossy();
+    if let Some(installed) = package_path_match(&real_path) {
+        let package_dir = Path::new(&real_path[..installed.end()]);
+        return installed_repository(package_dir)
+            .or_else(|| registry_repository(&installed.as_str().replace('\\', "/")));
+    }
 
-    if output.status.success() {
-        let url = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if !url.is_empty() {
-            return Some(url);
-        }
+    let shim = fs::read_to_string(cmd_path).ok()?;
+    if let Some(package) = package_path_match(&shim) {
+        return registry_repository(&package.as_str().replace('\\', "/"));
+    }
+    if shim.starts_with("#!/usr/bin/env node") {
+        return registry_repository(cmd_name);
+    }
+    let npm_root = tool_output("npm", &["root", "-g"])?;
+    let npm_bin = Path::new(&npm_root).parent()?.join("bin");
+    if cmd_path.parent()? == npm_bin {
+        return registry_repository(cmd_name);
     }
     None
 }
 
 /// Parse a git URL to extract owner, repo, and normalized URL
 pub fn parse_git_url(url: &str) -> Option<RepoInfo> {
-    if url.is_empty() {
+    static GITHUB: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)^(?:(?:git\+)?(?:https?|ssh|git)://(?:git@)?|git@)?(?:www\.)?github\.com[/:]([a-z0-9-]+)/([a-z0-9._-]+)(?:[/?#]|$)",
+        )
+        .expect("valid GitHub repository URL pattern")
+    });
+    let caps = GITHUB.captures(url.trim())?;
+    let owner = caps.get(1)?.as_str();
+    let repo = caps.get(2)?.as_str();
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    if matches!(repo, "" | "." | "..") {
         return None;
     }
 
-    let re = regex::Regex::new(r#"github\.com[/:]([^/]+)/([^/.]+)"#).ok()?;
-    let caps = re.captures(url)?;
-
-    let owner = caps.get(1)?.as_str().to_string();
-    let mut repo = caps.get(2)?.as_str().to_string();
-    repo = repo.trim_end_matches(".git").to_string();
-
     Some(RepoInfo {
-        owner: owner.clone(),
-        repo: repo.clone(),
+        owner: owner.to_string(),
+        repo: repo.to_string(),
         url: format!("https://github.com/{}/{}", owner, repo),
     })
 }

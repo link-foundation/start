@@ -7,8 +7,96 @@ use start_command::failure_handler::{
     parse_git_url, Config,
 };
 
+#[cfg(unix)]
+mod detect_repository_tests {
+    use start_command::failure_handler::detect_repository;
+    use std::{env, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+
+    fn write_tool(dir: &Path, name: &str, script: &str) {
+        let tool = dir.join(name);
+        fs::write(&tool, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[test]
+    fn child_matches_expected_repository() {
+        let Ok(expected) = env::var("START_TEST_PACKAGE_REPO") else {
+            return;
+        };
+        let detected = detect_repository("tool").expect("package repository was not found");
+        assert_eq!(detected.owner, "example");
+        assert_eq!(detected.repo, expected);
+        assert_eq!(
+            detected.url,
+            format!("https://github.com/example/{expected}")
+        );
+    }
+
+    #[test]
+    fn detects_scoped_package_metadata_with_or_without_bun() {
+        for manager in ["manifest", "bun", "npm"] {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = temp.path();
+            let installed = dir.join("node_modules/@test/tool");
+            fs::create_dir_all(&installed).unwrap();
+            let command = installed.join("cli.js");
+            fs::write(&command, "").unwrap();
+            write_tool(dir, "which", r#"printf '%s\n' "$START_FIXTURE_COMMAND""#);
+            let url = format!("https://github.com/example/{manager}");
+            match manager {
+                "manifest" => fs::write(
+                    installed.join("package.json"),
+                    serde_json::json!({ "repository": { "url": url } }).to_string(),
+                )
+                .unwrap(),
+                "bun" => write_tool(
+                    dir,
+                    "bun",
+                    &format!(
+                        r#"[ "$#" -eq 4 ] && [ "$*" = "info @test/tool bugs.url --json" ] || exit 1
+printf '%s\n' '"{url}/issues"'"#
+                    ),
+                ),
+                "npm" => write_tool(
+                    dir,
+                    "npm",
+                    &format!(
+                        r#"[ "$#" -eq 3 ] && [ "$*" = "view @test/tool repository.url" ] || exit 1
+printf '%s\n' '{url}'"#
+                    ),
+                ),
+                _ => unreachable!(),
+            }
+            let output = Command::new(env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "detect_repository_tests::child_matches_expected_repository",
+                ])
+                .env("PATH", dir)
+                .env("START_FIXTURE_COMMAND", command)
+                .env("START_TEST_PACKAGE_REPO", manager)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{manager}: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+}
+
 mod parse_git_url_tests {
     use super::*;
+
+    #[test]
+    fn preserves_dots_in_the_repository_name() {
+        let info = parse_git_url("git+https://github.com/example/tool.js.git").unwrap();
+        assert_eq!(info.owner, "example");
+        assert_eq!(info.repo, "tool.js");
+        assert_eq!(info.url, "https://github.com/example/tool.js");
+    }
 
     #[test]
     fn should_parse_https_url() {

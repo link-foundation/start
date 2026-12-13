@@ -873,11 +873,14 @@ the backend actually reported.
 
 The exit code is always prominently displayed after command completion, making it clear whether the command succeeded or failed.
 
-### Auto-Reporting on Failure (NPM packages)
+### Auto-Reporting on Failure
 
-When a command fails (non-zero exit code) and it's a globally installed NPM package:
+When a globally installed JavaScript command exits with an error, Start can
+look up its GitHub repository and report the failure.
 
-1. **Repository Detection** - Automatically detects the GitHub repository for NPM packages
+1. **Repository Detection** - Reads the installed package's metadata. For
+   packages without a GitHub URL in their local metadata, it tries Bun's registry
+   lookup, then npm's.
 2. **Log Upload** - Uploads a private sanitized copy of the log to GitHub (requires [gh-upload-log](https://github.com/link-foundation/gh-upload-log))
 3. **Issue Creation** - Creates an issue in the package's repository with:
    - Command that was executed
@@ -1160,8 +1163,7 @@ bun install -g gh-upload-log
 2. **Output Capture** - Both stdout and stderr are captured while still being displayed
 3. **Log File** - Complete output is saved with timestamps and system info
 4. **Failure Handling** - On non-zero exit:
-   - Detects if the command is an NPM package
-   - Looks up the package's GitHub repository
+   - Identifies the installed JavaScript package and looks up its GitHub repository
    - Uploads log (if `gh-upload-log` is available)
    - Creates an issue (if `gh` is authenticated and has permission)
 
