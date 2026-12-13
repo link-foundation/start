@@ -254,16 +254,15 @@ $ 'ps aux | grep node'
 
 ```bash
 $ 'echo "data" > output.txt'
-$ 'cat < input.txt'
-$ 'npm test 2>&1 | tee test.log'
+$ 'cat < output.txt'
+$ 'sh -c "echo warning >&2" 2>&1 | tee test.log'
 ```
 
 ### Commands with Logical Operators (Quoting Required)
 
 ```bash
-$ 'npm install && npm test'
-$ 'command1 || command2'
-$ 'test -f file && cat file'
+$ 'test -f output.txt && cat output.txt'
+$ 'false || echo "fallback succeeded"'
 ```
 
 ### Commands with Background Processes (Quoting Required)
@@ -309,8 +308,8 @@ variable in the outer shell. Use `$ 'echo $HOME'` to expand it in Start's shell.
 **Solution:** Quote the command or escape the characters:
 
 ```bash
-$ 'ls *.txt'           # Quotes prevent glob expansion by outer shell
-$ ls \*.txt            # Escape prevents expansion
+$ 'printf "<%s>\n" *.txt'    # Start's shell expands the glob
+$ printf '<%s>\n' \*.txt    # The command receives *.txt literally
 ```
 
 ### Problem: Command with Internal Quotes

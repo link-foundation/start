@@ -34,7 +34,7 @@ The native process/filesystem adapters still need manual Rust because the transl
 Only start a local Rust build when JavaScript evidence cannot resolve the question. On Linux use the wrapper, which admits one build at a time, shares `.cargo-target`, disables incremental compilation, caps compilation at two jobs, imposes a per-process virtual-memory limit and prunes the target before/after a build that exceeds its disk budget:
 
 ```sh
-START_CARGO_MAX_GIB=4 START_CARGO_MEMORY_GIB=2 node scripts/bounded-cargo.mjs test --test shared_golden
+START_CARGO_MAX_GIB=4 START_CARGO_MEMORY_GIB=2 bun scripts/bounded-cargo.mjs test --test shared_golden
 ```
 
 The default memory limit is 2 GiB **per process**, not a combined cgroup budget; two compile jobs can use more in total. Use a cgroup/container memory limit for a hard aggregate limit. On systems without Linux `prlimit`, supply an OS/container memory limit before using the wrapper. The disk budget is a pruning threshold, not a filesystem quota; use a finite filesystem quota if a hard instantaneous disk limit is required. Dev/test profiles emit no debug symbols and disable incremental artifacts. CI caches registry/git downloads only, with exact lockfile/profile keys and no stale target fallback.

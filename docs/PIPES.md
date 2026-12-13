@@ -209,7 +209,7 @@ echo "analyze this" | $ agent --verbose --format json
 $ "echo \"hello 'world'\""
 
 # Or mix quote styles
-echo "hello 'world'" | $ processor
+echo "hello 'world'" | $ cat
 ```
 
 ### Problem: Variables not expanding

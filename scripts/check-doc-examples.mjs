@@ -250,8 +250,45 @@ function verifyArgumentExamples(implementation, context) {
     'm'
   );
   assert.match(run([pipeline]), expectedSize);
+  const redirected = 'echo "data" > output.txt';
+  const combined = 'sh -c "echo warning >&2" 2>&1 | tee test.log';
+  for (const [script, file, expected] of [
+    [redirected, 'output.txt', 'data\n'],
+    [combined, 'test.log', 'warning\n'],
+  ]) {
+    assertReferenceExists({ file: usage, text: `$ '${script}'` });
+    run([script]);
+    assert.equal(readFileSync(join(context.cwd, file), 'utf8'), expected);
+  }
+  for (const [script, expected] of [
+    ['cat < output.txt', /^data\r?$/m],
+    ['test -f output.txt && cat output.txt', /^data\r?$/m],
+    ['false || echo "fallback succeeded"', /^fallback succeeded\r?$/m],
+    ['printf "<%s>\\n" *.txt', /^<output\.txt>\r?$/m],
+  ]) {
+    assertReferenceExists({ file: usage, text: `$ '${script}'` });
+    assert.match(run([script]), expected);
+  }
+  const literalGlob = "printf '<%s>\\n' \\*.txt";
+  assertReferenceExists({ file: usage, text: `$ ${literalGlob}` });
+  assert.match(run(['printf', '<%s>\\n', '*.txt']), /^<\*\.txt>\r?$/m);
+  const quotedText = "hello 'world'";
+  const quotedScript = `echo "${quotedText}"`;
+  assertReferenceExists({
+    file: usage,
+    text: `$ ${JSON.stringify(quotedScript)}`,
+  });
+  assert.match(run([quotedScript]), /^hello 'world'\r?$/m);
+  assertReferenceExists({
+    file: 'docs/PIPES.md',
+    text: `echo "${quotedText}" | $ cat`,
+  });
+  assert.match(
+    runCommand(implementation, ['cat'], context, `${quotedText}\n`),
+    /^hello 'world'\r?$/m
+  );
   console.log(
-    `${implementation}: verified documented argument boundaries and variable expansion`
+    `${implementation}: verified documented argument boundaries, redirection, logic, and expansion`
   );
 }
 
