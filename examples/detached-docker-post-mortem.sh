@@ -48,7 +48,7 @@ echo "=== The record is terminal, and says where its endTime came from ==="
 # Expected:
 #   Exit Code:       137 (SIGKILL - 128+9)
 #   OOM Killed:      false        <- an external kill, not the cgroup OOM killer
-#   Exit Reason:     signal (SIGKILL)
+#   Exit Reason:     signal (SIGKILL; cause unknown)
 #   End Time Source: docker-finished-at
 
 docker rm -f "${container}" >/dev/null 2>&1 || true
