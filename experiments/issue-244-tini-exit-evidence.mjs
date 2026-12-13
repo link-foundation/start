@@ -10,7 +10,7 @@
 //   3. `docker stop`: tini forwards SIGTERM, so a command without a handler
 //      ends with 143 at once instead of 137 after the grace period.
 //
-// Usage: bun experiments/issue-244-tini-exit-evidence.js
+// Usage: bun experiments/issue-244-tini-exit-evidence.mjs
 // Exits 1 when a result differs from the expectation above. A daemon that
 // cannot apply --memory (rootless, nested cgroup v2 in threaded mode) reports
 // the OOM case as skipped instead, unless ISSUE_244_REQUIRE_OOM=1 (CI).

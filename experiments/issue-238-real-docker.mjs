@@ -8,10 +8,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const cgroup = require('../js/src/lib/cgroup-memory');
-const { shellQuote } = require('../js/src/lib/isolation-log-utils');
+import * as cgroup from '../js/src/lib/cgroup-memory.js';
+import { shellQuote } from '../js/src/lib/isolation-log-utils.js';
 const run = (...args) =>
   execFileSync('docker', args, { encoding: 'utf8' }).trim();
 const image = 'alpine:3.23';

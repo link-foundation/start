@@ -1,8 +1,23 @@
 #!/usr/bin/env bun
-import { Glob, Transpiler } from 'bun';
+import { Glob, Transpiler, YAML } from 'bun';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('..', import.meta.url);
+const scan = (pattern) =>
+  new Glob(pattern).scanSync({ cwd: fileURLToPath(root) });
+const workflowProbes = new Set();
+for (const workflow of scan('.github/workflows/*.{yml,yaml}')) {
+  const { jobs } = YAML.parse(await Bun.file(new URL(workflow, root)).text());
+  for (const job of Object.values(jobs ?? {})) {
+    for (const step of job.steps ?? []) {
+      for (const match of (step.run ?? '').matchAll(
+        /(?:^|[\s"'])(?:\.\/)?((?:examples|experiments)\/[\w./-]+\.[cm]?js)(?=$|[\s"';])/gm
+      )) {
+        workflowProbes.add(match[1]);
+      }
+    }
+  }
+}
 const files = [
   ...[
     '*.{js,mjs,cjs}',
@@ -10,13 +25,8 @@ const files = [
     'scripts/**/*.{js,mjs,cjs}',
     'js/src/**/*.{js,mjs,cjs}',
     'js/test/**/*.{js,mjs,cjs}',
-  ].flatMap((pattern) =>
-    Array.from(
-      new Glob(pattern).scanSync({
-        cwd: fileURLToPath(root),
-      })
-    )
-  ),
+  ].flatMap((pattern) => Array.from(scan(pattern))),
+  ...workflowProbes,
 ].sort();
 const parser = new Transpiler({ loader: 'js', target: 'bun' });
 
@@ -27,7 +37,19 @@ for (const path of files) {
     continue;
   }
   try {
-    parser.scan(await Bun.file(new URL(path, root)).text());
+    const source = await Bun.file(new URL(path, root)).text();
+    if (workflowProbes.has(path)) {
+      const code = parser.transformSync(source);
+      if (
+        /\b(?:(?:require|createRequire)\s*\(|module\.exports\b|exports\.[\w$]+)/.test(
+          code
+        )
+      ) {
+        throw new Error('use native module imports and exports in CI probes');
+      }
+    } else {
+      parser.scan(source);
+    }
   } catch (error) {
     console.error(`${path}: ${error.message}`);
     process.exitCode = 1;
