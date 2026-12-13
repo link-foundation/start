@@ -748,6 +748,12 @@ fn run_direct(
         pid: Some(process::id()),
         ..Default::default()
     });
+    if use_command_stream {
+        execution_record.options.insert(
+            "executionMode".to_string(),
+            serde_json::Value::String("command-stream".to_string()),
+        );
+    }
     apply_launch(&mut execution_record, launch);
 
     // Save initial execution record and set up signal cleanup

@@ -19,20 +19,45 @@ const UUID: &str = "4df9d19e-da50-4a7b-9e97-2c4f15b35a88";
 #[test]
 #[cfg(unix)]
 fn command_stream_mode_keeps_stdout_and_stderr_in_the_log() {
-    for (options, env_value) in [(&["--use-command-stream"][..], "0"), (&[][..], "1")] {
+    let contracts: serde_json::Value =
+        serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
+    let contract = &contracts["command-stream"];
+    let stdin = contract["stdin"].as_str().unwrap();
+    let stderr = contract["stderr"].as_str().unwrap();
+    let execution_mode = contract["executionMode"].as_str().unwrap();
+    let exit_code = i32::try_from(contract["exitCode"].as_i64().unwrap()).unwrap();
+    let argv = contract["command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap());
+    for case in contract["cases"].as_array().unwrap() {
         let root = tempfile::tempdir().unwrap();
-        let mut child = Command::new(env!("CARGO_BIN_EXE_start"))
+        let start = || {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_start"));
+            command
+                .env(
+                    "START_USE_COMMAND_STREAM",
+                    case["environment"].as_str().unwrap(),
+                )
+                .env("START_APP_FOLDER", root.path().join("app"))
+                .env("START_LOG_DIR", root.path().join("logs"))
+                .env("START_DISABLE_TRACKING", "0")
+                .env("START_DISABLE_AUTO_ISSUE", "1")
+                .env("START_DISABLE_LOG_UPLOAD", "1")
+                .env("START_SHADOW_MODE", "0")
+                .env_remove("START_EXECUTION_ID")
+                .env_remove("START_ATTEMPT");
+            command
+        };
+        let options = case["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap());
+        let mut child = start()
             .args(options)
-            .args(["--", "sh", "-c", "cat; echo err-253 >&2; exit 7"])
-            .env("START_USE_COMMAND_STREAM", env_value)
-            .env("START_APP_FOLDER", root.path().join("app"))
-            .env("START_LOG_DIR", root.path().join("logs"))
-            .env("START_DISABLE_TRACKING", "1")
-            .env("START_DISABLE_AUTO_ISSUE", "1")
-            .env("START_DISABLE_LOG_UPLOAD", "1")
-            .env("START_SHADOW_MODE", "0")
-            .env_remove("START_EXECUTION_ID")
-            .env_remove("START_ATTEMPT")
+            .args(argv.clone())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -42,14 +67,17 @@ fn command_stream_mode_keeps_stdout_and_stderr_in_the_log() {
             .stdin
             .take()
             .unwrap()
-            .write_all(b"input-253\n")
+            .write_all(stdin.as_bytes())
             .unwrap();
         let output = child.wait_with_output().unwrap();
-        assert_eq!(output.status.code(), Some(7), "{output:?}");
+        assert_eq!(output.status.code(), Some(exit_code), "{output:?}");
         let stdout = std::str::from_utf8(&output.stdout).unwrap();
         assert!(stdout.contains("Using command-stream library"), "{stdout}");
-        assert!(stdout.lines().any(|line| line == "input-253"), "{stdout}");
-        assert_eq!(output.stderr, b"err-253\n");
+        assert!(
+            stdout.lines().any(|line| line == stdin.trim_end()),
+            "{stdout}"
+        );
+        assert_eq!(output.stderr, stderr.as_bytes());
         let log = std::fs::read_dir(root.path().join("logs/direct"))
             .unwrap()
             .next()
@@ -58,12 +86,31 @@ fn command_stream_mode_keeps_stdout_and_stderr_in_the_log() {
             .path();
         let content = std::fs::read_to_string(log).unwrap();
         assert!(
-            content.contains("Execution Mode: command-stream\n"),
+            content.contains(&format!("Execution Mode: {execution_mode}\n")),
             "{content}"
         );
-        assert!(content.lines().any(|line| line == "input-253"), "{content}");
-        assert!(content.lines().any(|line| line == "err-253"), "{content}");
-        assert!(content.contains("Exit Code: 7\n"), "{content}");
+        assert!(
+            content.lines().any(|line| line == stdin.trim_end()),
+            "{content}"
+        );
+        assert!(
+            content.lines().any(|line| line == stderr.trim_end()),
+            "{content}"
+        );
+        assert!(
+            content.contains(&format!("Exit Code: {exit_code}\n")),
+            "{content}"
+        );
+        let list = start()
+            .args(["--list", "--output-format", "json"])
+            .output()
+            .unwrap();
+        assert!(list.status.success(), "{list:?}");
+        let records: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+        let executions = records["executions"].as_array().unwrap();
+        assert_eq!(executions.len(), 1);
+        assert_eq!(executions[0]["options"]["executionMode"], execution_mode);
+        assert_eq!(executions[0]["exitCode"], exit_code);
     }
 }
 

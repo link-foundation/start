@@ -1,5 +1,16 @@
 {
   "schemaVersion": 1,
+  "command-stream": {
+    "cases": [
+      { "options": ["--use-command-stream"], "environment": "0" },
+      { "options": [], "environment": "1" }
+    ],
+    "command": ["--", "sh", "-c", "cat; echo err-253 >&2; exit 7"],
+    "stdin": "input-253\n",
+    "stderr": "err-253\n",
+    "exitCode": 7,
+    "executionMode": "command-stream"
+  },
   "shadow-mode": {
     "argv": [
       "cat fixture.txt; cat fixture.txt > observed.txt"
