@@ -20,6 +20,7 @@ import {
   waitForOutput,
   withAttachedTerminal,
 } from './doc-example-terminal.mjs';
+import { verifyWorkspaceExamples } from './doc-example-workspace.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const manifestPath = join(root, 'docs/examples/tested-examples.json');
@@ -881,6 +882,13 @@ for (const implementation of implementations) {
       runExample(example, implementation, run);
     }
     if (process.platform !== 'win32') {
+      await verifyWorkspaceExamples({
+        implementation,
+        context,
+        run: (argv, scoped) => runCommand(implementation, argv, scoped),
+        assertReference: assertReferenceExists,
+        verifyMultiplexers: args.includes('--isolation-lifecycle'),
+      });
       verifyPipeExamples(run);
       const toolsContext = withExampleTools(context);
       verifyAliasExamples(implementation, toolsContext);
