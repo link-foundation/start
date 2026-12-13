@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { delimiter, join, relative, resolve } from 'node:path';
 
 export async function verifyWorkspaceExamples({
   implementation,
@@ -85,6 +91,8 @@ export async function verifyWorkspaceExamples({
   });
   assert.equal(revision.status, 0, String(revision.error ?? revision.stderr));
   assert.equal(revision.stdout.trimEnd(), message);
+  verifyWorkspaceConfiguration(workspace, run, assertReference);
+
   if (implementation === 'rust') {
     writeFileSync(
       join(cwd, 'Cargo.toml'),
@@ -120,6 +128,64 @@ export async function verifyWorkspaceExamples({
     );
   }
   return cwd;
+}
+
+function verifyWorkspaceConfiguration(context, run, assertReference) {
+  const { cwd, env } = context;
+  const reference = (text) => assertReference({ file: 'README.md', text });
+
+  reference('START_LOG_DIR=./logs $ bun test');
+  const logged = run(['bun', 'test'], {
+    ...context,
+    env: { ...env, START_LOG_DIR: './logs' },
+  });
+  const path = logged.match(/^│ log +(.+)$/m)?.[1];
+  assert.ok(path, logged);
+  const log = resolve(cwd, path);
+  assert.match(relative(cwd, log), /^logs[\\/]/);
+  assert.match(readFileSync(log, 'utf8'), /^documented Bun test ran\r?$/m);
+
+  const tools = join(cwd, 'example-tools');
+  mkdirSync(tools);
+  for (const command of ['install', 'npm']) {
+    writeFileSync(
+      join(tools, command),
+      '#!/bin/sh\nprintf "%s: %s\\n" "${0##*/}" "$*"\n',
+      { mode: 0o700 }
+    );
+  }
+  const toolEnv = { ...env, PATH: [tools, env.PATH].join(delimiter) };
+  reference('START_DISABLE_SUBSTITUTIONS=1 $ install lodash npm package');
+  assert.match(
+    run(['install', 'lodash', 'npm', 'package'], {
+      ...context,
+      env: { ...toolEnv, START_DISABLE_SUBSTITUTIONS: '1' },
+    }),
+    /^install: lodash npm package\r?$/m
+  );
+
+  const rule =
+    'rule:\n  "install $packageName npm package"\n  "npm install $packageName"';
+  reference(rule);
+  reference(
+    'START_SUBSTITUTIONS_PATH=/path/to/my-rules.lino $ install mypackage npm package'
+  );
+  const rules = join(cwd, 'my-rules.lino');
+  writeFileSync(
+    rules,
+    `${rule.replace('"npm install $packageName"', '"npm install user-rule-$packageName"')}\n`
+  );
+  assert.match(
+    run(['install', 'mypackage', 'npm', 'package'], {
+      ...context,
+      env: {
+        ...toolEnv,
+        START_DISABLE_SUBSTITUTIONS: '0',
+        START_SUBSTITUTIONS_PATH: rules,
+      },
+    }),
+    /^npm: install user-rule-mypackage\r?$/m
+  );
 }
 
 async function verifyWorkspaceMultiplexers(context, run, assertReference) {

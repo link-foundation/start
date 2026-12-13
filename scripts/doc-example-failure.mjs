@@ -51,25 +51,33 @@ export function verifyAutomaticReport({ context, cli, sanitizer }) {
 esac`
   );
 
-  const result = spawnSync(cli.command, [...cli.prefix, '--', name], {
-    cwd,
-    encoding: 'utf8',
-    env: {
-      HOME: cwd,
-      GH_CONFIG_DIR: cwd,
-      PATH: [bin, context.env.PATH].join(delimiter),
-      START_APP_FOLDER: join(cwd, 'store'),
-      START_DISABLE_AUTO_ISSUE: '0',
-      START_DISABLE_LOG_UPLOAD: '1',
-      START_DISABLE_SUBSTITUTIONS: '1',
-      START_DISABLE_TRACKING: '1',
-      START_DOC_REGISTRY_LOOKUP: lookupFile,
-      START_DOC_REPORT_ARGV: argvFile,
-      START_LOG_DIR: join(cwd, 'logs'),
-      START_SENSITIVE_DATA_SANITIZER: sanitizer,
-      START_SHADOW_MODE: '0',
-    },
-  });
+  const run = (disableAutoIssue) =>
+    spawnSync(cli.command, [...cli.prefix, '--', name], {
+      cwd,
+      encoding: 'utf8',
+      env: {
+        HOME: cwd,
+        GH_CONFIG_DIR: cwd,
+        PATH: [bin, context.env.PATH].join(delimiter),
+        START_APP_FOLDER: join(cwd, 'store'),
+        START_DISABLE_AUTO_ISSUE: disableAutoIssue,
+        START_DISABLE_LOG_UPLOAD: '1',
+        START_DISABLE_SUBSTITUTIONS: '1',
+        START_DISABLE_TRACKING: '1',
+        START_DOC_REGISTRY_LOOKUP: lookupFile,
+        START_DOC_REPORT_ARGV: argvFile,
+        START_LOG_DIR: join(cwd, 'logs'),
+        START_SENSITIVE_DATA_SANITIZER: sanitizer,
+        START_SHADOW_MODE: '0',
+      },
+    });
+  const disabled = run('1');
+  if (disabled.error) {
+    throw disabled.error;
+  }
+  assert.equal(disabled.status, 17, disabled.stderr);
+  assert.ok(!existsSync(argvFile), 'Automatic reporting is disabled');
+  const result = run('0');
   if (result.error) {
     throw result.error;
   }
