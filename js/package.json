@@ -54,6 +54,7 @@
     "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-prettier": "^5.5.7",
     "husky": "^9.1.7",
+    "istanbul-lib-instrument": "^6.0.3",
     "lint-staged": "^17.7.0",
     "prettier": "^3.10.2"
   },

@@ -58,4 +58,35 @@ describe('check-js-coverage', () => {
     expect(result.ok).toBe(false);
     expect(result.message).toContain('below the 90% threshold');
   });
+
+  it('uses the sum of covered and executable lines across files', () => {
+    const report = [
+      'TN:',
+      'SF:src/small.js',
+      'LF:2',
+      'LH:2',
+      'end_of_record',
+      'TN:',
+      'SF:src/large.js',
+      'LF:98',
+      'LH:77',
+      'end_of_record',
+    ].join('\n');
+    expect(checkCoverage(report, 80)).toMatchObject({
+      ok: false,
+      coverage: 79,
+    });
+    expect(checkCoverage(report.replace('LH:77', 'LH:78'), 80)).toMatchObject({
+      ok: true,
+      coverage: 80,
+    });
+  });
+
+  it('rejects missing line counts and partial LCOV records', () => {
+    expect(parseLineCoverage('SF:src/a.js\nLF:5\nend_of_record')).toBeNull();
+    expect(parseLineCoverage('SF:src/a.js\nLF:5\nLH:5')).toBeNull();
+    expect(
+      parseLineCoverage('SF:src/a.js\nLF:5\nLH:6\nend_of_record')
+    ).toBeNull();
+  });
 });

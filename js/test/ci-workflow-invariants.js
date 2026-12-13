@@ -581,7 +581,11 @@ describe('CI workflow invariants', () => {
       /grep -oP '\\d\+\\\.\\d\+\(\?=%\)'/,
       'the inline coverage grep never matched Bun output (issue #158)'
     );
-    assert.match(js, /scripts\/check-js-coverage\.mjs/);
+    assert.match(js, /scripts\/measure-js-coverage\.mjs coverage\/lcov\.info/);
+    assert.match(
+      js,
+      /scripts\/check-js-coverage\.mjs coverage\/lcov\.info --threshold 80/
+    );
     assert.doesNotMatch(
       js,
       /Could not determine coverage, skipping check/,

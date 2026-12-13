@@ -513,13 +513,23 @@ jobs:
         # the previous `|| true` swallowed it (issue #158).
         run: |
           set -o pipefail
-          bun run test --coverage --coverage-reporter=text 2>&1 | tee coverage.txt
+          bun ../scripts/measure-js-coverage.mjs coverage/lcov.info 2>&1 | tee coverage.txt
 
       - name: Enforce coverage threshold
         # Runs even when tests failed above, so the report is still evaluated.
         if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
         working-directory: js
-        run: bun ../scripts/check-js-coverage.mjs coverage.txt --threshold 80
+        run: bun ../scripts/check-js-coverage.mjs coverage/lcov.info --threshold 80
+
+      - name: Preserve JavaScript coverage reports
+        if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: javascript-line-coverage
+          path: |
+            js/coverage.txt
+            js/coverage/lcov.info
+          if-no-files-found: error
 
   # === RELEASE ===
   release:
