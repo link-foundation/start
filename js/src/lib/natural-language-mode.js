@@ -30,6 +30,10 @@ const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
 const { spawnSync } = require('child_process');
+// The host shell dialect (posix vs powershell) comes from the shared
+// shell utilities so the natural-language executor and start-command
+// agree on which shell runs planned commands.
+const { defaultShellQuotingStyle } = require('./shell-utils');
 
 const {
   DEFAULT_TIMEOUT_MS,
@@ -290,19 +294,30 @@ function executeToolCall(
         }),
       };
     }
+    // Windows CI has no /bin/sh (windows-2025), so the shell is resolved per
+    // platform from the shared quoting-style helper: `/bin/sh -c` on posix
+    // hosts, the powershell dialect on win32. Natural-language mode exists to
+    // run the shell command the agent planned from the user's own request, so
+    // the shell is intentional: the command is never interpolated into a
+    // larger script — it is the whole argv passed to a fixed shell binary,
+    // bounded by a timeout and a cwd, so the receipt carries the real
+    // exit_code and stdout on every platform.
+    // codeql[js/command-line-injection]
+    const isPowerShell = defaultShellQuotingStyle() === 'powershell';
     let result;
     try {
-      // Natural-language mode exists to run the shell command the agent planned
-      // from the user's own request, so the shell is intentional: the command
-      // is never interpolated into a larger script — it is the whole argv passed
-      // to a fixed `/bin/sh -c`, bounded by a timeout and a cwd.
-      // codeql[js/command-line-injection]
-      result = spawnSync('/bin/sh', ['-c', command], {
-        cwd,
-        timeout: commandTimeoutMs,
-        maxBuffer: MAX_TOOL_OUTPUT_BYTES * 2,
-        encoding: 'utf8',
-      });
+      result = spawnSync(
+        isPowerShell ? 'powershell' : '/bin/sh',
+        isPowerShell
+          ? ['-NoProfile', '-NonInteractive', '-Command', command]
+          : ['-c', command],
+        {
+          cwd,
+          timeout: commandTimeoutMs,
+          maxBuffer: MAX_TOOL_OUTPUT_BYTES * 2,
+          encoding: 'utf8',
+        }
+      );
     } catch (error) {
       return {
         ok: false,

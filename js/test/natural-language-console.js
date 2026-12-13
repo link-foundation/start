@@ -38,6 +38,39 @@ function cleanup(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
+// A fetch stub installed by a test must never outlive that test: when an
+// assertion fails, the inline restore at the end of the test body is skipped
+// and the dead mock leaks into the other test files — the body-less GET of
+// the release-git tests then throws a JSON parse error on undefined. The real
+// fetch is therefore remembered when the stub goes in (stubFetch) and restored
+// unconditionally by afterEach (guardFetchStub), making the stub lifetime
+// unconditional.
+let realFetchForCurrentTest = null;
+
+// Installs a fetch stub and remembers the real fetch for the afterEach restore.
+function stubFetch(stub) {
+  realFetchForCurrentTest = globalThis.fetch;
+  globalThis.fetch = stub;
+}
+
+// Registers the unconditional fetch restore for the tests of a describe block.
+function guardFetchStub() {
+  afterEach(() => {
+    if (realFetchForCurrentTest !== null) {
+      globalThis.fetch = realFetchForCurrentTest;
+      realFetchForCurrentTest = null;
+    }
+  });
+}
+
+// Hardened stub payload reader: a request without a body (such as the plain
+// GET of the release-git tests) has no init.body, and JSON.parse(undefined)
+// throws — a body-less request is treated as an empty chat request instead.
+const stubPayload = (init) =>
+  init && typeof init.body === 'string'
+    ? JSON.parse(init.body)
+    : { messages: [] };
+
 const jsonResponse = (body) =>
   new Response(JSON.stringify(body), {
     status: 200,
@@ -392,6 +425,7 @@ describe('natural-language-console nested timeline style', () => {
 });
 
 describe('natural-language-mode console narration', () => {
+  guardFetchStub();
   // Streamed blocks asserted exactly: single-layer order, the T-shaped
   // handoff separator between agent sections, nothing printed twice.
   const failedBlock = (target) => [
@@ -455,8 +489,7 @@ describe('natural-language-mode console narration', () => {
   it('draws the T-shaped handoff separator between agent sections', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = async () => stopResponse('done');
+    stubFetch(async () => stopResponse('done'));
     const notes = [];
     await runNaturalLanguageMode({
       request: 'say done',
@@ -482,7 +515,6 @@ describe('natural-language-mode console narration', () => {
         (line) => line === '├─────────────────────────────────────────────────'
       )
     ).toHaveLength(1);
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
@@ -490,15 +522,15 @@ describe('natural-language-mode console narration', () => {
   it('renders a failed-only session as failed, not succeeded', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
     // Round 1: a fabricated command fails with exit 127. Round 2 settles with
     // no speech — no real work, so the verdict must not claim success.
-    globalThis.fetch = async (_url, init) =>
-      JSON.parse(init.body).messages.length === 1
+    stubFetch(async (_url, init) =>
+      stubPayload(init).messages.length === 1
         ? toolCallResponse('c1', 'run_shell_command', {
             command: 'nl-fabricated-command',
           })
-        : stopResponse('');
+        : stopResponse('')
+    );
     const notes = [];
     const summary = await runNaturalLanguageMode({
       request: 'run the fabricated command',
@@ -518,7 +550,6 @@ describe('natural-language-mode console narration', () => {
     );
     expect(notes).toContain('│ verdict   failed');
     expect(notes).toContain('│ authority formal-ai (failed)');
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
@@ -526,8 +557,7 @@ describe('natural-language-mode console narration', () => {
   it('renders no progress when a session settles with no work at all', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = async () => stopResponse('');
+    stubFetch(async () => stopResponse(''));
     const notes = [];
     const summary = await runNaturalLanguageMode({
       request: 'do nothing useful',
@@ -547,7 +577,6 @@ describe('natural-language-mode console narration', () => {
     );
     expect(notes).toContain('│ verdict   failed');
     expect(notes).toContain('│ authority formal-ai (no progress)');
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
@@ -555,8 +584,7 @@ describe('natural-language-mode console narration', () => {
   it('draws the no-output marker for a settled round with no speech or calls', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = async () => stopResponse('');
+    stubFetch(async () => stopResponse(''));
     const notes = [];
     await runNaturalLanguageMode({
       request: 'say nothing',
@@ -573,7 +601,6 @@ describe('natural-language-mode console narration', () => {
     // Part 2: the emptiness is visible as an explicit spine line instead of
     // a bare verdict.
     expect(notes).toContain('│ (no output)');
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
@@ -581,9 +608,8 @@ describe('natural-language-mode console narration', () => {
   it('streams each session live in configured order, header to footer', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = async (_url, init) => {
-      const payload = JSON.parse(init.body);
+    stubFetch(async (_url, init) => {
+      const payload = stubPayload(init);
       const short = payload.model === 'formal-ai' ? 'formal' : 'qwen';
       return payload.messages.length === 1
         ? toolCallResponse(`${short}1`, 'write_file', {
@@ -591,7 +617,7 @@ describe('natural-language-mode console narration', () => {
             content: 'x',
           })
         : stopResponse(`${short} done`);
-    };
+    });
     const notes = [];
     const config = agentConfig(logDir);
     const note = (message) => notes.push(message);
@@ -617,25 +643,24 @@ describe('natural-language-mode console narration', () => {
     // No line is printed twice in a row except the deliberate adjacency of
     // the block's spine resume and the speech group's leading empty spine
     // line — both are bare `│` bars the spec places back to back.
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
 });
 
 describe('natural-language-mode target env', () => {
+  guardFetchStub();
   // The declared per-target env rides in the chat request body as an `env`
   // field. The formal-ai endpoint was verified with curl to tolerate the extra
   // field, so it is sent; an empty declaration omits the field entirely.
   it('sends a non-empty declared env in the chat request body', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
     const payloads = [];
-    globalThis.fetch = async (_url, init) => {
-      payloads.push(JSON.parse(init.body));
+    stubFetch(async (_url, init) => {
+      payloads.push(stubPayload(init));
       return stopResponse('done');
-    };
+    });
     const config = {
       ...plainConfig(logDir),
       targets: ['formal-ai'],
@@ -650,7 +675,6 @@ describe('natural-language-mode target env', () => {
     });
     expect(payloads).toHaveLength(1);
     expect(payloads[0].env).toEqual({ FORMAL_AI_INSTALL_GRANT: 'workspace' });
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
@@ -661,12 +685,11 @@ describe('natural-language-mode target env', () => {
     // its tool permissions are granted client-side, so its env stays omitted).
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
     const payloads = [];
-    globalThis.fetch = async (_url, init) => {
-      payloads.push(JSON.parse(init.body));
+    stubFetch(async (_url, init) => {
+      payloads.push(stubPayload(init));
       return stopResponse('done');
-    };
+    });
     const config = {
       ...plainConfig(logDir),
       targets: ['formal-ai'],
@@ -679,7 +702,6 @@ describe('natural-language-mode target env', () => {
       cwd: tmp,
     });
     expect(payloads[0].env).toEqual({ FORMAL_AI_INSTALL_GRANT: 'workspace' });
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
@@ -689,12 +711,11 @@ describe('natural-language-mode target env', () => {
     // omitted entirely.
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
     const payloads = [];
-    globalThis.fetch = async (_url, init) => {
-      payloads.push(JSON.parse(init.body));
+    stubFetch(async (_url, init) => {
+      payloads.push(stubPayload(init));
       return stopResponse('done');
-    };
+    });
     const config = {
       ...plainConfig(logDir),
       targets: ['qwen'],
@@ -707,25 +728,24 @@ describe('natural-language-mode target env', () => {
       cwd: tmp,
     });
     expect(payloads[0].env).toBeUndefined();
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
 });
 
 describe('natural-language-console issue-96 timeline spacing', () => {
+  guardFetchStub();
   it('mirrors the documented example shape', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
-    globalThis.fetch = async (_url, init) => {
-      const payload = JSON.parse(init.body);
+    stubFetch(async (_url, init) => {
+      const payload = stubPayload(init);
       return payload.messages.length === 1
         ? toolCallResponse('c1', 'run_shell_command', {
             command: 'echo a.lino',
           })
         : stopResponse('done');
-    };
+    });
     const notes = [];
     await runNaturalLanguageMode({
       request: 'audit the statement',
@@ -754,7 +774,6 @@ describe('natural-language-console issue-96 timeline spacing', () => {
       '',
       '✓',
     ]);
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
