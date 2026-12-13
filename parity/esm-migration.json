@@ -1,5 +1,9 @@
 {
-  "commit": "e70d4c9bfb249b8d7602e1cb685049e05348a834",
+  "commits": [
+    "e70d4c9bfb249b8d7602e1cb685049e05348a834",
+    "11b0b8dfd2af60d1b6ef933fcd57e000e5db3e29",
+    "7bd55b08718b1557afdd69d0304e9598b248dac4"
+  ],
   "files": {
     "js/src/bin/cli.js": "ec601d0d2e6de465d5d9ec1fc05e8ad69f9aab59 1d37b09759ad142ddaecf42a5dcde3cb17cf1ab9",
     "js/src/lib/args-parser-queries.js": "f610c3f3303621252b7341181b4ba73446c94908 c6a86c0e5c946e2a98f40c223317502589b6dacc",
@@ -107,7 +111,7 @@
     "js/test/failure-handler.js": "527b801e84dbc1412339c8d080338c2786ebc8c9 5b3224df1ac8c7f69e82cd0b46956f65c9c1d733",
     "js/test/isolation-stacking.js": "257ec7f821b48d2beb702703bb2f2daabd55b495 4606a92ee50ad991c94f05161115a0ab1a082149",
     "js/test/isolation.js": "c5f60384fa5e020c9cf6b0b8ea5c03027a7c902f 7d901f8f75d3a5df0496931daa13a8060410d88c",
-    "js/test/log-sanitizer.js": "8955dc8b2cdba53ea09137fb8998ca06f956a368 abaa4b3c8c091c1e54e050d69ed6698255959bbe",
+    "js/test/log-sanitizer.js": "8955dc8b2cdba53ea09137fb8998ca06f956a368 c1864a65bf35ef2a97956266b7d139facc118adf",
     "js/test/output-blocks.js": "39a5fb03df177c5180e244caaf8ad7def39e378c abd12e876f7b9642a2ac8d5299e68ea0e4769ff2",
     "js/test/regression-181.js": "53ffecce403b871c437b813bcf7f8e55d2ccfe18 147a26308527d24e59b61bd1f5101d9ff55c8f6b",
     "js/test/regression-182.js": "6190d9d75a6f583153c5dec8e7621afc3d51d7eb 7a4dd9bd89dfb55d1fed908b0cfcee97818f6828",
@@ -124,7 +128,7 @@
     "js/test/regression-209.js": "adee6d9c96305c88293b19997470c1d435390c02 76357927810de8cae292180ba54f668d82b45616",
     "js/test/regression-218.js": "ed25a985ef0680a057d719c25a049c5320c5a41b 668ff99c31334943121a495c49725fd25827b8a6",
     "js/test/regression-222.js": "fcf4787ffc7810e8842d5a2bb2ba1a796b7e4aaa e1cc34f32dd0f014ba369ceaae5aa177868289bd",
-    "js/test/regression-224.js": "3fe69717f7bf3eb5957f9ed0bf5da309225a0138 fb16f42c0f13e7a98341d3fbd38fadf66973b88a",
+    "js/test/regression-224.js": "3fe69717f7bf3eb5957f9ed0bf5da309225a0138 0fa94d10cd338619d51370b8d98d483348d01c16",
     "js/test/regression-225.js": "2b6e9d7ff8e999916b22794d641c9c2556450477 794d017e5e040cfa76c922afd37750f2806e5942",
     "js/test/regression-226.js": "5486990ca05f2595af56994be23d4eca3ab278bb f8bc415181fde992babc3e0487a79030751aa8a4",
     "js/test/regression-229.js": "e0346060fa5111b3e012531e53eba07f3948815b e34eda8e014131f700e4cb3b1a5ddfa2e6239b19",
@@ -134,7 +138,7 @@
     "js/test/regression-238.js": "56e69a16ba544c91924ac5ee7cf2154c11bd88b8 9051f8bcee12ae02714df040916a749f6541249a",
     "js/test/regression-241.js": "c44b03e8575d5110fdc8c6d818501c8913e7d24a 082c28614402b167eb203edccb53b43ea773e185",
     "js/test/regression-242.js": "75f2077faf4bf9a18da68259c693c64dfd505416 5982c974ca868c7379525c8c15a63328546fb56b",
-    "js/test/regression-243.js": "488c72147bb7efd384d3d4a301bf5b7d4fe4745a 30208bcb3f4ed9c00b3fb5089969a30410405a3b",
+    "js/test/regression-243.js": "488c72147bb7efd384d3d4a301bf5b7d4fe4745a f16a381ad5fea57b2de4e0742f58b1fbae2feab8",
     "js/test/regression-244.js": "b51bf2ef92d1c56cfb97f8808c731628f23e731a 3a1eff7d97a21313da1478b29d019a66e044b940",
     "js/test/regression-247.js": "2b4239fb88f1d964c94d3e4dc51f1473c0723386 82287837011ec33d58ff6dec5badede9f105ea5c",
     "js/test/regression-255-cli.js": "8e743413029cb0e371efb84437d834631b6a8369 572715a77719266c27a685fc94f4ce677f78c7db",
@@ -145,7 +149,7 @@
     "js/test/regression-258-files.js": "ec5d8650db02a0db5a67f4063237e94931d3fcf0 e317d4082b6a63cef6226dfb2380ce293494648a",
     "js/test/regression-258.js": "2f719ce0a871eea8d9dba62beb4769acf4d9d16d 7bab911e21aca2778e28bd814768b0f49fdec72c",
     "js/test/regression-261.js": "a2a1816a5bc6522fc381de9d041a48749437b277 d3f572492f22e236a610596660df87591302cd0c",
-    "js/test/regression-263.js": "9ea6621378621c11261c5513a9e4e4f2c790b303 a92ebdc79a03c9883e3a3e655a41542a23d47843",
+    "js/test/regression-263.js": "9ea6621378621c11261c5513a9e4e4f2c790b303 6c3320b2d92c85d661fb0a1d5a7f5110c82e2c91",
     "js/test/regression-265.js": "595db1d7565aa26e0b6166aa03cb051e62bfa24b f2ae7ff605e56803e2c4b6b23d59d7001923fdb3",
     "js/test/regression-281.js": "cb36375b5890fb1142fc218c5ef8ab56293a575d db7d7ad76b980b1a4b6851b60b2505402832c3f6",
     "js/test/regression-286.js": "4b00338fa39c68b3b8658831b8faa283080cd689 497bbc58a495e142b607c1ab4223ef07fc10b04f",
@@ -154,11 +158,13 @@
     "js/test/shadow-config.js": "a5a614c4e88ded529d1b6b1a0f9390f464b8d14a 28623a1edb59c8e171c9e58c56ae05eff278aae4",
     "js/test/shadow-mode.js": "9c39570d4f78f78ef7291304773fcc4551b0a9c6 b49b613e04a50b9ea74582fde53a672cf7c8b33e",
     "js/test/shared-golden.js": "0e44387bd55f988dae2316972151ae243d152c14 885b72b1e7656d8250ca3a53745de6559b6a990c",
-    "js/test/status-query.js": "9d67ef620a0261435d506634d67427e3d4ca4c5e 7dd8aa66cfb37d208e1450005485eb4c14975160",
+    "js/test/status-query.js": "9d67ef620a0261435d506634d67427e3d4ca4c5e e5524a3ab5a5a695c2eca47e6f0756850b19e551",
     "js/test/substitution.js": "b00bc70dab7e6411083ca025494ac8e0a46611c3 ff4e6d30bcca9b9db602cab961e76be9f22ad8ea",
     "js/test/user-manager.js": "48c7ee0b7ffc5b566051afae7bc8d377189f4a06 57f780ce3b6f83e4eac26da10f7b90da61d13bbf",
     "js/test/version.js": "1a5a20300ad8883f668af8711746be8455d74914 1692f227c16c6c9406feed4eee2e283dd42acb79",
     "rust/src/lib/formal_ai_cases.rs": "6ee13e5fa9ec15b6ec8b1c0c463e520604a18b0c 5101bc0c51342d319ade2698468b053781122c76",
+    "rust/tests/log_sanitizer.rs": "93dbd63b87d83d73876018ff99b5383ae3ff9e90 28f6ad2068260b5d370fbec3a4d9a51a4dfd94cc",
+    "rust/tests/regression_231.rs": "09bf54bdca1ec4092953f0b373247b5c29981f60 a1d1d41e45509d18865ad4defb41fe8283162e42",
     "rust/tests/shared_golden.rs": "8ee5e359dddb50edad09029b7472d3b4b0194b18 d419374e2f43f9d25ec18f29a5e96a37e0ad2930"
   }
 }
