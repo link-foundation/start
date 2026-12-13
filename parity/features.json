@@ -1,7 +1,23 @@
 {
   "schemaVersion": 1,
-  "policy": "JavaScript first; feature changes require implementation or behavioral test evidence in both languages.",
+  "policy": "JavaScript first; a feature lands with JavaScript evidence first and its Rust parity evidence follows (tracked by rustParityBacklog while pending).",
+  "rustParityBacklog": "https://github.com/link-foundation/start/issues/286",
   "features": [
+    {
+      "id": "shadow-mode",
+      "javascript": {
+        "implementation": [
+          "js/src/lib/shadow-config.js",
+          "js/src/lib/shadow-mode.js",
+          "js/src/lib/shadow-cli.js"
+        ],
+        "tests": ["js/test/shadow-config.js", "js/test/shadow-mode.js"]
+      },
+      "rustParity": {
+        "status": "pending",
+        "trackedBy": "https://github.com/link-foundation/start/issues/286"
+      }
+    },
     {
       "id": "cli",
       "javascript": {
@@ -10,6 +26,7 @@
           "js/src/lib/command-stream.js",
           "js/src/lib/spawn-helpers.js",
           "js/src/lib/version.js",
+          "js/src/lib/version-gate.js",
           "js/src/lib/usage.js"
         ],
         "tests": [
