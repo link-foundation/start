@@ -213,17 +213,13 @@ fn receive_target<'a>(
     timeout: Duration,
 ) -> TargetReceipt<'a> {
     let (text, response) = match endpoint {
-        None => (
-            "Error: endpoint not configured\n".to_owned(),
-            String::new(),
-        ),
+        None => ("Error: endpoint not configured\n".to_owned(), String::new()),
         Some(url) => {
             eprintln!("[natural-language] {target}: {url}");
             match post_chat_completion(url, target, request, timeout) {
-                Ok((status, body)) if body.is_empty() => (
-                    format!("Status: {status}\n"),
-                    String::new(),
-                ),
+                Ok((status, body)) if body.is_empty() => {
+                    (format!("Status: {status}\n"), String::new())
+                }
                 Ok((status, body)) => (
                     format!("Status: {status}\n\n{body}\n"),
                     response_text(&body),
