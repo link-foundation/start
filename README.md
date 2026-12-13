@@ -71,6 +71,11 @@ See [docs/PIPES.md](docs/PIPES.md) for detailed guidance on piping,
 [docs/EXAMPLES.md](docs/EXAMPLES.md) for examples checked against the
 JavaScript and Rust CLIs.
 
+For direct commands with piped input or output, use `--use-command-stream` or
+`START_USE_COMMAND_STREAM=1` to select the command-stream backend in either
+edition. Start keeps standard output and standard error separate and records
+both in the execution log.
+
 ### Natural Language Commands (Aliases)
 
 You can also use natural language to execute common commands. The `$` command supports pattern-based substitutions defined in `substitutions.lino`:

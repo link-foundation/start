@@ -93,7 +93,6 @@
     "js/test/args-parser-control.js": "530472147e72585c689302d95d0634802453f38a ab8b4b197b776b271d24c23f922a3ae2854a6efe",
     "js/test/args-parser.js": "3882ddbdace055281173ed2c97023749ef5f72fc 7bbff6cb2fff6062e388e59070546fcf767fc622",
     "js/test/cli.js": "f86f71618e035a9b55dc1c74e17b3396d55e974b 38c2f6c5f4c145781dee254ae045a8aa67c5ce1d",
-    "js/test/command-stream-log.js": "6acf69a9b7de3f19f63eb310ceff93644e084da9 9dfdcb819fe8d3cfac229a688d9da6db4cf94f23",
     "js/test/docker-autoremove.js": "fc3ffa09bb09709baad9c805705e7d5b1f3d8149 07b1d497bcef854a795e62f9340220fcfc221e92",
     "js/test/docker-command-handoff.js": "05f68cae6fd820b832419dc5f1f52f7aad5dc540 a074f82da7bd4460a2b7cddd12404bf57b374924",
     "js/test/docker-network-lifecycle.js": "d738edbfdb0170a540f5e85db42c0e95c2064824 1a87b5d684c6330a55016b230d4038a999b6b24b",

@@ -42,41 +42,55 @@ describe('--use-command-stream log (#253)', () => {
   });
 
   it.skipIf(process.platform === 'win32')(
-    'writes stdout and stderr to the log file',
+    'streams piped input, retains both outputs, and reports a child failure',
     () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-253-'));
-      try {
-        const result = spawnSync(
-          process.execPath,
-          [
-            CLI,
-            '--use-command-stream',
-            '--',
-            'sh',
-            '-c',
-            'echo out-253; echo err-253 >&2',
-          ],
-          {
-            env: {
-              ...process.env,
-              START_APP_FOLDER: path.join(root, 'app'),
-              START_LOG_DIR: path.join(root, 'logs'),
-              START_DISABLE_AUTO_ISSUE: '1',
-              START_DISABLE_LOG_UPLOAD: '1',
-            },
-            encoding: 'utf8',
-            timeout: 30000,
-          }
-        );
-        expect(result.status).toBe(0);
-        expect(result.stderr).not.toContain('Could not append log file');
-        const logDir = path.join(root, 'logs', 'direct');
-        const [logName] = fs.readdirSync(logDir);
-        const log = fs.readFileSync(path.join(logDir, logName), 'utf8');
-        expect(log).toContain('out-253\n');
-        expect(log).toContain('err-253\n');
-      } finally {
-        fs.rmSync(root, { recursive: true, force: true });
+      for (const [options, enabled] of [
+        [['--use-command-stream'], '0'],
+        [[], '1'],
+      ]) {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-253-'));
+        try {
+          const result = spawnSync(
+            process.execPath,
+            [
+              CLI,
+              ...options,
+              '--',
+              'sh',
+              '-c',
+              'cat; echo err-253 >&2; exit 7',
+            ],
+            {
+              env: {
+                ...process.env,
+                START_APP_FOLDER: path.join(root, 'app'),
+                START_LOG_DIR: path.join(root, 'logs'),
+                START_DISABLE_TRACKING: '1',
+                START_DISABLE_AUTO_ISSUE: '1',
+                START_DISABLE_LOG_UPLOAD: '1',
+                START_SHADOW_MODE: '0',
+                START_USE_COMMAND_STREAM: enabled,
+              },
+              input: 'input-253\n',
+              encoding: 'utf8',
+              timeout: 30000,
+            }
+          );
+          expect(result.error).toBeUndefined();
+          expect(result.status).toBe(7);
+          expect(result.stdout).toContain('Using command-stream library');
+          expect(result.stdout.split('\n')).toContain('input-253');
+          expect(result.stderr).toBe('err-253\n');
+          const logDir = path.join(root, 'logs', 'direct');
+          const [logName] = fs.readdirSync(logDir);
+          const log = fs.readFileSync(path.join(logDir, logName), 'utf8');
+          expect(log).toContain('Execution Mode: command-stream\n');
+          expect(log.split('\n')).toContain('input-253');
+          expect(log.split('\n')).toContain('err-253');
+          expect(log).toContain('Exit Code: 7\n');
+        } finally {
+          fs.rmSync(root, { recursive: true, force: true });
+        }
       }
     },
     40000

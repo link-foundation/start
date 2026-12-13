@@ -7,8 +7,10 @@
 //! - Automatic failure reporting (GitHub issues)
 
 use std::env;
-use std::path::PathBuf;
-use std::process::{self, Command};
+use std::io::{self, IsTerminal};
+use std::path::{Path, PathBuf};
+use std::process::{self, Command, ExitStatus};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 // Non-panicking print macros: a closed stdout pipe must not abort (issue #222)
 use start_command::{
@@ -286,14 +288,7 @@ fn main() {
 
     // Main execution
     let exit_code = if has_isolation(&wrapper_options) || wrapper_options.user {
-        run_with_isolation(
-            &config,
-            &wrapper_options,
-            &command,
-            use_command_stream,
-            &session_id,
-            &launch,
-        )
+        run_with_isolation(&config, &wrapper_options, &command, &session_id, &launch)
     } else {
         run_direct(
             &config,
@@ -302,6 +297,7 @@ fn main() {
             substitution_result.as_ref(),
             &session_id,
             &launch,
+            use_command_stream,
         )
     };
     finish_shadow(shadow);
@@ -313,7 +309,6 @@ fn run_with_isolation(
     config: &Config,
     wrapper_options: &start_command::WrapperOptions,
     command: &str,
-    _use_command_stream: bool,
     session_id: &str,
     launch: &LaunchPlan,
 ) -> i32 {
@@ -683,9 +678,13 @@ fn run_direct(
     substitution_result: Option<&start_command::SubstitutionResult>,
     session_id: &str,
     launch: &LaunchPlan,
+    use_command_stream: bool,
 ) -> i32 {
     let start_time = get_timestamp();
     let start_instant = std::time::Instant::now();
+    let interactive = start_command::interactive_terminal::available();
+    let use_command_stream =
+        use_command_stream && !(io::stdin().is_terminal() && io::stdout().is_terminal());
 
     // Determine display command (show substitution if applied)
     let display_command = if let Some(sub) = substitution_result {
@@ -716,6 +715,10 @@ fn run_direct(
         })
     );
     println!();
+    if use_command_stream {
+        println!("[command-stream] Using command-stream library");
+        println!();
+    }
     let command_name = command_name(command);
     let command_name = command_name.as_str();
 
@@ -788,6 +791,9 @@ fn run_direct(
         log_content.push_str(&format!("Command: {}\n", command));
     }
     log_content.push_str(&format!("Shell: {}\n", shell));
+    if use_command_stream {
+        log_content.push_str("Execution Mode: command-stream\n");
+    }
     log_content.push_str(&format!("Platform: {}\n", std::env::consts::OS));
     log_content.push_str(&format!(
         "Working Directory: {}\n",
@@ -796,14 +802,17 @@ fn run_direct(
     log_content.push_str(&format!("{}\n\n", "=".repeat(50)));
     let tracked = execution_store.as_ref().map(|_| &execution_record);
     write_launch_log(&log_file_path, &log_content, launch, tracked);
-    let mut child = Command::new(&shell);
-    child
-        .args(&shell_args)
-        .envs(direct_execution_env(session_id, launch));
-    let status = if start_command::interactive_terminal::available() {
-        start_command::interactive_terminal::run(&mut child, Some(&log_file_path), None)
+    let execution_env = direct_execution_env(session_id, launch);
+    let status = if use_command_stream {
+        run_command_stream(&shell, shell_args, execution_env, &log_file_path)
     } else {
-        start_command::isolation::isolation_log::run_logged(&mut child, &log_file_path)
+        let mut child = Command::new(&shell);
+        child.args(&shell_args).envs(execution_env);
+        if interactive {
+            start_command::interactive_terminal::run(&mut child, Some(&log_file_path), None)
+        } else {
+            start_command::isolation::isolation_log::run_logged(&mut child, &log_file_path)
+        }
     };
     let exit_code = match status {
         Ok(status) => start_command::exit_reason::child_status_code(status),
@@ -875,4 +884,70 @@ fn run_direct(
     }
 
     exit_code
+}
+
+fn run_command_stream(
+    shell: &str,
+    shell_args: Vec<&str>,
+    env: start_command::execution_env::ExecutionEnv,
+    log_path: &Path,
+) -> io::Result<ExitStatus> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()?;
+    runtime.block_on(async {
+        // Request pipes from command-stream while Start owns the output relay
+        // and keeps the child's native exit status and foreground process group.
+        let options = command_stream::RunOptions {
+            mirror: false,
+            capture: true,
+            env: Some(env.into_iter().collect()),
+            interactive: true,
+            trace: false,
+            ..Default::default()
+        };
+        let mut runner = command_stream::ProcessRunner::from_argv(shell, shell_args, options);
+        runner.start().await.map_err(io::Error::other)?;
+        let mut process = runner
+            .child()
+            .ok_or_else(|| io::Error::other("command-stream did not start a child"))?;
+        let child = process.native_mut();
+        let stdout = child.stdout.take();
+        let stderr = child.stderr.take();
+        let (status, (), ()) = tokio::join!(
+            child.wait(),
+            relay_command_stream_output(stdout, tokio::io::stdout(), log_path),
+            relay_command_stream_output(stderr, tokio::io::stderr(), log_path),
+        );
+        status
+    })
+}
+
+async fn relay_command_stream_output(
+    pipe: Option<impl AsyncRead + Unpin>,
+    mut terminal: impl AsyncWrite + Unpin,
+    log_path: &Path,
+) {
+    let Some(mut pipe) = pipe else { return };
+    let mut log = tokio::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)
+        .await
+        .ok();
+    let mut buffer = [0; 8192];
+    while let Ok(size) = pipe.read(&mut buffer).await {
+        if size == 0 {
+            break;
+        }
+        let bytes = &buffer[..size];
+        let _ = terminal.write_all(bytes).await;
+        let _ = terminal.flush().await;
+        if let Some(log) = &mut log {
+            let _ = log.write_all(bytes).await;
+        }
+    }
+    if let Some(log) = &mut log {
+        let _ = log.flush().await;
+    }
 }

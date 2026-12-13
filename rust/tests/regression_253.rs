@@ -8,42 +8,63 @@ use start_command::execution_store::{
     ExecutionStore, ExecutionStoreOptions,
 };
 use std::collections::HashMap;
+#[cfg(unix)]
+use std::io::Write;
 use std::process::Command;
+#[cfg(unix)]
+use std::process::Stdio;
 
 const UUID: &str = "4df9d19e-da50-4a7b-9e97-2c4f15b35a88";
 
 #[test]
 #[cfg(unix)]
 fn command_stream_mode_keeps_stdout_and_stderr_in_the_log() {
-    // Rust uses its native runner for this flag. Keep the observable contract
-    // alongside JavaScript's lightweight command-stream/core integration.
-    let root = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_start"))
-        .args([
-            "--use-command-stream",
-            "--",
-            "sh",
-            "-c",
-            "echo out-253; echo err-253 >&2",
-        ])
-        .env("START_APP_FOLDER", root.path().join("app"))
-        .env("START_LOG_DIR", root.path().join("logs"))
-        .env("START_DISABLE_AUTO_ISSUE", "1")
-        .env("START_DISABLE_LOG_UPLOAD", "1")
-        .env_remove("START_EXECUTION_ID")
-        .env_remove("START_ATTEMPT")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let log = std::fs::read_dir(root.path().join("logs/direct"))
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let content = std::fs::read_to_string(log).unwrap();
-    assert!(content.contains("out-253\n"), "{content}");
-    assert!(content.contains("err-253\n"), "{content}");
+    for (options, env_value) in [(&["--use-command-stream"][..], "0"), (&[][..], "1")] {
+        let root = tempfile::tempdir().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_start"))
+            .args(options)
+            .args(["--", "sh", "-c", "cat; echo err-253 >&2; exit 7"])
+            .env("START_USE_COMMAND_STREAM", env_value)
+            .env("START_APP_FOLDER", root.path().join("app"))
+            .env("START_LOG_DIR", root.path().join("logs"))
+            .env("START_DISABLE_TRACKING", "1")
+            .env("START_DISABLE_AUTO_ISSUE", "1")
+            .env("START_DISABLE_LOG_UPLOAD", "1")
+            .env("START_SHADOW_MODE", "0")
+            .env_remove("START_EXECUTION_ID")
+            .env_remove("START_ATTEMPT")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(b"input-253\n")
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(7), "{output:?}");
+        let stdout = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(stdout.contains("Using command-stream library"), "{stdout}");
+        assert!(stdout.lines().any(|line| line == "input-253"), "{stdout}");
+        assert_eq!(output.stderr, b"err-253\n");
+        let log = std::fs::read_dir(root.path().join("logs/direct"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let content = std::fs::read_to_string(log).unwrap();
+        assert!(
+            content.contains("Execution Mode: command-stream\n"),
+            "{content}"
+        );
+        assert!(content.lines().any(|line| line == "input-253"), "{content}");
+        assert!(content.lines().any(|line| line == "err-253"), "{content}");
+        assert!(content.contains("Exit Code: 7\n"), "{content}");
+    }
 }
 
 fn make_store(use_links: bool) -> (tempfile::TempDir, ExecutionStore) {
