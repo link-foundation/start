@@ -342,6 +342,108 @@ function verifyStackedScreen(binary, backends, endpoints = null) {
   }
 }
 
+function verifyDocumentedIsolationStack(binary) {
+  const command = binary ? [resolve(binary)] : [process.execPath, cli];
+  const args = [
+    '--isolated',
+    '(screen docker)',
+    '--image',
+    '(_ "alpine:latest")',
+    '--session',
+    '(build-screen build-docker)',
+    '--',
+    'echo',
+    'hello from Docker',
+  ];
+  assert.ok(
+    readFileSync(new URL('../../README.md', import.meta.url), 'utf8').includes(
+      `$ ${args
+        .slice(0, -1)
+        .map((arg) => (arg.startsWith('(') ? `'${arg}'` : arg))
+        .join(' ')} "${args.at(-1)}"\n`
+    )
+  );
+  const cwd = mkdtempSync(join(tmpdir(), 'start-289-doc-stack-'));
+  const screenDir = join(cwd, 'screen');
+  const env = {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith('START_'))
+    ),
+    PATH: `${cwd}:${process.env.PATH}`,
+    SCREENDIR: screenDir,
+    START_APP_FOLDER: join(cwd, 'app'),
+    START_LOG_DIR: join(cwd, 'logs'),
+    START_DISABLE_SUBSTITUTIONS: '1',
+    START_DISABLE_LOG_UPLOAD: '1',
+    START_DISABLE_AUTO_ISSUE: '1',
+    START_SHADOW_MODE: '0',
+  };
+  const run = (cmd) => Bun.spawnSync({ cmd, cwd, env });
+  const nameFilter = 'name=^/build-docker$';
+  let uuid;
+  try {
+    const existing = run(['docker', 'ps', '-aq', '--filter', nameFilter]);
+    assert.equal(existing.exitCode, 0, existing.stderr.toString());
+    assert.equal(
+      existing.stdout.toString().trim(),
+      '',
+      'The documented Docker name must be free'
+    );
+    mkdirSync(screenDir, { mode: 0o700 });
+    const quote = (arg) => `'${arg.replaceAll("'", "'\\''")}'`;
+    writeFileSync(
+      join(cwd, '$'),
+      `#!/bin/sh\nexec ${command.map(quote).join(' ')} "$@"\n`,
+      { mode: 0o700 }
+    );
+    const result = run([...command, ...args]);
+    const output = result.stdout.toString();
+    console.log(output);
+    console.error(result.stderr.toString());
+    uuid = output.match(/^│ session +([0-9a-f-]{36})\r*$/m)?.[1];
+    assert.equal(result.exitCode, 0);
+    assert.ok(uuid);
+    assert.match(output, /^hello from Docker\r*$/m);
+    assert.match(output, /^│ screen +build-screen\r*$/m);
+    assert.match(output, /^│ container +build-docker\r*$/m);
+    const logs = [...output.matchAll(/^│ log +([^\r\n]+\.log)\r*$/gm)].map(
+      ([, path]) => path
+    );
+    assert.equal(new Set(logs).size, 2);
+    for (const log of logs) {
+      assert.match(readFileSync(log, 'utf8'), /^hello from Docker\r*$/m);
+    }
+    const query = run([...command, '--list', '--output-format', 'json']);
+    assert.equal(query.exitCode, 0, query.stderr.toString());
+    const { executions } = JSON.parse(query.stdout.toString());
+    assert.equal(executions.length, 1);
+    assert.equal(executions[0].uuid, uuid);
+    assert.equal(executions[0].exitCode, 0);
+    assert.equal(executions[0].options.sessionName, 'build-screen');
+    console.log(
+      `The documented stack completed with one execution and ${new Set(logs).size} logs.`
+    );
+  } finally {
+    if (uuid) {
+      const owned = run([
+        'docker',
+        'ps',
+        '-aq',
+        '--filter',
+        nameFilter,
+        '--filter',
+        `label=start-command.uuid=${uuid}`,
+      ]);
+      const ids = owned.stdout.toString().trim();
+      if (owned.exitCode === 0 && ids) {
+        run(['docker', 'rm', '-f', ...ids.split(/\s+/)]);
+      }
+    }
+    run(['screen', '-S', 'build-screen', '-X', 'quit']);
+    rmSync(cwd, { force: true, recursive: true });
+  }
+}
+
 function reproduceFormalAiPreservation(command) {
   assert.ok(
     command.length,
@@ -591,6 +693,7 @@ switch (process.argv[2]) {
     break;
   case 'stacked-screen-docker':
     verifyStackedScreen(process.argv[3], ['screen', 'docker']);
+    verifyDocumentedIsolationStack(process.argv[3]);
     break;
   case 'stacked-screen-nine':
     verifyStackedScreen(process.argv[3], Array(9).fill('screen'));
