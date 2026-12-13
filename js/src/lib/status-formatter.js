@@ -18,11 +18,13 @@ import { getDockerCommand } from './docker-cleanup.js';
 import {
   describeExitCode,
   CGROUP_OOM_EXIT_REASON,
+  invalidatedMemoryEvidence,
+  isQuotedExitEvidence,
   resolveExitReason,
   resolveMemoryExhaustion,
 } from './exit-reason.js';
 import { FATAL_MARKER_TAIL_BYTES, readLogTail } from './isolation-log-utils.js';
-import { END_TIME_SOURCE } from './detached-finalize.js';
+import { END_TIME_SOURCE, recordExitInput } from './detached-finalize.js';
 import { formatCgroupMemory } from './cgroup-memory.js';
 import { addLostWatcherEvidence } from './exit-evidence.js';
 import {
@@ -361,23 +363,15 @@ function attachExitReason(record, logTail) {
     return record;
   }
 
-  const exitReason = resolveExitReason({
-    exitCode: record.exitCode,
-    logTail,
-    oomKilled: record.oomKilled,
-    cgroupMemory: record.cgroupMemory,
-    exitEvidence: record.options?.exitEvidence,
-    stopRequestedAt: record.options?.stopRequestedAt,
-    finishedAt:
-      record.endTimeSource === END_TIME_SOURCE.DOCKER_FINISHED_AT
-        ? record.endTime
-        : null,
-  });
+  const exitReason = resolveExitReason(recordExitInput(record, logTail));
 
   if (!exitReason) {
     // A record finalized before #180 may carry the cgroup OOM reason for an
     // ordinary exit (the sticky flag was blamed for exit 0/1): drop it.
-    if (record.exitReason === CGROUP_OOM_EXIT_REASON) {
+    if (
+      record.exitReason === CGROUP_OOM_EXIT_REASON ||
+      isQuotedExitEvidence(record.exitReason, logTail)
+    ) {
       const cleared = Object.create(Object.getPrototypeOf(record));
       Object.assign(cleared, record);
       cleared.exitReason = undefined;
@@ -413,20 +407,11 @@ function attachMemoryExhaustion(record, logTail) {
     return record;
   }
 
-  const memory = resolveMemoryExhaustion({
-    exitCode: record.exitCode,
-    logTail,
-    oomKilled: record.oomKilled,
-    cgroupMemory: record.cgroupMemory,
-    exitEvidence: record.options?.exitEvidence,
-  });
+  const input = recordExitInput(record, logTail);
+  const memory = resolveMemoryExhaustion(input);
 
   if (!memory) {
-    if (
-      record.memoryExhaustedReason?.startsWith('Docker reported') ||
-      record.memoryExhaustedReason?.startsWith('cgroup memory.events') ||
-      record.memoryExhaustedReason?.startsWith('Exit-time evidence')
-    ) {
+    if (invalidatedMemoryEvidence(record, input)) {
       const cleared = Object.assign(
         Object.create(Object.getPrototypeOf(record)),
         record

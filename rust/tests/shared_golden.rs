@@ -51,6 +51,81 @@ fn attempt_status_output_matches_shared_goldens() {
 }
 
 #[test]
+fn exit_diagnostics_match_shared_goldens() {
+    use start_command::detached_finalize::{finalize_detached_execution, DetachedFinalizeFacts};
+    use start_command::{ExecutionStore, ExecutionStoreOptions};
+
+    let fixtures = fixtures();
+    let section = &fixtures["exit-diagnostics"];
+    let finished_at = section["finishedAt"].as_str().unwrap();
+    for fixture in section["cases"].as_array().unwrap() {
+        let directory = tempfile::tempdir().unwrap();
+        let log_path = directory.path().join("execution.log");
+        let log = strings(&fixture["log"])
+            .iter()
+            .map(|key| section["lines"][key].as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&log_path, log).unwrap();
+        let mut data = fixtures["status-output"]["record"].clone();
+        data["logPath"] = json!(log_path);
+        if let Some(requested) = fixture.get("stopRequestedAt") {
+            data["options"]["stopRequestedAt"] = requested.clone();
+        }
+        let check = |record: &ExecutionRecord| {
+            let output: Value =
+                serde_json::from_str(&format_record(record, "json").unwrap()).unwrap();
+            for key in ["exitReason", "memoryExhausted", "memoryExhaustedReason"] {
+                assert_eq!(
+                    output.get(key),
+                    fixture["expected"].get(key),
+                    "{}: {key}",
+                    fixture["name"]
+                );
+            }
+        };
+        let mut terminal = data.clone();
+        terminal["exitCode"] = fixture["exitCode"].clone();
+        terminal["endTime"] = json!(finished_at);
+        terminal["endTimeSource"] = json!("docker-finished-at");
+        terminal["oomKilled"] = fixture["oomKilled"].clone();
+        if let Some(legacy) = fixture.get("legacy") {
+            terminal["exitReason"] = legacy["exitReason"].clone();
+            terminal["memoryExhausted"] = json!(true);
+            terminal["memoryExhaustedReason"] =
+                section["lines"][legacy["memoryExhaustedLine"].as_str().unwrap()].clone();
+        }
+        let record = ExecutionRecord::from_json(&terminal).unwrap();
+        check(&start_command::enrich_detached_status(&record));
+
+        let store = ExecutionStore::with_options(ExecutionStoreOptions {
+            app_folder: Some(directory.path().to_path_buf()),
+            use_links: Some(false),
+            ..ExecutionStoreOptions::default()
+        });
+        data["status"] = json!("executing");
+        data["exitCode"] = Value::Null;
+        data["endTime"] = Value::Null;
+        store
+            .save(&ExecutionRecord::from_json(&data).unwrap())
+            .unwrap();
+        let outcome = finalize_detached_execution(
+            &store,
+            &record.uuid,
+            &DetachedFinalizeFacts {
+                exit_code: fixture["exitCode"].to_string(),
+                finished_at: finished_at.into(),
+                oom_killed: fixture["oomKilled"].as_bool().unwrap_or(false).to_string(),
+                running: "false".into(),
+                ..DetachedFinalizeFacts::default()
+            },
+        );
+        assert!(outcome.updated, "{}", outcome.reason);
+        check(&store.get(&record.uuid).unwrap());
+    }
+}
+
+#[test]
 fn docker_oom_event_matches_shared_goldens() {
     for fixture in fixtures()["docker-oom-event"].as_array().unwrap() {
         assert_eq!(

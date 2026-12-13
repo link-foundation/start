@@ -1593,6 +1593,84 @@
       }
     }
   ],
+  "exit-diagnostics": {
+    "finishedAt": "2026-12-10T12:00:01.000Z",
+    "lines": {
+      "codex": "{\"type\":\"item.completed\",\"item\":{\"type\":\"command_execution\",\"command\":\"rg 'JavaScript heap out of memory' build.log\",\"aggregated_output\":\"FATAL ERROR: Reached heap limit\\n\"}}",
+      "claude": "{\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"std::bad_alloc\\nCannot allocate memory\"}]},\"type\":\"user\"}",
+      "v8": "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory",
+      "go": "fatal error: runtime: out of memory",
+      "mainOom": "Exit evidence: main-oom (recent Docker oom event)"
+    },
+    "cases": [
+      {
+        "name": "ordinary failure after quoted Codex and Claude tool output",
+        "exitCode": 1,
+        "log": ["codex", "claude"],
+        "legacy": {
+          "exitReason": "memory-exhaustion (v8-heap-limit)",
+          "memoryExhaustedLine": "codex"
+        },
+        "expected": {}
+      },
+      {
+        "name": "genuine stderr after quoted tool output",
+        "exitCode": 1,
+        "log": ["codex", "go", "claude"],
+        "expected": {
+          "exitReason": "memory-exhaustion (go-runtime)",
+          "memoryExhausted": true,
+          "memoryExhaustedReason": "fatal error: runtime: out of memory"
+        }
+      },
+      {
+        "name": "operator stop by SIGTERM with a plain marker",
+        "exitCode": 143,
+        "stopRequestedAt": "2026-12-10T12:00:00.000Z",
+        "log": ["v8"],
+        "legacy": {
+          "exitReason": "stopped by request (SIGTERM)",
+          "memoryExhaustedLine": "v8"
+        },
+        "expected": {
+          "exitReason": "stopped by request (SIGTERM)"
+        }
+      },
+      {
+        "name": "operator stop by SIGKILL with a sticky Docker OOM flag",
+        "exitCode": 137,
+        "stopRequestedAt": "2026-12-10T12:00:00.000Z",
+        "oomKilled": true,
+        "log": ["codex", "v8"],
+        "expected": {
+          "exitReason": "stopped by request (SIGKILL)"
+        }
+      },
+      {
+        "name": "stop after the container finished",
+        "exitCode": 137,
+        "stopRequestedAt": "2026-12-10T12:00:02.000Z",
+        "log": ["v8"],
+        "expected": {
+          "exitReason": "memory-exhaustion (v8-heap-limit)",
+          "memoryExhausted": true,
+          "memoryExhaustedReason": "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory"
+        }
+      },
+      {
+        "name": "confirmed main-process OOM during an operator stop",
+        "exitCode": 137,
+        "stopRequestedAt": "2026-12-10T12:00:00.000Z",
+        "oomKilled": true,
+        "log": ["claude", "mainOom"],
+        "expected": {
+          "exitReason": "memory-exhaustion (cgroup-oom-killer)",
+          "memoryExhausted": true,
+          "memoryExhaustedReason": "Docker reported State.OOMKilled=true"
+        }
+      }
+    ]
+  },
   "attempt-status-output": [
     {
       "name": "independent OOM, ordinary and daemon-restart attempts",
