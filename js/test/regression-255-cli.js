@@ -97,9 +97,10 @@ describe('--use-formal-ai parsing (#255)', () => {
       ['--use-formal-ai', '--isolated', 'docker', '--', 'ls'],
       ['--use-formal-ai', '--detached', '--isolated', 'screen', '--', 'ls'],
       ['--use-formal-ai', '--use-command-stream', '--', 'ls'],
+      ['--use-formal-ai', '--isolated-user', '--', 'ls'],
     ]) {
       expect(() => parseArgs(args)).toThrow(
-        /--use-formal-ai cannot be combined with/
+        /--use-formal-ai cannot be combined with .*see docs\/formal-ai\.md/
       );
     }
   });

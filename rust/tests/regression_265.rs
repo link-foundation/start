@@ -93,6 +93,7 @@ fn rejects_the_flag_outside_stop_and_docker_launches() {
         vec!["--stop-timeout", "30", "--", "ls"],
         vec!["-i", "screen", "--stop-timeout", "30", "--", "ls"],
         vec!["--terminate", UUID, "--stop-timeout", "30"],
+        vec!["--resume", UUID, "--stop-timeout", "30"],
     ] {
         let error = parse_args(&args(&argv)).err().unwrap();
         assert!(

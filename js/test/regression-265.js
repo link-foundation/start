@@ -131,6 +131,7 @@ describe('issue #265: parsing --stop-timeout', () => {
       ['--stop-timeout', '30', '--', 'ls'],
       ['--isolated', 'screen', '--stop-timeout', '30', '--', 'ls'],
       ['--terminate', UUID, '--stop-timeout', '30'],
+      ['--resume', UUID, '--stop-timeout', '30'],
     ]) {
       expect(() => parse(args)).toThrow(
         /only valid with --stop or when isolation stack includes docker/

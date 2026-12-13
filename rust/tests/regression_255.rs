@@ -68,10 +68,12 @@ fn rejects_combinations_the_experimental_mode_does_not_support() {
             "ls",
         ][..],
         &["--use-formal-ai", "--use-command-stream", "--", "ls"][..],
+        &["--use-formal-ai", "--isolated-user", "--", "ls"][..],
     ] {
         let error = parse_args(&strings(args)).unwrap_err();
         assert!(
-            error.contains("--use-formal-ai cannot be combined with"),
+            error.contains("--use-formal-ai cannot be combined with")
+                && error.contains("see docs/formal-ai.md"),
             "The error should explain the unsupported combination for {args:?}"
         );
     }
