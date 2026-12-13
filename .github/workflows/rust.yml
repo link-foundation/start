@@ -494,6 +494,15 @@ jobs:
         working-directory: rust
         run: bun ../scripts/check-rust-coverage.mjs coverage/tarpaulin.log --threshold 50
 
+      - name: Preserve Rust coverage evidence
+        if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: rust-line-coverage
+          path: |
+            rust/coverage/cobertura.xml
+            rust/coverage/tarpaulin.log
+
   # === BUILD ===
   # Only build on push to main, not on PRs (tests already verify the code builds)
   build:
