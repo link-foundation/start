@@ -13,8 +13,9 @@ trap 'for pid in "$fixture"/sshd-*.pid; do
 done
 rm -rf "$fixture"' EXIT
 
-mkdir -p "$fixture/bin" /run/sshd
+mkdir -p "$fixture/bin" "$fixture/workspace" /run/sshd
 reproduction=$(realpath "$(dirname "$0")/upstream-reproductions.mjs")
+readme=$(realpath "$(dirname "$0")/../../README.md")
 if (($#)); then
   printf '#!/bin/bash\nexec %q "$@"\n' "$(realpath "$1")" > "$fixture/bin/\$"
 else
@@ -22,6 +23,20 @@ else
   printf '#!/bin/bash\nexec bun %q "$@"\n' "$cli" > "$fixture/bin/\$"
 fi
 chmod +x "$fixture/bin/\$"
+cat > "$fixture/bin/workspace-shell" <<EOF
+#!/bin/sh
+cd "$fixture/workspace" || exit
+exec /bin/sh -c "\$SSH_ORIGINAL_COMMAND"
+EOF
+chmod +x "$fixture/bin/workspace-shell"
+cat > "$fixture/workspace/package.json" <<'EOF'
+{"scripts":{"test":"node test.mjs"}}
+EOF
+cat > "$fixture/workspace/test.mjs" <<'EOF'
+import assert from 'node:assert/strict';
+assert.equal(2 + 2, 4);
+console.log('documented SSH npm test passed');
+EOF
 ssh-keygen -q -t ed25519 -N '' -f "$fixture/host-key"
 ssh-keygen -q -t ed25519 -N '' -f "$fixture/client-key"
 for port in 15577 15578; do
@@ -36,6 +51,7 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 UsePAM yes
 SetEnv PATH=$fixture/bin:/usr/local/bin:/usr/bin:/bin
+ForceCommand $fixture/bin/workspace-shell
 AcceptEnv START_APP_FOLDER START_LOG_DIR START_TEMP_ROOT START_DISABLE_SUBSTITUTIONS START_DISABLE_LOG_UPLOAD START_DISABLE_AUTO_ISSUE START_SHADOW_MODE START_NESTED_DOCKER_ENV
 EOF
   /usr/sbin/sshd -E "$fixture/sshd-$port.log" -f "$fixture/sshd-$port"
@@ -67,3 +83,13 @@ if ! (ssh start-stack-first "command -v '\$'" && ssh start-stack-second "command
   exit 1
 fi
 bun "$reproduction" stacked-mixed "$@"
+
+grep -Fqx '$ --isolated ssh --endpoint user@remote.server -- npm test' "$readme"
+export START_APP_FOLDER="$fixture/app" START_LOG_DIR="$fixture/logs"
+export START_DISABLE_AUTO_ISSUE=1 START_DISABLE_LOG_UPLOAD=1 START_SHADOW_MODE=0
+"$fixture/bin/\$" --isolated ssh --endpoint start-stack-first -- npm test > "$fixture/ssh-npm.log"
+cat "$fixture/ssh-npm.log"
+grep -Fqx 'documented SSH npm test passed' "$fixture/ssh-npm.log"
+execution=$(sed -n 's/^│ session  *//p' "$fixture/ssh-npm.log" | head -n 1)
+"$fixture/bin/\$" --status "$execution" --output-format json > "$fixture/ssh-status.json"
+bun -e 'const record = await Bun.file(process.argv[1]).json(); if (record.status !== "executed" || record.exitCode !== 0) process.exit(1);' "$fixture/ssh-status.json"
