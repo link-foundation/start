@@ -1,9 +1,11 @@
 #!/usr/bin/env bun
 
-import { spawnSync } from 'child_process';
-import { existsSync, readFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const manifestPath = join(root, 'docs/examples/tested-examples.json');
@@ -12,6 +14,7 @@ const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
 const args = process.argv.slice(2);
 const implArg = readOption('--implementation') || 'js';
 const implementations = implArg === 'all' ? ['js', 'rust'] : [implArg];
+const rustBinary = readOption('--rust-binary');
 
 function readOption(name) {
   const index = args.indexOf(name);
@@ -46,53 +49,40 @@ function assertReferenceExists(reference) {
   }
 }
 
-function commandForImplementation(implementation, argv) {
+function commandForImplementation(implementation) {
   if (implementation === 'js') {
     return {
-      command: 'bun',
-      args: [join(root, 'js/src/bin/cli.js'), ...argv],
+      command: process.execPath,
+      prefix: [join(root, 'js/src/bin/cli.js')],
     };
   }
 
   if (implementation === 'rust') {
     const exe = process.platform === 'win32' ? 'start.exe' : 'start';
-    const candidates = [
-      join(root, 'rust/target/release', exe),
-      join(root, 'rust/target/debug', exe),
-    ];
+    const candidates = rustBinary
+      ? [resolve(rustBinary)]
+      : [
+          join(root, 'rust/target/release', exe),
+          join(root, 'rust/target/debug', exe),
+        ];
     const binary = candidates.find((candidate) => existsSync(candidate));
     if (!binary) {
       throw new Error(
         'Rust binary not found. Run `cargo build` or `cargo build --release` first.'
       );
     }
-    return { command: binary, args: argv };
+    return { command: binary, prefix: [] };
   }
 
   throw new Error(`Unknown implementation: ${implementation}`);
 }
 
-function runExample(example, implementation) {
-  const commandSpec = example.commands?.[implementation];
-  if (!commandSpec) {
-    return;
-  }
-
-  const { command, args: commandArgs } = commandForImplementation(
-    implementation,
-    commandSpec.argv
-  );
-  const result = spawnSync(command, commandArgs, {
-    cwd: root,
+function runCommand(implementation, argv, context, stdin) {
+  const { command, prefix } = commandForImplementation(implementation);
+  const result = spawnSync(command, [...prefix, ...argv], {
+    ...context,
     encoding: 'utf8',
-    input: commandSpec.stdin || undefined,
-    env: {
-      ...process.env,
-      START_DISABLE_AUTO_ISSUE: '1',
-      START_DISABLE_LOG_UPLOAD: '1',
-      START_DISABLE_TRACKING: '1',
-      START_LOG_DIR: join(root, '.tmp-doc-example-logs'),
-    },
+    input: stdin,
   });
 
   if (result.error) {
@@ -100,16 +90,115 @@ function runExample(example, implementation) {
   }
   if (result.status !== 0) {
     throw new Error(
-      `${example.id} failed for ${implementation}: exit ${result.status}\n${result.stderr}`
+      `${implementation} ${JSON.stringify(argv)} failed: exit ${result.status}\n${result.stderr}`
     );
   }
+  return result.stdout;
+}
 
-  const actual = normalizeOutput(result.stdout);
+function runExample(example, implementation, run) {
+  const commandSpec = example.commands?.[implementation];
+  if (!commandSpec) {
+    return;
+  }
+
+  const actual = normalizeOutput(run(commandSpec.argv, commandSpec.stdin));
   const expected = example.expectedNormalizedStdout;
   if (actual !== expected) {
     throw new Error(
       `${example.id} output mismatch for ${implementation}\n\nExpected:\n${expected}\nActual:\n${actual}`
     );
+  }
+}
+
+function verifyExecutionList(argv, run) {
+  assert.deepEqual(JSON.parse(run(argv)), { count: 0, executions: [] });
+  assert.equal(
+    run(['--list']).trimEnd(),
+    'executions\n  count 0\n  records ()'
+  );
+  assert.match(
+    run(['--', 'echo', 'doc-list-fixture']),
+    /^doc-list-fixture\r?$/m
+  );
+
+  const { count, executions } = JSON.parse(run(argv));
+  assert.equal(count, 1);
+  assert.equal(executions.length, 1);
+  const [record] = executions;
+  assert.equal(record.command, 'echo doc-list-fixture');
+  assert.equal(record.status, 'executed');
+  assert.equal(record.exitCode, 0);
+
+  const { uuid } = record;
+  assert.match(uuid, /^[0-9a-f-]{36}$/);
+  const list = run(['--list']);
+  assert.ok(list.startsWith(`executions\n  count 1\n  records\n    ${uuid}\n`));
+  assert.match(list, /^ {6}command "echo doc-list-fixture"$/m);
+  assert.match(list, /^ {6}status executed$/m);
+  assert.equal(
+    run(['--list', '--running']).trimEnd(),
+    'executions\n  count 0\n  records ()'
+  );
+
+  const status = run(['--status', uuid, '--output-format', 'links-notation']);
+  assert.ok(status.startsWith(`${uuid}\n`));
+  assert.ok(status.split('\n').includes(`  uuid ${uuid}`));
+  assert.match(status, /^ {2}command "echo doc-list-fixture"$/m);
+  assert.match(status, /^ {2}status executed$/m);
+}
+
+function verifyPipeExamples(run) {
+  const file = 'docs/EXAMPLES.md';
+  const pipeline = 'printf "%s\\n" "quoted pipeline" | cat';
+  assertReferenceExists({ file, text: "printf 'from stdin\\n' | $ cat" });
+  assertReferenceExists({ file, text: `$ '${pipeline}'` });
+  assert.match(run(['cat'], 'from stdin\n'), /^from stdin\r?$/m);
+  assert.match(run([pipeline]), /^quoted pipeline\r?$/m);
+}
+
+async function verifyNamedScreen(run, context, implementation) {
+  const name = `start-doc-${implementation}-${process.pid}`;
+  const status = () =>
+    JSON.parse(run(['--status', name, '--output-format', 'json']));
+
+  try {
+    run([
+      '--isolated',
+      'screen',
+      '--session',
+      name,
+      '--detached',
+      '--',
+      'sh',
+      '-c',
+      'sleep 5; exit 7',
+    ]);
+    const running = status();
+    assert.equal(running.status, 'executing');
+    const list = run(['--list']);
+    assert.ok(list.includes('  count 2\n'));
+    assert.ok(list.includes(`    ${running.uuid}\n`));
+    assert.match(list, /^ {6}status executing$/m);
+    assert.match(list, /^ {6}status executed$/m);
+
+    let completed = running;
+    for (
+      let attempt = 0;
+      attempt < 30 && completed.status === 'executing';
+      attempt++
+    ) {
+      await Bun.sleep(200);
+      completed = status();
+    }
+    assert.equal(completed.uuid, running.uuid);
+    assert.equal(completed.status, 'executed');
+    assert.equal(completed.exitCode, 7);
+    console.log(
+      `${implementation}: verified active and completed named Screen status`
+    );
+  } finally {
+    spawnSync('screen', ['-S', name, '-X', 'quit'], context);
   }
 }
 
@@ -142,8 +231,65 @@ for (const example of manifest.examples) {
     assertReferenceExists(reference);
   }
   await verifyParseOnly(example);
-  for (const implementation of implementations) {
-    runExample(example, implementation);
+}
+
+for (const implementation of implementations) {
+  const cwd = mkdtempSync(join(tmpdir(), 'start-doc-example-'));
+  const context = {
+    cwd,
+    env: {
+      ...Object.fromEntries(
+        Object.entries(process.env).filter(([key]) => !key.startsWith('START_'))
+      ),
+      XDG_CONFIG_HOME: join(cwd, 'config'),
+      START_APP_FOLDER: join(cwd, 'store'),
+      START_DISABLE_AUTO_ISSUE: '1',
+      START_DISABLE_LOG_UPLOAD: '1',
+      START_DISABLE_SUBSTITUTIONS: '1',
+      START_LOG_DIR: join(cwd, 'logs'),
+      START_SHADOW_MODE: '0',
+      START_TEMP_ROOT: join(cwd, 'temp'),
+    },
+  };
+  const run = (argv, stdin) => runCommand(implementation, argv, context, stdin);
+  try {
+    const list = manifest.examples.find(({ id }) => id === 'status-json');
+    verifyExecutionList(list.parseOnly.argv, run);
+    console.log(
+      `${implementation}: verified documented JSON list and default Links Notation queries`
+    );
+    if (args.includes('--named-screen-status')) {
+      await verifyNamedScreen(run, context, implementation);
+    }
+    for (const example of manifest.examples) {
+      runExample(example, implementation, run);
+    }
+    if (process.platform !== 'win32') {
+      verifyPipeExamples(run);
+      console.log(
+        `${implementation}: verified documented stdin and quoted pipelines`
+      );
+    }
+    if (args.includes('--docker-default-image')) {
+      const { parseOnly } = manifest.examples.find(
+        ({ id }) => id === 'docker-default-image'
+      );
+      assert.match(run(parseOnly.argv), /^hello from docker\r?$/m);
+      console.log(
+        `${implementation}: verified documented default Docker image`
+      );
+    }
+    if (args.includes('--docker-box-js')) {
+      const { parseOnly } = manifest.examples.find(
+        ({ id }) => id === 'docker-box-js'
+      );
+      assert.match(run(parseOnly.argv), /^\d+\.\d+\.\d+\r?$/m);
+      console.log(
+        `${implementation}: verified documented Box image and Bun version`
+      );
+    }
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
 }
 
