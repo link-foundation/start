@@ -648,9 +648,13 @@ async function runInSsh(command, options = {}) {
       const shellInvocation = shellInteractiveFlag
         ? `${remoteShell} ${shellInteractiveFlag}`
         : remoteShell;
-      const remoteCommand = isInteractiveShellCommand(command)
-        ? `mkdir -p /tmp/start-command/logs/isolation/ssh && nohup ${command} > /tmp/start-command/logs/isolation/ssh/${sessionName}.log 2>&1 &`
-        : `mkdir -p /tmp/start-command/logs/isolation/ssh && nohup ${shellInvocation} -c ${JSON.stringify(command)} > /tmp/start-command/logs/isolation/ssh/${sessionName}.log 2>&1 &`;
+      const logDirectory = '/tmp/start-command/logs/isolation/ssh';
+      const remoteLog = shellQuote(`${logDirectory}/${sessionName}.log`);
+      const launch = isInteractiveShellCommand(command)
+        ? command
+        : `${shellInvocation} -c ${shellQuote(command)}`;
+      // Prepare the log synchronously so SSH can report a failed launch.
+      const remoteCommand = `mkdir -p ${logDirectory} && { nohup ${launch} & } </dev/null > ${remoteLog} 2>&1`;
       const sshArgs = [...sendEnv, sshTarget, remoteCommand];
 
       if (DEBUG) {

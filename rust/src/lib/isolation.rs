@@ -669,11 +669,13 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
         } else {
             shell_to_use.clone()
         };
+        let log_directory = "/tmp/start-command/logs/isolation/ssh";
+        let remote_log = shell_escape(&format!("{log_directory}/{session_name}.log"));
+        // Prepare the log synchronously so SSH can report a failed launch.
         let remote_command = format!(
-            "mkdir -p /tmp/start-command/logs/isolation/ssh && nohup {} -c {} > /tmp/start-command/logs/isolation/ssh/{}.log 2>&1 &",
+            "mkdir -p {log_directory} && {{ nohup {} -c {} & }} </dev/null > {remote_log} 2>&1",
             shell_invocation,
-            shell_escape(command),
-            session_name
+            shell_escape(command)
         );
         let ssh_args = vec![endpoint.as_str(), remote_command.as_str()];
 

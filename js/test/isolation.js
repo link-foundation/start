@@ -10,6 +10,7 @@ import assert from 'node:assert';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   isCommandAvailable,
   hasTTY,
@@ -33,6 +34,18 @@ import {
   SCREEN_UNLISTED_GRACE_POLLS,
   isScreenRunFinished,
 } from '../src/lib/screen-isolation.js';
+
+it(
+  'preserves detached SSH arguments and reports an unavailable remote log',
+  { skip: process.platform === 'win32' },
+  () => {
+    const fixture = fileURLToPath(
+      new URL('../../experiments/issue-289/ssh-argv.mjs', import.meta.url)
+    );
+    const result = spawnSync(process.execPath, [fixture], { encoding: 'utf8' });
+    assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+  }
+);
 
 it(
   'records a failed detached SSH launch with the client exit status',
