@@ -87,9 +87,13 @@ bun "$reproduction" stacked-mixed "$@"
 grep -Fqx '$ --isolated ssh --endpoint user@remote.server -- npm test' "$readme"
 export START_APP_FOLDER="$fixture/app" START_LOG_DIR="$fixture/logs"
 export START_DISABLE_AUTO_ISSUE=1 START_DISABLE_LOG_UPLOAD=1 START_SHADOW_MODE=0
-"$fixture/bin/\$" --isolated ssh --endpoint start-stack-first -- npm test > "$fixture/ssh-npm.log"
-cat "$fixture/ssh-npm.log"
-grep -Fqx 'documented SSH npm test passed' "$fixture/ssh-npm.log"
-execution=$(sed -n 's/^│ session  *//p' "$fixture/ssh-npm.log" | head -n 1)
-"$fixture/bin/\$" --status "$execution" --output-format json > "$fixture/ssh-status.json"
-bun -e 'const record = await Bun.file(process.argv[1]).json(); if (record.status !== "executed" || record.exitCode !== 0) process.exit(1);' "$fixture/ssh-status.json"
+for use_command_stream in 0 1; do
+  printf 'Documented SSH command with START_USE_COMMAND_STREAM=%s\n' "$use_command_stream"
+  START_USE_COMMAND_STREAM=$use_command_stream "$fixture/bin/\$" \
+    --isolated ssh --endpoint start-stack-first -- npm test > "$fixture/ssh-npm.log"
+  cat "$fixture/ssh-npm.log"
+  grep -Fqx 'documented SSH npm test passed' "$fixture/ssh-npm.log"
+  execution=$(sed -n 's/^│ session  *//p' "$fixture/ssh-npm.log" | head -n 1)
+  "$fixture/bin/\$" --status "$execution" --output-format json > "$fixture/ssh-status.json"
+  bun -e 'const record = await Bun.file(process.argv[1]).json(); if (record.status !== "executed" || record.exitCode !== 0) process.exit(1);' "$fixture/ssh-status.json"
+done
