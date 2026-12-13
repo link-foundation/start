@@ -31,6 +31,30 @@
     ["--status", "nightly"]
   ],
   "uploadLog": ["--upload-log", "29d6c026-b168-44a6-8a3f-c3919c7e5327"],
+  "executionControls": {
+    "stop": ["--stop", "29d6c026-b168-44a6-8a3f-c3919c7e5327"],
+    "stopWithTimeout": [
+      "--stop",
+      "29d6c026-b168-44a6-8a3f-c3919c7e5327",
+      "--stop-timeout",
+      "120"
+    ],
+    "terminate": ["--terminate", "29d6c026-b168-44a6-8a3f-c3919c7e5327"],
+    "pause": [
+      "--pause",
+      "my-docker-session",
+      "--pause-reason",
+      "rate limit",
+      "--paused-by",
+      "hive-mind"
+    ],
+    "unpause": ["--unpause", "my-docker-session"],
+    "attach": ["--attach", "my-docker-session"],
+    "readOnly": ["--attach", "my-docker-session", "--read-only"],
+    "resume": ["--resume", "my-docker-session"],
+    "resumeWithCommand": ["--resume", "my-docker-session", "--", "bash"],
+    "resumeAll": ["--resume-all"]
+  },
   "isolationLifecycle": [
     {
       "argv": ["-i", "screen", "-d", "--", "echo", "hello"],

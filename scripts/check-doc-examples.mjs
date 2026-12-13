@@ -532,6 +532,166 @@ async function verifyIsolationLifecycle(implementation, context) {
   }
 }
 
+async function waitForOutput(read, pattern) {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const output = read();
+    if (pattern.test(output)) {
+      return;
+    }
+    await Bun.sleep(100);
+  }
+  assert.match(read(), pattern);
+}
+
+async function withAttachedTerminal(implementation, context, argv, interact) {
+  const { command, prefix } = commandForImplementation(implementation);
+  let output = '';
+  const child = Bun.spawn([command, ...prefix, ...argv], {
+    ...context,
+    terminal: {
+      cols: 120,
+      rows: 30,
+      data(_, bytes) {
+        output += Buffer.from(bytes).toString();
+      },
+    },
+  });
+  try {
+    await interact(child.terminal, () => output);
+    await waitForOutput(() => output, /^executionAttach\r?$/m);
+    assert.equal(await child.exited, 0, output);
+    return output.replace(/\r/g, '');
+  } finally {
+    if (child.exitCode === null) {
+      child.kill();
+      await child.exited;
+    }
+    child.terminal.close();
+  }
+}
+
+async function verifyExecutionControls(implementation, context) {
+  const commands = manifest.executionControls;
+  for (const argv of Object.values(commands)) {
+    const cli = argv.map((arg) => (arg.includes(' ') ? `"${arg}"` : arg));
+    assertReferenceExists({ file: 'README.md', text: `$ ${cli.join(' ')}\n` });
+  }
+
+  const name = commands.attach[1];
+  const id = commands.stop[1];
+  const scoped = {
+    ...context,
+    env: { ...context.env, START_APP_FOLDER: join(context.cwd, 'controls') },
+  };
+  const run = (argv) => runCommand(implementation, argv, scoped);
+  const docker = (argv) =>
+    spawnSync('docker', argv, { ...scoped, encoding: 'utf8' });
+  const inspect = (format) =>
+    checkedStdout(
+      docker(['inspect', '--format', format, name]),
+      `inspect ${name}`
+    ).trim();
+  const status = () =>
+    JSON.parse(run(['--status', id, '--output-format', 'json']));
+  const report = (argv, pattern) => assert.match(run(argv), pattern);
+  const existing = docker(['inspect', '--type', 'container', name]);
+  assert.match(existing.stderr ?? '', /No such (?:object|container)/i);
+
+  try {
+    const childScript = [
+      'trap "exit 0" TERM',
+      'echo preserved > /start-doc-control-state',
+      'for ((i = 0; i < 60; i++)); do',
+      '  echo control-ready',
+      '  if read -r -t 1 line; then printf "received %s\\n" "$line"; fi',
+      'done',
+    ].join('\n');
+    run([
+      '-i',
+      'docker',
+      '-d',
+      '-k',
+      '--keep-container',
+      '--image',
+      'ubuntu:latest',
+      '--session-id',
+      id,
+      '--session',
+      name,
+      '--',
+      'exec',
+      'bash',
+      '-c',
+      childScript,
+    ]);
+    const container = inspect('{{.Id}}');
+    const initialPid = inspect('{{.State.Pid}}');
+
+    const paused = run(commands.pause);
+    assert.match(paused, /^  status paused$/m);
+    assert.match(paused, /^  pausedBy hive-mind$/m);
+    assert.match(paused, /^  pauseReason "?rate limit"?$/m);
+    assert.equal(inspect('{{.State.Paused}}'), 'true');
+    assert.equal(status().paused, true);
+    report(commands.unpause, /^  status unpaused$/m);
+    assert.equal(inspect('{{.State.Paused}}'), 'false');
+    assert.equal(inspect('{{.State.Pid}}'), initialPid);
+    assert.equal(status().paused, false);
+
+    const attached = await withAttachedTerminal(
+      implementation,
+      scoped,
+      commands.attach,
+      async (terminal, read) => {
+        await waitForOutput(read, /control-ready/);
+        terminal.write('doc-input\n');
+        await waitForOutput(read, /received doc-input/);
+        report(commands.stop, /^  status signal-sent$/m);
+      }
+    );
+    assert.match(attached, /^  method DOCKER_ATTACH$/m);
+    assert.equal(inspect('{{.State.Running}}'), 'false');
+    assert.equal(inspect('{{.State.ExitCode}}'), '0');
+
+    report(commands.resume, /^  mode docker-start$/m);
+    assert.equal(inspect('{{.Id}}'), container);
+    assert.equal(status().status, 'executing');
+    report(commands.resumeAll, /^    action reattached$/m);
+
+    const followed = await withAttachedTerminal(
+      implementation,
+      scoped,
+      commands.readOnly,
+      async (_, read) => {
+        await waitForOutput(read, /control-ready/);
+        report(commands.stopWithTimeout, /^  stopTimeout 120$/m);
+      }
+    );
+    assert.match(followed, /^  method DOCKER_LOG_FOLLOW$/m);
+    assert.match(followed, /^  readOnly true$/m);
+    assert.equal(inspect('{{.State.Running}}'), 'false');
+    assert.equal(inspect('{{.State.ExitCode}}'), '0');
+
+    report(commands.resumeWithCommand, /^  command bash$/m);
+    assert.equal(inspect('{{.Id}}'), container);
+    assert.equal(
+      checkedStdout(
+        docker(['exec', name, 'cat', '/start-doc-control-state']),
+        'read preserved container state'
+      ).trim(),
+      'preserved'
+    );
+    report(commands.terminate, /^  status terminated$/m);
+    assert.equal(inspect('{{.State.ExitCode}}'), '137');
+    console.log(
+      `${implementation}: verified pause, unpause, attach, read-only attach, stop, timed stop, resume, replacement command, resume-all, and terminate`
+    );
+  } finally {
+    docker(['unpause', name]);
+    docker(['rm', '-f', name]);
+  }
+}
+
 async function verifyParseOnly(example) {
   if (!example.parseOnly) {
     return;
@@ -593,6 +753,9 @@ for (const implementation of implementations) {
     }
     if (args.includes('--isolation-lifecycle')) {
       await verifyIsolationLifecycle(implementation, context);
+    }
+    if (args.includes('--execution-controls')) {
+      await verifyExecutionControls(implementation, context);
     }
     for (const example of manifest.examples) {
       runExample(example, implementation, run);

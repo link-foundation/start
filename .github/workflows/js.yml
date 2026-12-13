@@ -376,7 +376,8 @@ jobs:
       - name: Check documented examples (JavaScript)
         if: runner.os == 'Linux'
         run: |
-          bun scripts/check-doc-examples.mjs --implementation js --docker-resource-controls --isolation-lifecycle --named-screen-status
+          bun scripts/check-doc-examples.mjs --implementation js \
+            --docker-resource-controls --isolation-lifecycle --named-screen-status --execution-controls
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-docker
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-nine
