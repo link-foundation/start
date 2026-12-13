@@ -89,11 +89,6 @@ const VALID_BACKENDS = ['screen', 'tmux', 'docker', 'ssh'];
 const VALID_SHELLS = ['auto', 'bash', 'zsh', 'sh'];
 
 /**
- * Maximum depth for isolation stacking
- */
-const MAX_ISOLATION_DEPTH = 7;
-
-/**
  * UUID v4 regex pattern for validation
  */
 const UUID_REGEX =
@@ -652,13 +647,6 @@ function validateOptions(options) {
     const stack = options.isolatedStack || [options.isolated];
     const stackDepth = stack.length;
 
-    // Check depth limit
-    if (stackDepth > MAX_ISOLATION_DEPTH) {
-      throw new Error(
-        `Isolation stack too deep: ${stackDepth} levels (max: ${MAX_ISOLATION_DEPTH})`
-      );
-    }
-
     // Validate each backend in the stack
     for (const backend of stack) {
       if (backend && !VALID_BACKENDS.includes(backend)) {
@@ -942,5 +930,4 @@ export {
   VALID_BACKENDS,
   VALID_OUTPUT_FORMATS,
   VALID_SHELLS,
-  MAX_ISOLATION_DEPTH,
 };

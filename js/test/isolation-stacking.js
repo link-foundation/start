@@ -7,7 +7,6 @@ import {
   parseArgs,
   validateOptions,
   hasStackedIsolation,
-  MAX_ISOLATION_DEPTH,
 } from '../src/lib/args-parser.js';
 import { buildNextLevelCommand } from '../src/lib/command-builder.js';
 import { splitShellWords } from '../src/lib/shell-utils.js';
@@ -314,15 +313,6 @@ describe('Isolation Stacking - Validation', () => {
         endpointStack: [null, 'user@host', null],
       };
       expect(() => validateOptions(options)).toThrow(/value\(s\)/);
-    });
-
-    it('should throw on depth exceeding limit', () => {
-      const tooDeep = Array(MAX_ISOLATION_DEPTH + 1).fill('screen');
-      const options = {
-        isolated: 'screen',
-        isolatedStack: tooDeep,
-      };
-      expect(() => validateOptions(options)).toThrow(/too deep/);
     });
 
     it('distributes a single image to each Docker level', () => {

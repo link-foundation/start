@@ -106,6 +106,7 @@ describe('shared JavaScript and Rust golden contracts', () => {
         const { wrapperOptions, command } = parseWithoutHostDefaults(argv);
         const { isolated, image, endpoint, session } = wrapperOptions;
         assert.deepEqual({ isolated, image, endpoint, session }, expected);
+        assert.equal(wrapperOptions.attached, fixture.attached ?? false);
         assert.equal(command, fixture.command);
         const next = buildNextLevelCommand(wrapperOptions, command);
         if (index + 1 === fixture.levels.length) {
@@ -113,6 +114,13 @@ describe('shared JavaScript and Rust golden contracts', () => {
         } else {
           assert.ok(!next.includes('synthetic-secret'));
           argv = splitShellWords(next, 'posix').slice(1);
+          const flags = argv.slice(0, argv.indexOf('--'));
+          assert.deepEqual(
+            flags.filter((flag) =>
+              ['--init', '--keep-container-on-fail'].includes(flag)
+            ),
+            fixture.dockerFlags ?? []
+          );
         }
       }
     });

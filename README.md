@@ -494,7 +494,7 @@ a value for the initial launch. Execution records and Docker command arguments
 use the variable names. To provide a value on resume, export it again in the
 calling shell. Start uses a new container from the saved filesystem when it
 needs to refresh the environment. `--env-file` passes the path to Docker and
-persists the path for resume. When SSH precedes Docker in a JavaScript
+persists the path for resume. When SSH precedes Docker in an
 isolation stack, the SSH server can accept the forwarded values with
 `AcceptEnv START_NESTED_DOCKER_ENV`.
 
@@ -939,10 +939,11 @@ $ --isolated ssh --endpoint user@remote.server -- npm test
 $ -i tmux -s my-session -d bun start
 ```
 
-Both editions accept flat Links Notation groups for isolation stacks. Use `_`
-to leave an image, endpoint, or session name unset at a specific level. A bare
-`--image` applies to every Docker level, and a bare `--session` names the first
-level. Quote references with colons, such as tagged Docker images.
+Both editions accept flat Links Notation groups for isolation stacks of any
+length supported by the host. Use `_` to leave an image, endpoint, or session
+name unset at a specific level. A bare `--image` applies to every Docker level,
+and a bare `--session` names the first level. Quote references with colons,
+such as tagged Docker images.
 
 ```bash
 $ --isolated '(screen docker)' --image '(_ "alpine:latest")' --session '(build-screen build-docker)' -- echo "hello from Docker"

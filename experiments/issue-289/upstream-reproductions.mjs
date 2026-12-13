@@ -105,7 +105,7 @@ function compareCommandStream(binary) {
   }
 }
 
-function verifyStackedScreen(binary, docker = false) {
+function verifyStackedScreen(binary, backends) {
   const cwd = mkdtempSync(join(tmpdir(), 'start-289-stacked-screen-'));
   const command = binary ? [resolve(binary)] : [process.execPath, cli];
   const env = {
@@ -122,7 +122,11 @@ function verifyStackedScreen(binary, docker = false) {
     START_SHADOW_MODE: '0',
   };
   const quote = (arg) => `'${arg.replaceAll("'", "'\\''")}'`;
-  const inner = `inner-${process.pid}`;
+  const docker = backends.at(-1) === 'docker';
+  const sessions = backends.map((_, index) =>
+    index === 0 ? '_' : `s289-${process.pid}-${index}`
+  );
+  const inner = sessions.at(-1);
   const marker = new RegExp(`stack-child=${inner}\\r*\\n`);
   const uuid = '81c1600d-e8ea-4f73-b4e2-d46d75780fc3';
   const secret = "stack test $value `'\nsecond line";
@@ -136,16 +140,16 @@ function verifyStackedScreen(binary, docker = false) {
     );
     const result = run([
       '--isolated',
-      docker ? '(screen docker)' : '(screen screen)',
+      `(${backends.join(' ')})`,
       '--session',
-      `(_ ${inner})`,
+      `(${sessions.join(' ')})`,
       ...(docker
         ? ['--image', 'alpine:latest', '--env', `STACK_VALUE=${secret}`]
         : []),
       '--session-id',
       uuid,
       '--timeout',
-      '15s',
+      '30s',
       '--',
       docker
         ? `test "$(printf %s "$STACK_VALUE" | sha256sum | cut -d ' ' -f1)" = ${digest} || exit 13; printf 'stack-child=%s\\n' "$START_SESSION_NAME"; exit 7`
@@ -163,20 +167,24 @@ function verifyStackedScreen(binary, docker = false) {
     );
     assert.equal(result.exitCode, 7);
     assert.match(stdout, marker);
-    assert.equal(stdout.match(/^│ start +/gm)?.length, 2);
-    assert.equal(stdout.match(/^│ exit +7\r*$/gm)?.length, 2);
+    assert.equal(stdout.match(/^│ start +/gm)?.length, backends.length);
+    // A nested terminal can redraw earlier exit lines. Match the complete
+    // footer and its own log path so each layer is counted once.
     const logs = Array.from(
-      stdout.matchAll(/^│ log +([^\r\n]+)/gm),
+      stdout.matchAll(
+        /^│ exit +7\r*\n(?:^│(?! exit| log)[^\r\n]*\r*\n)*^│ log +([^\r\n]+\.log)\r*$/gm
+      ),
       ([, path]) => path
     );
-    assert.equal(logs.length, 2);
-    const [childLogPath, outerLogPath] = logs;
+    assert.equal(logs.length, backends.length);
+    assert.equal(new Set(logs).size, logs.length);
+    const childLogPath = logs[0];
+    const outerLogPath = logs.at(-1);
     assert.equal(executions.length, 1);
     assert.equal(record.options.isolated, 'screen');
     assert.equal(record.exitCode, 7);
     assert.match(record.options.sessionName, /^screen-/);
     assert.equal(record.logPath, outerLogPath);
-    assert.notEqual(childLogPath, outerLogPath);
     const childLog = readFileSync(childLogPath, 'utf8');
     assert.match(childLog, marker);
     const log = readFileSync(record.logPath, 'utf8');
@@ -195,10 +203,16 @@ function verifyStackedScreen(binary, docker = false) {
       }
     }
   } finally {
-    const cleanup = docker
-      ? ['docker', 'rm', '-f', inner]
-      : ['screen', '-S', inner, '-X', 'quit'];
-    Bun.spawnSync({ cmd: cleanup, cwd, env });
+    for (const [index, session] of sessions.entries()) {
+      if (session === '_') {
+        continue;
+      }
+      const cleanup =
+        backends[index] === 'docker'
+          ? ['docker', 'rm', '-f', session]
+          : ['screen', '-S', session, '-X', 'quit'];
+      Bun.spawnSync({ cmd: cleanup, cwd, env });
+    }
     rmSync(cwd, { recursive: true, force: true });
   }
 }
@@ -442,10 +456,13 @@ switch (process.argv[2]) {
     compareCommandStream(process.argv[3]);
     break;
   case 'stacked-screen':
-    verifyStackedScreen(process.argv[3]);
+    verifyStackedScreen(process.argv[3], ['screen', 'screen']);
     break;
   case 'stacked-screen-docker':
-    verifyStackedScreen(process.argv[3], true);
+    verifyStackedScreen(process.argv[3], ['screen', 'docker']);
+    break;
+  case 'stacked-screen-nine':
+    verifyStackedScreen(process.argv[3], Array(9).fill('screen'));
     break;
   case 'formal-ai-preservation':
     reproduceFormalAiPreservation(process.argv.slice(3));
@@ -458,7 +475,7 @@ switch (process.argv[2]) {
     break;
   default:
     console.error(
-      'Choose codec-comments, bun-node-version, command-stream, formal-ai-preservation, linked-records, shadow-live-read, stacked-screen, or stacked-screen-docker.'
+      'Choose codec-comments, bun-node-version, command-stream, formal-ai-preservation, linked-records, shadow-live-read, stacked-screen, stacked-screen-docker, or stacked-screen-nine.'
     );
     process.exitCode = 2;
 }

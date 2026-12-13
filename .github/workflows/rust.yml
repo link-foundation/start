@@ -357,6 +357,7 @@ jobs:
           bun scripts/check-doc-examples.mjs --implementation rust --docker-resource-controls
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen rust/target/release/start
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-docker rust/target/release/start
+          bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-nine rust/target/release/start
 
       # Test execution tracking (Unix)
       - name: Test execution tracking (Unix)

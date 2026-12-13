@@ -763,6 +763,102 @@
           "session": null
         }
       ]
+    },
+    {
+      "name": "nine stages retain their options and explicitly stay attached",
+      "options": [
+        "--isolated",
+        "(screen ssh tmux docker ssh screen tmux screen docker)",
+        "--endpoint",
+        "_\tuser@first\t_\t_\tuser@second\t_\t_\t_\t_",
+        "--image",
+        "(_ _ _ \"alpine:3\" _ _ _ _ \"alpine:latest\")",
+        "--session",
+        "(one two three four five six seven eight nine)",
+        "--attached",
+        "--init",
+        "--keep-container-on-fail"
+      ],
+      "attached": true,
+      "dockerFlags": ["--init", "--keep-container-on-fail"],
+      "command": "printf '%s\\n' \"$START_SESSION_NAME\"; exit 7",
+      "levels": [
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "one"
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@first",
+          "session": "two"
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": "three"
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": "four"
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@second",
+          "session": "five"
+        },
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "six"
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": "seven"
+        },
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "eight"
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:latest",
+          "endpoint": null,
+          "session": "nine"
+        }
+      ]
+    },
+    {
+      "name": "Docker flags stop before a final terminal layer",
+      "options": [
+        "--isolated",
+        "(docker tmux)",
+        "--image",
+        "alpine:3",
+        "--init",
+        "--keep-container-on-fail"
+      ],
+      "command": "echo nested",
+      "levels": [
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": null
+        },
+        { "isolated": "tmux", "image": null, "endpoint": null, "session": null }
+      ]
     }
   ],
   "isolation-arguments": [

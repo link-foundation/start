@@ -6,8 +6,6 @@ use links_notation::{parse_lino_to_links_with_config, LiNo, ParserConfig};
 
 use crate::args_parser::{parse_option, validate_options, WrapperOptions};
 
-const MAX_ISOLATION_DEPTH: usize = 7;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StackOption {
     Positional,
@@ -122,11 +120,6 @@ pub(crate) fn resolve_isolation_stack(
         },
     )?;
     let depth = backends.len();
-    if depth > MAX_ISOLATION_DEPTH {
-        return Err(format!(
-            "Isolation stack too deep: {depth} levels (max: {MAX_ISOLATION_DEPTH})"
-        ));
-    }
     let images = level_values(options.image.as_deref(), depth, "--image")?;
     let endpoints = level_values(options.endpoint.as_deref(), depth, "--endpoint")?;
     let sessions = level_values(options.session.as_deref(), depth, "--session")?;
@@ -349,7 +342,7 @@ pub fn shift_sequence(sequence: &[Option<String>]) -> Vec<Option<String>> {
 /// assert!(!is_sequence(""));
 /// ```
 pub fn is_sequence(value: &str) -> bool {
-    value.trim_start().starts_with('(') || value.contains(' ')
+    value.trim_start().starts_with('(') || value.chars().any(char::is_whitespace)
 }
 
 /// Distribute a single option value across all isolation levels.

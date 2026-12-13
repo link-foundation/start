@@ -153,12 +153,12 @@ function shiftSequence(sequence) {
 /**
  * Check if a string uses sequence syntax.
  * @param {string} value - Value to check
- * @returns {boolean} True for an explicit group or a legacy value with spaces
+ * @returns {boolean} True for an explicit group or a legacy whitespace-separated value
  */
 function isSequence(value) {
   return (
     typeof value === 'string' &&
-    (value.trimStart().startsWith('(') || value.includes(' '))
+    (value.trimStart().startsWith('(') || /\s/.test(value))
   );
 }
 

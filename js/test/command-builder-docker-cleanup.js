@@ -24,8 +24,7 @@ describe('command-builder docker cleanup forwarding', () => {
       'alpine',
       '--keep-container-on-fail',
       '--',
-      'npm',
-      'test',
+      'npm test',
     ]);
   });
 
@@ -44,8 +43,7 @@ describe('command-builder docker cleanup forwarding', () => {
       '--isolated',
       'tmux',
       '--',
-      'npm',
-      'test',
+      'npm test',
     ]);
   });
 
@@ -66,8 +64,7 @@ describe('command-builder docker cleanup forwarding', () => {
       'alpine',
       '--init',
       '--',
-      'npm',
-      'test',
+      'npm test',
     ]);
 
     const consumed = buildNextLevelCommand(
@@ -83,8 +80,7 @@ describe('command-builder docker cleanup forwarding', () => {
       '--isolated',
       'tmux',
       '--',
-      'npm',
-      'test',
+      'npm test',
     ]);
   });
 });

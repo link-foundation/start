@@ -129,6 +129,8 @@ function buildNextLevelCommand(options, command) {
   }
   if (options.detached) {
     parts.push('--detached');
+  } else if (options.attached) {
+    parts.push('--attached');
   }
 
   if (options.keepAlive) {

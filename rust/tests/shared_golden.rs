@@ -136,6 +136,10 @@ fn isolation_stacks_match_shared_goldens() {
             let opts = parsed.wrapper_options;
             let observed = json!({"isolated": opts.isolated, "image": opts.image, "endpoint": opts.endpoint, "session": opts.session});
             assert_eq!(observed, *expected, "{}", fixture["name"]);
+            assert_eq!(
+                opts.attached,
+                fixture["attached"].as_bool().unwrap_or(false)
+            );
             assert_eq!(parsed.command, command);
             assert_eq!(
                 parsed.next_isolation_args.is_empty(),
@@ -145,6 +149,16 @@ fn isolation_stacks_match_shared_goldens() {
                 .next_isolation_args
                 .iter()
                 .all(|arg| !arg.contains("synthetic-secret")));
+            if index + 1 < levels.len() {
+                let flags: Vec<String> = parsed
+                    .next_isolation_args
+                    .iter()
+                    .filter(|flag| matches!(flag.as_str(), "--init" | "--keep-container-on-fail"))
+                    .cloned()
+                    .collect();
+                let expected_flags = fixture.get("dockerFlags").map(strings).unwrap_or_default();
+                assert_eq!(flags, expected_flags);
+            }
             argv = parsed.next_isolation_args;
         }
     }
