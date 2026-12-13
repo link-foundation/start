@@ -1172,6 +1172,8 @@ START_SUBSTITUTIONS_PATH=/path/to/my-rules.lino $ install mypackage npm package
 
 You can create your own substitution patterns by placing a `substitutions.lino` file in `~/.start-command/substitutions.lino`. User patterns take precedence over the default ones. Convert old parenthesized rules to the indented `rule:` form above and quote each reference.
 
+The Rust binary includes the default rules and can also use an installed `substitutions.lino` beside the executable. To select a separate rules file, set `START_SUBSTITUTIONS_PATH` explicitly.
+
 ## Log File Format
 
 Log files are saved under `/tmp/start-command/logs/` by default and contain the command output along with metadata. When an execution UUID is available, the log path is stable, for example `/tmp/start-command/logs/direct/<uuid>.log` or `/tmp/start-command/logs/isolation/screen/<uuid>.log`. The console output uses a "timeline" format:

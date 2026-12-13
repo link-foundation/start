@@ -173,8 +173,7 @@ function matchAndSubstitute(input, rules) {
  * @returns {Array} Array of rules
  */
 function loadDefaultSubstitutions() {
-  // Look for substitutions.lino in the same directory as this file (src/lib)
-  // __dirname is src/lib, substitutions.lino is in the same directory
+  // Resolve the package defaults relative to the installed module.
   const defaultLinoPath = path.join(import.meta.dirname, 'substitutions.lino');
 
   if (fs.existsSync(defaultLinoPath)) {

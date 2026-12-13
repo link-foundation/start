@@ -5,6 +5,9 @@
  */
 
 import assert from 'node:assert';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'bun:test';
 import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
 import {
@@ -13,6 +16,26 @@ import {
   loadDefaultSubstitutions,
   processCommand,
 } from '../src/lib/substitution.js';
+
+test('finds the package default aliases from another working directory', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'start-substitution-'));
+  const moduleUrl = new URL('../src/lib/substitution.js', import.meta.url);
+  try {
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        '-e',
+        `import { loadDefaultSubstitutions, matchAndSubstitute } from ${JSON.stringify(moduleUrl.href)};
+        console.log(matchAndSubstitute('show current directory', loadDefaultSubstitutions()).command);`,
+      ],
+      { cwd }
+    );
+    assert.strictEqual(result.exitCode, 0, result.stderr.toString());
+    assert.strictEqual(result.stdout.toString().trim(), 'pwd');
+  } finally {
+    rmSync(cwd, { force: true, recursive: true });
+  }
+});
 
 // Test data
 const testCases = [

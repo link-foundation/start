@@ -178,6 +178,20 @@ pub fn match_and_substitute(input: &str, rules: &[Rule]) -> SubstitutionResult {
 
 /// Load default substitutions from the package's substitutions.lino file
 pub fn load_default_substitutions() -> Vec<Rule> {
+    let executable = env::current_exe().ok();
+    load_packaged_substitutions(executable.as_deref().and_then(Path::parent))
+}
+
+fn load_packaged_substitutions(directory: Option<&Path>) -> Vec<Rule> {
+    if let Some(directory) = directory {
+        let path = directory.join("substitutions.lino");
+        if path.is_file() {
+            let rules = parse_lino_file(&path);
+            if !rules.is_empty() {
+                return rules;
+            }
+        }
+    }
     parse_lino_content(include_str!("substitutions.lino"))
 }
 
@@ -251,6 +265,27 @@ fn is_debug() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_installed_aliases_with_a_bundled_fallback() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("substitutions.lino");
+        let command = "show current directory";
+        let match_command = || {
+            let rules = load_packaged_substitutions(Some(directory.path()));
+            match_and_substitute(command, &rules).command
+        };
+
+        assert_eq!(match_command(), "pwd");
+        fs::write(
+            &path,
+            "rule:\n  \"show current directory\"\n  \"printf custom\"\n",
+        )
+        .unwrap();
+        assert_eq!(match_command(), "printf custom");
+        fs::write(&path, "(\n  show current directory\n  printf legacy\n)\n").unwrap();
+        assert_eq!(match_command(), "pwd");
+    }
 
     #[test]
     fn test_parse_lino_content() {
