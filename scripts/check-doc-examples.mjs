@@ -51,9 +51,16 @@ function normalizeOutput(output) {
       '<uuid>'
     )
     .replace(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}/g, '<timestamp>')
-    .replace(/\d+(?:\.\d{3})?s/g, '<duration>')
+    .replace(/^(│ duration +)\d+\.\d{1,3}s$/gm, '$1<duration>')
     .replace(/^│ log {7}.+$/gm, '│ log       <log-path>');
 }
+
+assert.equal(
+  normalizeOutput(
+    '│ duration  1.500s\n│ duration  15.00s\n│ duration  150.0s\n15.00s\n'
+  ),
+  '│ duration  <duration>\n│ duration  <duration>\n│ duration  <duration>\n15.00s\n'
+);
 
 function assertReferenceExists(reference) {
   const filePath = join(root, reference.file);
