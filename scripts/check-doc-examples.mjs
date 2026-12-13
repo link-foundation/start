@@ -2,9 +2,15 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -84,16 +90,45 @@ function runCommand(implementation, argv, context, stdin) {
     encoding: 'utf8',
     input: stdin,
   });
+  return checkedStdout(result, `${implementation} ${JSON.stringify(argv)}`);
+}
 
+function checkedStdout(result, label) {
   if (result.error) {
     throw result.error;
   }
   if (result.status !== 0) {
     throw new Error(
-      `${implementation} ${JSON.stringify(argv)} failed: exit ${result.status}\n${result.stderr}`
+      `${label} failed: exit ${result.status}\n${result.stdout}\n${result.stderr}`
     );
   }
   return result.stdout;
+}
+
+function runExampleScript(implementation, context, script, extraEnv) {
+  const { command, prefix } = commandForImplementation(implementation);
+  const launcher = 'start-doc-example';
+  const wrapper = prefix.length
+    ? 'exec "$START_DOC_RUNTIME" "$START_DOC_ENTRYPOINT" "$@"'
+    : 'exec "$START_DOC_RUNTIME" "$@"';
+  writeFileSync(join(context.cwd, launcher), `#!/bin/sh\n${wrapper}\n`, {
+    mode: 0o700,
+  });
+  const result = spawnSync('bash', [join(root, script)], {
+    ...context,
+    encoding: 'utf8',
+    env: {
+      ...context.env,
+      ...extraEnv,
+      PATH: [context.cwd, context.env.PATH].join(delimiter),
+      START: launcher,
+      START_BIN: launcher,
+      START_CLI: launcher,
+      START_DOC_RUNTIME: command,
+      START_DOC_ENTRYPOINT: prefix[0] ?? '',
+    },
+  });
+  return checkedStdout(result, `${implementation} ${script}`);
 }
 
 function runExample(example, implementation, run) {
@@ -286,6 +321,50 @@ for (const implementation of implementations) {
       assert.match(run(parseOnly.argv), /^\d+\.\d+\.\d+\r?$/m);
       console.log(
         `${implementation}: verified documented Box image and Bun version`
+      );
+    }
+    if (args.includes('--docker-box')) {
+      const output = runExampleScript(
+        implementation,
+        context,
+        'examples/docker-isolation-box.sh'
+      );
+      assert.match(output, /^\d+\.\d+\.\d+\r?$/m);
+      assert.match(output, /^v\d+\.\d+\.\d+\r?$/m);
+      assert.match(output, /^Python \d+\.\d+\.\d+\r?$/m);
+      assert.match(output, /^rustc \d+\.\d+\.\d+ /m);
+      console.log(
+        `${implementation}: verified documented Box images and runtime versions`
+      );
+    }
+    if (args.includes('--docker-resource-controls')) {
+      const output = runExampleScript(
+        implementation,
+        context,
+        'examples/docker-resource-controls.sh'
+      );
+      assert.match(output, /^bounded-container\r?$/m);
+      assert.match(output, /^randomized-container\r?$/m);
+      console.log(
+        `${implementation}: verified documented Docker resource controls`
+      );
+    }
+    if (args.includes('--formal-ai-list')) {
+      const runtimeEnv = Object.fromEntries(
+        Object.entries(process.env).filter(([key]) =>
+          key.startsWith('START_FORMAL_AI_')
+        )
+      );
+      const output = runExampleScript(
+        implementation,
+        context,
+        'examples/formal-ai-list-files.sh',
+        runtimeEnv
+      );
+      assert.match(output, /^### listing matches an independent ls -1A$/m);
+      assert.match(output, /^### fixture unchanged/m);
+      console.log(
+        `${implementation}: verified documented Formal AI file listing`
       );
     }
   } finally {

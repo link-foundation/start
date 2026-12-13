@@ -353,7 +353,7 @@ jobs:
 
       - name: Check documented examples (Rust)
         if: runner.os == 'Linux'
-        run: bun scripts/check-doc-examples.mjs --implementation rust
+        run: bun scripts/check-doc-examples.mjs --implementation rust --docker-resource-controls
 
       # Test execution tracking (Unix)
       - name: Test execution tracking (Unix)

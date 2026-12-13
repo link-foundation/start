@@ -90,3 +90,14 @@ An empty execution store returns:
 
 The documentation check creates an isolated store, runs a command, and verifies
 that the resulting record is available in JSON and Links Notation.
+
+## Runtime Prerequisites
+
+Run the Docker examples with `--docker-default-image`, `--docker-box-js`,
+`--docker-box` (both Box images), or `--docker-resource-controls` on a host with
+Docker and the required images or resource controllers. With a qualified
+runtime configured as described in
+[Formal AI mode](formal-ai.md), `--formal-ai-list` runs the documented listing
+example, compares it with `ls -1A`, and verifies that the fixture is unchanged.
+Pass `--implementation all` and `--rust-binary /path/to/start` to check both
+editions with the same prerequisites.
