@@ -99,18 +99,24 @@ try {
     createInstrumenter({ compact: false })
   );
   const preload = new URL('./js-coverage-preload.mjs', import.meta.url).href;
+  const testPreload = new URL('./js-test-coverage-preload.mjs', import.meta.url)
+    .href;
   const testRunner = join(import.meta.dir, 'run-js-tests.mjs');
-  const result = spawnSync(process.execPath, [testRunner, ...testArgs], {
-    cwd: jsDir,
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      BUN_START_COVERAGE_DIR: workDir,
-      BUN_OPTIONS: [process.env.BUN_OPTIONS, `--preload=${preload}`]
-        .filter(Boolean)
-        .join(' '),
-    },
-  });
+  const result = spawnSync(
+    process.execPath,
+    [testRunner, `--preload=${testPreload}`, ...testArgs],
+    {
+      cwd: jsDir,
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        BUN_START_COVERAGE_DIR: workDir,
+        BUN_OPTIONS: [process.env.BUN_OPTIONS, `--preload=${preload}`]
+          .filter(Boolean)
+          .join(' '),
+      },
+    }
+  );
   if (result.error) {
     throw result.error;
   }

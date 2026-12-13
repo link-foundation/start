@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   checkCoverage,
@@ -20,6 +23,49 @@ All files        |  100.00 |   83.33 |
 `;
 
 describe('check-js-coverage', () => {
+  it('records native Bun tests and their CLI subprocesses', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'start-coverage-test-'));
+    const reportPath = join(directory, 'coverage.lcov');
+    try {
+      const measure = Bun.fileURLToPath(
+        new URL('../../scripts/measure-js-coverage.mjs', import.meta.url)
+      );
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          measure,
+          reportPath,
+          '--test-name-pattern',
+          'forwards cleanup policy flags|should show version with --version$',
+          'test/command-builder-docker-cleanup.js',
+          'test/version.js',
+        ],
+        {
+          env: {
+            ...process.env,
+            BUN_OPTIONS: '',
+            BUN_TEST_DRAIN_EVENT_LOOP: '0',
+          },
+        }
+      );
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      const records = readFileSync(reportPath, 'utf8')
+        .replaceAll('\\', '/')
+        .split('end_of_record');
+      const coveredLines = (file) =>
+        Number(
+          records
+            .find((record) => record.includes(`SF:src/${file}\n`))
+            ?.match(/^LH:(\d+)$/m)?.[1]
+        );
+      // The version subprocess loads the command builder but never calls it.
+      expect(coveredLines('lib/command-builder.js')).toBeGreaterThan(1);
+      expect(coveredLines('bin/cli.js')).toBeGreaterThan(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it('parses line coverage from a real Bun text report', () => {
     expect(parseLineCoverage(BUN_REPORT)).toBe(83.33);
   });

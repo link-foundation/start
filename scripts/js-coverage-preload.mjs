@@ -4,6 +4,7 @@ import { join, resolve, sep } from 'node:path';
 
 const coverageDir = process.env.BUN_START_COVERAGE_DIR;
 const sourceDir = resolve(import.meta.dir, '../js/src') + sep;
+const report = join(coverageDir, 'hits', randomUUID());
 const sourceFile = new RegExp(
   ['^', RegExp.escape(sourceDir), '.*\\.js$'].join('')
 );
@@ -21,7 +22,7 @@ Bun.plugin({
   },
 });
 
-process.once('exit', () => {
+export function flushCoverage() {
   const files = Object.entries(globalThis.__coverage__ ?? {}).filter(([path]) =>
     path.startsWith(sourceDir)
   );
@@ -36,7 +37,6 @@ process.once('exit', () => {
         .map(([statement]) => statement),
     ])
   );
-  const report = join(coverageDir, 'hits', randomUUID());
   try {
     writeFileSync(report, JSON.stringify(lineHits));
     renameSync(report, `${report}.json`);
@@ -46,4 +46,6 @@ process.once('exit', () => {
       throw error;
     }
   }
-});
+}
+
+process.once('exit', flushCoverage);
