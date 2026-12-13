@@ -12,8 +12,8 @@ pub struct NaturalLanguageWorker {
     worker: JoinHandle<()>,
 }
 
-fn report_summary(summary: NaturalLanguageSummary) {
-    if let Some(task_dir) = summary.task_dir {
+fn report_summary(summary: &NaturalLanguageSummary) {
+    if let Some(task_dir) = &summary.task_dir {
         println!(
             "[natural-language] logged {} target(s) into {}",
             summary.outcomes.len(),
@@ -42,7 +42,7 @@ pub fn start_natural_language(
         .name("start-natural-language".into())
         .spawn(
             move || match run_natural_language_mode(&config, &request, wait_for_command) {
-                Ok(summary) => report_summary(summary),
+                Ok(summary) => report_summary(&summary),
                 Err(error) => eprintln!("[natural-language] could not save logs: {error}"),
             },
         ) {
@@ -87,7 +87,7 @@ pub fn finish_natural_language(worker: Option<NaturalLanguageWorker>) {
 /// execution: no shell, no substitutions. Prints each target's response and logs
 /// a receipt per target. Returns the process exit code: 0 when the task was
 /// logged, 1 when logging failed.
-pub fn run_natural_language_task(config: &NaturalLanguageConfig, request: &str) -> i32 {
+pub(crate) fn run_natural_language_task(config: &NaturalLanguageConfig, request: &str) -> i32 {
     let (publish, wait_for_command) = mpsc::channel();
     let _ = publish.send(());
     match run_natural_language_mode(config, request, wait_for_command) {
@@ -97,7 +97,7 @@ pub fn run_natural_language_task(config: &NaturalLanguageConfig, request: &str) 
                     println!("[natural-language] {target}: {response}");
                 }
             }
-            report_summary(summary);
+            report_summary(&summary);
             if summary.outcomes.is_empty() {
                 1
             } else {

@@ -169,7 +169,7 @@ fn post_chat_completion(
 /// Display text for a target response: the chat message content when the body
 /// is an OpenAI-shaped JSON reply, otherwise the raw body text.
 fn response_text(body: &str) -> String {
-    if let Ok(value) = serde_json::from_str::<Value>(body) {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
         if let Some(content) = value["choices"][0]["message"]["content"].as_str() {
             return content.trim().to_owned();
         }
@@ -196,7 +196,6 @@ struct TargetReceipt<'a> {
     endpoint: Option<&'a str>,
     text: String,
     response: String,
-    ok: bool,
 }
 
 fn endpoint_for<'a>(target: &str, config: &'a NaturalLanguageConfig) -> Option<&'a str> {
@@ -213,11 +212,10 @@ fn receive_target<'a>(
     request: &str,
     timeout: Duration,
 ) -> TargetReceipt<'a> {
-    let (text, response, ok) = match endpoint {
+    let (text, response) = match endpoint {
         None => (
             "Error: endpoint not configured\n".to_owned(),
             String::new(),
-            false,
         ),
         Some(url) => {
             eprintln!("[natural-language] {target}: {url}");
@@ -225,14 +223,12 @@ fn receive_target<'a>(
                 Ok((status, body)) if body.is_empty() => (
                     format!("Status: {status}\n"),
                     String::new(),
-                    (200..300).contains(&status),
                 ),
                 Ok((status, body)) => (
                     format!("Status: {status}\n\n{body}\n"),
                     response_text(&body),
-                    (200..300).contains(&status),
                 ),
-                Err(error) => (format!("Error: {error}\n"), String::new(), false),
+                Err(error) => (format!("Error: {error}\n"), String::new()),
             }
         }
     };
@@ -241,7 +237,6 @@ fn receive_target<'a>(
         endpoint,
         text,
         response,
-        ok,
     }
 }
 
