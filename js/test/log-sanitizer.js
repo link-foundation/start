@@ -112,6 +112,7 @@ describe('log sanitization', () => {
       `Rust must require the minimum sanitizer version declared in package.json (${major}.${minor}.${patch})`
     );
     const bundled = resolveSanitizerCommand({});
+    assert.strictEqual(bundled?.command, process.execPath);
     const version = execFileSync(
       bundled.command,
       [...bundled.args, '--version'],
