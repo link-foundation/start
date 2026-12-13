@@ -450,28 +450,34 @@ fn run_attached_tmux(
     use crate::interactive_terminal;
     use isolation_log::shell_quote;
 
-    if !interactive_terminal::available() {
-        return Command::new("tmux")
-            .args(["new-session", "-s", session, command])
-            .status()
-            .map(child_status_code);
-    }
     let dir = tempfile::tempdir()?;
     let code = dir.path().join("code");
     let drained = dir.path().join("drained");
     let temporary_log = dir.path().join("output");
     let log = log.unwrap_or(&temporary_log);
     let offset = std::fs::metadata(log).map_or(0, |info| info.len());
-    let pipe = shell_quote(&format!(
+    let pipe = format!(
         "cat >> {}; : > {}",
         shell_quote(&log.to_string_lossy()),
         shell_quote(&drained.to_string_lossy())
-    ));
-    let command = format!(
-        "tmux set-option status off; tmux pipe-pane {}; ( {}\n); printf '%s\\n' $? > {}",
-        pipe,
+    );
+    let pane = format!(
+        "( {}\n); printf '%s\\n' $? > {}",
         command,
         shell_quote(&code.to_string_lossy())
+    );
+    let read_code = || {
+        std::fs::read_to_string(&code)
+            .ok()
+            .and_then(|code| code.trim().parse().ok())
+    };
+    if !interactive_terminal::available() {
+        let fallback = run_tmux_without_terminal(session, &pane, &pipe, log, &drained)?;
+        return Ok(read_code().unwrap_or(fallback));
+    }
+    let command = format!(
+        "tmux set-option status off; tmux pipe-pane {}; {pane}",
+        shell_quote(&pipe)
     );
     let status = interactive_terminal::run(
         Command::new("tmux").args(["new-session", "-s", session, &command]),
@@ -485,10 +491,71 @@ fn run_attached_tmux(
             }),
         }),
     )?;
-    Ok(std::fs::read_to_string(code)
-        .ok()
-        .and_then(|code| code.trim().parse().ok())
-        .unwrap_or_else(|| child_status_code(status)))
+    Ok(read_code().unwrap_or_else(|| child_status_code(status)))
+}
+
+fn run_tmux_without_terminal(
+    session: &str,
+    pane: &str,
+    pipe: &str,
+    log: &std::path::Path,
+    drained: &std::path::Path,
+) -> io::Result<i32> {
+    use std::fs::OpenOptions;
+    use std::io::{Seek, SeekFrom};
+    use std::time::Duration;
+
+    use crate::exit_reason::child_status_code;
+
+    let mut output = OpenOptions::new()
+        .append(true)
+        .read(true)
+        .create(true)
+        .open(log)?;
+    output.seek(SeekFrom::End(0))?;
+    let created = prepare_detached_tmux_session(session)?;
+    if !created.success() {
+        return Ok(child_status_code(created));
+    }
+    let target = format!("={session}");
+    let window = format!("{target}:");
+    let launched = Command::new("tmux")
+        .args([
+            "set-option",
+            "-w",
+            "-t",
+            &window,
+            "remain-on-exit",
+            "off",
+            ";",
+        ])
+        .args(["pipe-pane", "-t", &window, pipe, ";"])
+        .args(["respawn-pane", "-k", "-t", &window, "sh", "-c", pane])
+        .status();
+    if !launched.as_ref().is_ok_and(|status| status.success()) {
+        let _ = Command::new("tmux")
+            .args(["kill-session", "-t", &target])
+            .output();
+        return launched.map(child_status_code);
+    }
+    while Command::new("tmux")
+        .args(["has-session", "-t", &target])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?
+        .success()
+    {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // tmux can remove the pane while pipe-pane is still writing its last bytes.
+    for _ in 0..100 {
+        if drained.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    io::copy(&mut output, &mut io::stdout().lock())?;
+    Ok(1)
 }
 
 /// Run command over SSH

@@ -1,8 +1,10 @@
 /** Isolation Runners for start-command (screen, tmux, docker, ssh) */
 
 import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { generateSessionName } from './args-parser.js';
 import {
   hasInteractiveTerminal,
@@ -325,6 +327,79 @@ function prepareDetachedTmuxSession(sessionName) {
   }
 }
 
+async function runTmuxWithoutTerminal(command, session, logPath) {
+  const state = fs.mkdtempSync(
+    path.join(getTempDir('isolation', 'tmux'), 'exit-')
+  );
+  const code = path.join(state, 'code');
+  const drained = path.join(state, 'drained');
+  const log = logPath || path.join(state, 'output');
+  const target = `=${session}:`;
+  const pipe = `cat >> ${shellQuote(log)}; : > ${shellQuote(drained)}`;
+  const pane = `( ${command}\n); printf '%s\\n' $? > ${shellQuote(code)}`;
+  try {
+    fs.closeSync(fs.openSync(log, 'a'));
+    const start = fs.statSync(log).size;
+    prepareDetachedTmuxSession(session);
+    try {
+      execFileSync(
+        'tmux',
+        [
+          'set-option',
+          '-w',
+          '-t',
+          target,
+          'remain-on-exit',
+          'off',
+          ';',
+          'pipe-pane',
+          '-t',
+          target,
+          pipe,
+          ';',
+          'respawn-pane',
+          '-k',
+          '-t',
+          target,
+          'sh',
+          '-c',
+          pane,
+        ],
+        { stdio: 'inherit' }
+      );
+    } catch (error) {
+      spawnSync('tmux', ['kill-session', '-t', `=${session}`], {
+        stdio: 'ignore',
+      });
+      throw error;
+    }
+
+    while (
+      spawnSync('tmux', ['has-session', '-t', `=${session}`], {
+        stdio: 'ignore',
+      }).status === 0
+    ) {
+      await delay(100);
+    }
+    // tmux can remove the pane while pipe-pane is still writing its last bytes.
+    for (let poll = 0; poll < 100 && !fs.existsSync(drained); poll++) {
+      await delay(10);
+    }
+    for await (const chunk of fs.createReadStream(log, { start })) {
+      if (!process.stdout.write(chunk)) {
+        await once(process.stdout, 'drain');
+      }
+    }
+    if (!fs.existsSync(code)) {
+      return 1;
+    }
+    const status = Number.parseInt(fs.readFileSync(code, 'utf8'), 10);
+    return Number.isNaN(status) ? 1 : status;
+  } finally {
+    fs.rmSync(state, { recursive: true, force: true });
+  }
+}
+
 /**
  * Run command in tmux
  * @param {string} command - Command to execute
@@ -431,56 +506,66 @@ function runInTmux(command, options = {}) {
         );
       }
 
+      if (!hasInteractiveTerminal()) {
+        return runTmuxWithoutTerminal(
+          effectiveCommand,
+          sessionName,
+          options.logPath
+        ).then(
+          (code) => ({
+            success: code === 0,
+            sessionName,
+            message: `Tmux session "${sessionName}" exited with code ${code}`,
+            exitCode: code,
+          }),
+          (err) => ({
+            success: false,
+            sessionName,
+            message: `Failed to run in tmux: ${err.message}`,
+          })
+        );
+      }
       return new Promise((resolve) => {
-        const interactive = hasInteractiveTerminal();
-        const exitDir = interactive
-          ? fs.mkdtempSync(path.join(getTempDir('isolation', 'tmux'), 'exit-'))
-          : null;
-        const exitFile = exitDir && path.join(exitDir, 'code');
-        const drainedFile = exitDir && path.join(exitDir, 'drained');
-        const paneLog =
-          interactive && (options.logPath || path.join(exitDir, 'output'));
+        const exitDir = fs.mkdtempSync(
+          path.join(getTempDir('isolation', 'tmux'), 'exit-')
+        );
+        const exitFile = path.join(exitDir, 'code');
+        const drainedFile = path.join(exitDir, 'drained');
+        const paneLog = options.logPath || path.join(exitDir, 'output');
         const offset =
           paneLog && fs.existsSync(paneLog) ? fs.statSync(paneLog).size : 0;
-        const paneCommand = interactive
-          ? `tmux set-option status off; tmux pipe-pane ${shellQuote(`cat >> ${shellQuote(paneLog)}; : > ${shellQuote(drainedFile)}`)}; ` +
-            `( ${effectiveCommand}\n); printf '%s\\n' $? > ${shellQuote(exitFile)}`
-          : effectiveCommand;
+        const paneCommand =
+          `tmux set-option status off; tmux pipe-pane ${shellQuote(`cat >> ${shellQuote(paneLog)}; : > ${shellQuote(drainedFile)}`)}; ` +
+          `( ${effectiveCommand}\n); printf '%s\\n' $? > ${shellQuote(exitFile)}`;
         const args = ['new-session', '-s', sessionName, paneCommand];
         let child;
         try {
-          child = interactive
-            ? spawnInteractiveTerminal('tmux', args, {
-                frameLog: {
-                  path: paneLog,
-                  start: offset,
-                  pipeCompletion: { exitFile, drainedFile },
-                },
-              })
-            : spawn('tmux', args, { stdio: 'inherit' });
+          child = spawnInteractiveTerminal('tmux', args, {
+            frameLog: {
+              path: paneLog,
+              start: offset,
+              pipeCompletion: { exitFile, drainedFile },
+            },
+          });
         } catch (error) {
-          if (exitDir) {
-            fs.rmSync(exitDir, { recursive: true, force: true });
-          }
+          fs.rmSync(exitDir, { recursive: true, force: true });
           throw error;
         }
 
         child.on('exit', (clientCode) => {
           let code = clientCode;
-          if (exitFile) {
-            try {
-              const status = Number.parseInt(
-                fs.readFileSync(exitFile, 'utf8'),
-                10
-              );
-              if (!Number.isNaN(status)) {
-                code = status;
-              }
-            } catch {
-              // The client may have detached while the pane was still running.
-            } finally {
-              fs.rmSync(exitDir, { recursive: true, force: true });
+          try {
+            const status = Number.parseInt(
+              fs.readFileSync(exitFile, 'utf8'),
+              10
+            );
+            if (!Number.isNaN(status)) {
+              code = status;
             }
+          } catch {
+            // The client may have detached while the pane was still running.
+          } finally {
+            fs.rmSync(exitDir, { recursive: true, force: true });
           }
           resolve({
             success: code === 0,

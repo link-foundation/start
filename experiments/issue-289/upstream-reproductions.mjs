@@ -105,7 +105,7 @@ function compareCommandStream(binary) {
   }
 }
 
-function verifyStackedScreen(binary, backends) {
+function verifyStackedScreen(binary, backends, endpoints = null) {
   const cwd = mkdtempSync(join(tmpdir(), 'start-289-stacked-screen-'));
   const command = binary ? [resolve(binary)] : [process.execPath, cli];
   const env = {
@@ -143,6 +143,7 @@ function verifyStackedScreen(binary, backends) {
       `(${backends.join(' ')})`,
       '--session',
       `(${sessions.join(' ')})`,
+      ...(endpoints ? ['--endpoint', `(${endpoints.join(' ')})`] : []),
       ...(docker
         ? ['--image', 'alpine:latest', '--env', `STACK_VALUE=${secret}`]
         : []),
@@ -168,6 +169,13 @@ function verifyStackedScreen(binary, backends) {
     assert.equal(result.exitCode, 7);
     assert.match(stdout, marker);
     assert.equal(stdout.match(/^│ start +/gm)?.length, backends.length);
+    if (endpoints) {
+      const entered = Array.from(
+        stdout.matchAll(/^│ start +[^\r\n]+\r*\n│\r*\n│ isolation ([^\r\n]+)/gm),
+        ([, backend]) => backend
+      );
+      assert.deepEqual(entered, backends);
+    }
     // A nested terminal can redraw earlier exit lines. Match the complete
     // footer and its own log path so each layer is counted once.
     const logs = Array.from(
@@ -195,8 +203,7 @@ function verifyStackedScreen(binary, backends) {
       for (const output of [
         stdout,
         result.stderr.toString(),
-        log,
-        childLog,
+        ...logs.map((path) => readFileSync(path, 'utf8')),
         JSON.stringify(record),
       ]) {
         assert.ok(!output.includes('stack test $value'));
@@ -207,11 +214,14 @@ function verifyStackedScreen(binary, backends) {
       if (session === '_') {
         continue;
       }
-      const cleanup =
-        backends[index] === 'docker'
-          ? ['docker', 'rm', '-f', session]
-          : ['screen', '-S', session, '-X', 'quit'];
-      Bun.spawnSync({ cmd: cleanup, cwd, env });
+      const cleanup = {
+        docker: ['docker', 'rm', '-f', session],
+        screen: ['screen', '-S', session, '-X', 'quit'],
+        tmux: ['tmux', 'kill-session', '-t', session],
+      }[backends[index]];
+      if (cleanup) {
+        Bun.spawnSync({ cmd: cleanup, cwd, env });
+      }
     }
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -464,6 +474,13 @@ switch (process.argv[2]) {
   case 'stacked-screen-nine':
     verifyStackedScreen(process.argv[3], Array(9).fill('screen'));
     break;
+  case 'stacked-mixed':
+    verifyStackedScreen(
+      process.argv[3],
+      ['screen', 'ssh', 'tmux', 'ssh', 'docker'],
+      ['_', 'start-stack-first', '_', 'start-stack-second', '_']
+    );
+    break;
   case 'formal-ai-preservation':
     reproduceFormalAiPreservation(process.argv.slice(3));
     break;
@@ -475,7 +492,7 @@ switch (process.argv[2]) {
     break;
   default:
     console.error(
-      'Choose codec-comments, bun-node-version, command-stream, formal-ai-preservation, linked-records, shadow-live-read, stacked-screen, stacked-screen-docker, or stacked-screen-nine.'
+      'Choose codec-comments, bun-node-version, command-stream, formal-ai-preservation, linked-records, shadow-live-read, stacked-screen, stacked-screen-docker, stacked-screen-nine, or stacked-mixed.'
     );
     process.exitCode = 2;
 }

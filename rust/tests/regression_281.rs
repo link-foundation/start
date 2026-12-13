@@ -45,6 +45,54 @@ fn detached_tmux_launch_recovers_from_a_dropped_server_connection() {
 }
 
 #[test]
+fn attached_tmux_waits_for_output_and_exit_without_a_caller_terminal() {
+    if !available("tmux", "-V") {
+        eprintln!("Skipping headless tmux probe: tmux unavailable");
+        return;
+    }
+    let root = tempfile::Builder::new()
+        .prefix("start-tmux-headless-")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_start"))
+        .args([
+            "-i",
+            "tmux",
+            "--",
+            "test -t 1 || exit 13; echo headless-tmux-child; exit 7",
+        ])
+        .env("START_APP_FOLDER", root.path().join("app"))
+        .env("START_LOG_DIR", root.path().join("logs"))
+        .env("START_DISABLE_AUTO_ISSUE", "1")
+        .env("START_DISABLE_LOG_UPLOAD", "1")
+        .env("TMUX_TMPDIR", root.path())
+        .env_remove("TMUX")
+        .output()
+        .unwrap();
+    let _ = Command::new("tmux")
+        .arg("kill-server")
+        .env("TMUX_TMPDIR", root.path())
+        .env_remove("TMUX")
+        .output();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.status.code(),
+        Some(7),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(stdout.lines().any(|line| line == "headless-tmux-child"));
+    let log_path = stdout
+        .lines()
+        .find_map(|line| line.strip_prefix("│ log ").map(str::trim))
+        .unwrap();
+    assert!(fs::read_to_string(log_path)
+        .unwrap()
+        .lines()
+        .any(|line| line == "headless-tmux-child"));
+}
+
+#[test]
 fn interactive_commands_preserve_viewport_input_and_final_frame() {
     if !available("python3", "--version") {
         eprintln!("Skipping PTY probe: python3 unavailable");

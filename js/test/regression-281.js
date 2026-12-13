@@ -2,6 +2,7 @@ import { describe, it, expect } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { formatKeptReason } from '../src/lib/detached-finalize.js';
 import { resolveExitReason } from '../src/lib/exit-reason.js';
@@ -253,3 +254,40 @@ describe('issue #280: interactive command in a real caller terminal', () => {
     );
   }
 });
+
+it.skipIf(!available('tmux', '-V'))(
+  'waits for attached tmux output and exit status without a caller terminal',
+  () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-tmux-headless-'));
+    const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
+    const { TMUX: _tmux, ...host } = process.env;
+    const env = {
+      ...host,
+      START_APP_FOLDER: path.join(root, 'app'),
+      START_LOG_DIR: path.join(root, 'logs'),
+      START_DISABLE_AUTO_ISSUE: '1',
+      START_DISABLE_LOG_UPLOAD: '1',
+      TMUX_TMPDIR: root,
+    };
+    try {
+      const { status, stdout, stderr } = spawnSync(
+        process.execPath,
+        [
+          cli,
+          '-i',
+          'tmux',
+          '--',
+          'test -t 1 || exit 13; echo headless-tmux-child; exit 7',
+        ],
+        { encoding: 'utf8', env }
+      );
+      assert.equal(status, 7, stdout + stderr);
+      assert.match(stdout, /^headless-tmux-child\r?$/m);
+      const [, log] = stdout.match(/^│ log +(.+)$/m);
+      assert.match(fs.readFileSync(log, 'utf8'), /^headless-tmux-child\r?$/m);
+    } finally {
+      spawnSync('tmux', ['kill-server'], { env, stdio: 'ignore' });
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  }
+);
