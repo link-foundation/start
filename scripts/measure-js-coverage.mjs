@@ -98,9 +98,13 @@ try {
     workDir,
     createInstrumenter({ compact: false })
   );
-  const preload = new URL('./js-coverage-preload.mjs', import.meta.url).href;
-  const testPreload = new URL('./js-test-coverage-preload.mjs', import.meta.url)
-    .href;
+  const preload = join(import.meta.dir, 'js-coverage-preload.mjs');
+  const testPreload = join(import.meta.dir, 'js-test-coverage-preload.mjs');
+  // Bun's Windows preload resolver accepts paths. Quote the full option so
+  // BUN_OPTIONS passes it as one argument even in checkouts with spaces.
+  const childPreload = JSON.stringify(
+    `--preload=${process.platform === 'win32' ? preload.replaceAll('\\', '/') : preload}`
+  );
   const testRunner = join(import.meta.dir, 'run-js-tests.mjs');
   const result = spawnSync(
     process.execPath,
@@ -111,7 +115,7 @@ try {
       env: {
         ...process.env,
         BUN_START_COVERAGE_DIR: workDir,
-        BUN_OPTIONS: [process.env.BUN_OPTIONS, `--preload=${preload}`]
+        BUN_OPTIONS: [process.env.BUN_OPTIONS, childPreload]
           .filter(Boolean)
           .join(' '),
       },
