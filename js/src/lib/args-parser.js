@@ -29,6 +29,7 @@
  * --shell <shell>                  Shell to use in isolation environments: auto, bash, zsh, sh (default: auto)
  * --use-command-stream             Use command-stream library for command execution (experimental)
  * --use-formal-ai                  Perform a natural-language request through Formal AI (experimental)
+ * --shadow                         Mirror the task through configured shadow targets (issue #284)
  * --verbose                        Enable verbose/debug output (sets START_VERBOSE=1)
  * --status <uuid>                  Show status of a previous command execution by UUID
  * --list [--running]               List all (or only running) tracked command executions
@@ -226,6 +227,7 @@ function parseArgs(args) {
     shell: 'auto', // Shell to use in isolation environments: auto, bash, zsh, sh
     useCommandStream: false, // Use command-stream library for command execution
     useFormalAi: false, // Natural-language request performed through Formal AI (issue #255)
+    shadow: false, // Mirror the task through configured shadow targets (issue #284)
     ...createQueryOptionDefaults(),
     ...snapshotResumeOptions.createSnapshotOptionDefaults(),
     ...launchIdentityOptions.createLaunchIdentityOptionDefaults(),
@@ -573,6 +575,12 @@ function parseOption(args, index, options) {
 
   if (arg === '--use-formal-ai') {
     options.useFormalAi = true;
+    return 1;
+  }
+
+  // --shadow (mirror the task through configured shadow targets, issue #284)
+  if (arg === '--shadow') {
+    options.shadow = true;
     return 1;
   }
 
