@@ -28,15 +28,20 @@ async function maybeRunShadowMode(options) {
     note = () => {},
     report = () => {},
   } = options;
-  const config = loadShadowConfig();
-  if (!wrapperOptions.shadow && !config.enabled) {
+  try {
+    const config = loadShadowConfig();
+    if (!wrapperOptions.shadow && !config.enabled) {
+      return false;
+    }
+    const summary = await runShadowMode({ request, config, note });
+    report(
+      `[shadow] logged ${summary.results.length} target(s) into ${summary.taskDir}`
+    );
+    return summary.results.length > 0;
+  } catch (error) {
+    note(`[shadow] could not save logs: ${error.message}`);
     return false;
   }
-  const summary = await runShadowMode({ request, config, note });
-  report(
-    `[shadow] logged ${summary.results.length} target(s) into ${summary.taskDir}`
-  );
-  return true;
 }
 
 module.exports = { maybeRunShadowMode };

@@ -1,7 +1,6 @@
 {
   "schemaVersion": 1,
-  "policy": "JavaScript first; a feature lands with JavaScript evidence first and its Rust parity evidence follows (tracked by rustParityBacklog while pending).",
-  "rustParityBacklog": "https://github.com/link-foundation/start/issues/286",
+  "policy": "JavaScript first; feature changes require implementation or behavioral test evidence in both languages.",
   "features": [
     {
       "id": "shadow-mode",
@@ -11,11 +10,104 @@
           "js/src/lib/shadow-mode.js",
           "js/src/lib/shadow-cli.js"
         ],
-        "tests": ["js/test/shadow-config.js", "js/test/shadow-mode.js"]
+        "tests": [
+          "js/test/shadow-config.js",
+          "js/test/shadow-mode.js",
+          "js/test/regression-286.js"
+        ]
       },
-      "rustParity": {
-        "status": "pending",
-        "trackedBy": "https://github.com/link-foundation/start/issues/286"
+      "rust": {
+        "implementation": [
+          "rust/src/lib/shadow_config.rs",
+          "rust/src/lib/shadow_mode.rs",
+          "rust/src/lib/shadow_cli.rs"
+        ],
+        "tests": ["rust/tests/regression_286.rs"]
+      },
+      "manualRust": [
+        {
+          "path": "rust/src/lib/shadow_config.rs",
+          "reason": "Uses native filesystem and environment adapters, JSON parsing and dynamic configuration values, and Set-based target filtering.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/212",
+            "https://github.com/link-foundation/meta-language/issues/210"
+          ]
+        },
+        {
+          "path": "rust/src/lib/shadow_mode.rs",
+          "reason": "Uses native filesystem operations for exclusive prompt publication, native fetch with abort and response streams, and regex-based folder naming.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/223",
+            "https://github.com/link-foundation/meta-language/issues/211"
+          ]
+        },
+        {
+          "path": "rust/src/lib/shadow_cli.rs",
+          "reason": "Native CLI adapter for async completion and callback-based logging around the existing command.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/223",
+            "https://github.com/link-foundation/meta-language/issues/207"
+          ]
+        }
+      ],
+      "translationBlockers": [
+        {
+          "construct": "CommonJS and native filesystem adapters",
+          "source": "js/src/lib/shadow-config.js",
+          "line": 14,
+          "issue": "https://github.com/link-foundation/meta-language/issues/222"
+        },
+        {
+          "construct": "JSON parsing and exceptions",
+          "source": "js/src/lib/shadow-config.js",
+          "line": 93,
+          "issue": "https://github.com/link-foundation/meta-language/issues/212"
+        },
+        {
+          "construct": "Set-based target filtering",
+          "source": "js/src/lib/shadow-config.js",
+          "line": 81,
+          "issue": "https://github.com/link-foundation/meta-language/issues/210"
+        },
+        {
+          "construct": "Native fetch",
+          "source": "js/src/lib/shadow-mode.js",
+          "line": 139,
+          "issue": "https://github.com/link-foundation/meta-language/issues/222"
+        },
+        {
+          "construct": "Filesystem link for exclusive publication",
+          "source": "js/src/lib/shadow-mode.js",
+          "line": 220,
+          "issue": "https://github.com/link-foundation/meta-language/issues/222"
+        },
+        {
+          "construct": "Async HTTP and AbortController timeout",
+          "source": "js/src/lib/shadow-mode.js",
+          "line": 133,
+          "issue": "https://github.com/link-foundation/meta-language/issues/223"
+        },
+        {
+          "construct": "Regex-based task names",
+          "source": "js/src/lib/shadow-mode.js",
+          "line": 66,
+          "issue": "https://github.com/link-foundation/meta-language/issues/211"
+        },
+        {
+          "construct": "Async CLI wrapper with note and report callbacks",
+          "source": "js/src/lib/shadow-cli.js",
+          "line": 24,
+          "issue": "https://github.com/link-foundation/meta-language/issues/207"
+        }
+      ],
+      "golden": {
+        "fixture": "parity/fixtures/contracts.json",
+        "section": "shadow-mode",
+        "javascriptTest": "js/test/regression-286.js",
+        "rustTest": "rust/tests/regression_286.rs"
       }
     },
     {

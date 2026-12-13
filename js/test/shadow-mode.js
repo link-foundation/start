@@ -145,7 +145,7 @@ describe('shadow-mode runShadowMode', () => {
     expect(second.reused).toBe(true);
     expect(second.taskDir).toBe(first.taskDir);
     const qwenLogs = fs.readdirSync(path.join(second.taskDir, 'qwen'));
-    expect(qwenLogs.length).toBeGreaterThanOrEqual(1);
+    expect(qwenLogs).toHaveLength(2);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 });

@@ -75,9 +75,11 @@ function parseTargets(value, fallback) {
   }
   const list = Array.isArray(value) ? value : String(value).split(/[,\s]+/);
   const targets = list
-    .map((target) => String(target).trim().toLowerCase())
-    .filter((target) => target.length > 0);
-  const known = targets.filter((target) => KNOWN_TARGETS.includes(target));
+    .filter((target) => typeof target === 'string')
+    .map((target) => target.trim().toLowerCase());
+  const known = [
+    ...new Set(targets.filter((target) => KNOWN_TARGETS.includes(target))),
+  ];
   return known.length > 0 ? known : fallback;
 }
 
@@ -109,6 +111,10 @@ function readFileConfig(file) {
  */
 function loadShadowConfig(env = process.env) {
   const fileConfig = readFileConfig(configFilePath(env));
+  const setting = (key, fileKey) =>
+    env[key] ||
+    (typeof fileConfig[fileKey] === 'string' && fileConfig[fileKey]) ||
+    null;
   return {
     enabled: parseEnabled(
       env.START_SHADOW_MODE,
@@ -118,12 +124,13 @@ function loadShadowConfig(env = process.env) {
       env.START_SHADOW_TARGETS,
       parseTargets(fileConfig.targets, DEFAULT_TARGETS)
     ),
-    logDir: env.START_SHADOW_LOG_DIR || fileConfig.logDir || null,
-    prDir: env.START_SHADOW_PR_DIR || fileConfig.prDir || null,
-    formalAiBaseUrl:
-      env.START_SHADOW_FORMAL_AI_BASE_URL || fileConfig.formalAiBaseUrl || null,
-    qwenBaseUrl:
-      env.START_SHADOW_QWEN_BASE_URL || fileConfig.qwenBaseUrl || null,
+    logDir: setting('START_SHADOW_LOG_DIR', 'logDir'),
+    prDir: setting('START_SHADOW_PR_DIR', 'prDir'),
+    formalAiBaseUrl: setting(
+      'START_SHADOW_FORMAL_AI_BASE_URL',
+      'formalAiBaseUrl'
+    ),
+    qwenBaseUrl: setting('START_SHADOW_QWEN_BASE_URL', 'qwenBaseUrl'),
   };
 }
 

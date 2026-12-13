@@ -12,11 +12,12 @@
 
 const fs = require('fs');
 const path = require('path');
+const { randomUUID } = require('crypto');
 
 const { AbortController, setTimeout, clearTimeout } = globalThis;
 
 const DEFAULT_CHAT_PATH = '/chat/completions';
-const DEFAULT_MODEL = 'formal-ai';
+const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MIN_SLUG_LENGTH = 3;
 const SHORT_NAME_MARKER = '-_-';
 
@@ -43,10 +44,12 @@ function fileStamp() {
  * @returns {string}
  */
 function resolveLogDir(config, cwd) {
-  if (config.logDir) {
-    return config.logDir;
+  if (config.prDir && (!config.logDir || !path.isAbsolute(config.logDir))) {
+    return config.logDir
+      ? path.join(config.prDir, config.logDir)
+      : config.prDir;
   }
-  return path.join(cwd, '.start-shadow');
+  return config.logDir || path.join(cwd, '.start-shadow');
 }
 
 /**
@@ -66,6 +69,9 @@ function slugifyRequest(request) {
     .replace(/-+$/g, '');
   if (slug.length === 0) {
     return 'task';
+  }
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(slug)) {
+    return `task-${slug}`;
   }
   if (slug.length < MIN_SLUG_LENGTH) {
     const mid = Math.ceil(slug.length / 2);
@@ -116,14 +122,15 @@ function targetBaseUrl(target, config) {
 }
 
 /**
- * POST one chat completion to a target endpoint, bounded and sanitized.
+ * POST one chat completion to a target endpoint with a time and size limit.
  * @param {string} baseUrl - Target base URL
+ * @param {string} target - Target model
  * @param {string} request - Task text
  * @param {object} [options] - Options
  * @param {number} [options.timeoutMs] - Request time limit
  * @returns {Promise<object>} Receipt {ok, status, body, error}
  */
-async function postChatCompletion(baseUrl, request, options = {}) {
+async function postChatCompletion(baseUrl, target, request, options = {}) {
   const { timeoutMs = 30000 } = options;
   const url = `${baseUrl.replace(/\/+$/, '')}${DEFAULT_CHAT_PATH}`;
   const controller = new AbortController();
@@ -133,12 +140,24 @@ async function postChatCompletion(baseUrl, request, options = {}) {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: DEFAULT_MODEL,
+        model: target,
         messages: [{ role: 'user', content: request }],
       }),
       signal: controller.signal,
     });
-    const body = await response.text();
+    const chunks = [];
+    let bytes = 0;
+    if (response.body) {
+      for await (const chunk of response.body) {
+        bytes += chunk.length;
+        if (bytes > MAX_RESPONSE_BYTES) {
+          controller.abort();
+          throw new Error('response too large');
+        }
+        chunks.push(chunk);
+      }
+    }
+    const body = new globalThis.TextDecoder().decode(Buffer.concat(chunks));
     return { ok: response.ok, status: response.status, body, error: null };
   } catch (error) {
     return { ok: false, status: null, body: '', error: error.message };
@@ -163,14 +182,63 @@ function resolveTaskDir(logDir, request) {
   for (;;) {
     const dir = path.join(logDir, name);
     const promptFile = path.join(dir, 'prompt.md');
-    if (!fs.existsSync(promptFile)) {
-      return { dir, name, reused: false };
-    }
-    if (fs.readFileSync(promptFile, 'utf8') === markdown) {
-      return { dir, name, reused: true };
+    try {
+      const prompt = fs.lstatSync(promptFile, { throwIfNoEntry: false });
+      if (!prompt) {
+        return { dir, name, reused: false };
+      }
+      if (prompt.isFile() && fs.readFileSync(promptFile, 'utf8') === markdown) {
+        return { dir, name, reused: true };
+      }
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        return { dir, name, reused: false };
+      }
+      if (error.code !== 'ENOTDIR') {
+        throw error;
+      }
+      // Only a collision at this candidate can be resolved with a suffix.
+      fs.lstatSync(dir);
     }
     name = `${base}-${n}`;
     n += 1;
+  }
+}
+
+function publishNewFile(destination, text) {
+  const temporary = path.join(
+    path.dirname(destination),
+    `.${randomUUID()}.tmp`
+  );
+  const fd = fs.openSync(temporary, 'wx');
+  try {
+    try {
+      fs.writeFileSync(fd, text);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fs.linkSync(temporary, destination);
+  } finally {
+    fs.unlinkSync(temporary);
+  }
+}
+
+// Publish a complete prompt without replacing another process's claim.
+function claimTaskDir(logDir, request) {
+  for (;;) {
+    const task = resolveTaskDir(logDir, request);
+    if (task.reused) {
+      return task;
+    }
+    fs.mkdirSync(task.dir, { recursive: true });
+    try {
+      publishNewFile(path.join(task.dir, 'prompt.md'), promptMarkdown(request));
+      return task;
+    } catch (error) {
+      if (error.code !== 'EEXIST') {
+        throw error;
+      }
+    }
   }
 }
 
@@ -191,58 +259,62 @@ async function runShadowMode(options) {
     dir: taskDir,
     name: taskName,
     reused,
-  } = resolveTaskDir(logDir, request);
-  fs.mkdirSync(taskDir, { recursive: true });
-  const promptFile = path.join(taskDir, 'prompt.md');
-  if (!reused) {
-    fs.writeFileSync(promptFile, promptMarkdown(request));
-  }
+  } = claimTaskDir(logDir, request);
   const startedAt = timestamp();
-  const stamp = fileStamp();
+  const stamp = `${fileStamp()}-${randomUUID()}`;
+
+  const settled = await Promise.allSettled(
+    config.targets.map(async (target) => {
+      const baseUrl = targetBaseUrl(target, config);
+      const targetDir = path.join(taskDir, target);
+      fs.mkdirSync(targetDir, { recursive: true });
+      const logPath = path.join(targetDir, `${stamp}.log`);
+      const lines = [
+        '=== Start Command Shadow Log ===',
+        `Timestamp: ${startedAt}`,
+        `Task: ${taskName}`,
+        `Target: ${target}`,
+        `Request: ${request}`,
+        `Endpoint: ${baseUrl || '(not configured)'}`,
+        '='.repeat(50),
+        '',
+      ];
+
+      let receipt = {
+        ok: false,
+        status: null,
+        body: '',
+        error: 'endpoint not configured',
+      };
+      if (baseUrl) {
+        note(`[shadow] ${target}: ${baseUrl}`);
+        receipt = await postChatCompletion(baseUrl, target, request, options);
+      }
+
+      lines.push(
+        receipt.error ? `Error: ${receipt.error}` : `Status: ${receipt.status}`
+      );
+      if (receipt.body) {
+        lines.push('', receipt.body);
+      }
+      lines.push('', '='.repeat(50), `Finished: ${timestamp()}`);
+      publishNewFile(logPath, `${lines.join('\n')}\n`);
+      return {
+        target,
+        ok: receipt.ok,
+        logPath,
+        status: receipt.status,
+        error: receipt.error,
+      };
+    })
+  );
   const results = [];
-
-  for (const target of config.targets) {
-    const baseUrl = targetBaseUrl(target, config);
-    const targetDir = path.join(taskDir, target);
-    fs.mkdirSync(targetDir, { recursive: true });
-    const logPath = path.join(targetDir, `${stamp}.log`);
-    const lines = [
-      '=== Start Command Shadow Log ===',
-      `Timestamp: ${startedAt}`,
-      `Task: ${taskName}`,
-      `Target: ${target}`,
-      `Request: ${request}`,
-      `Endpoint: ${baseUrl || '(not configured)'}`,
-      '='.repeat(50),
-      '',
-    ];
-
-    let receipt = {
-      ok: false,
-      status: null,
-      body: '',
-      error: 'endpoint not configured',
-    };
-    if (baseUrl) {
-      note(`[shadow] ${target}: ${baseUrl}`);
-      receipt = await postChatCompletion(baseUrl, request, options);
+  for (const result of settled) {
+    if (result.status === 'fulfilled') {
+      results.push(result.value);
+    } else {
+      note(`[shadow] could not write target log: ${result.reason.message}`);
     }
-
-    lines.push(
-      receipt.error ? `Error: ${receipt.error}` : `Status: ${receipt.status}`
-    );
-    if (receipt.body) {
-      lines.push('', receipt.body);
-    }
-    lines.push('', '='.repeat(50), `Finished: ${timestamp()}`);
-    fs.writeFileSync(logPath, `${lines.join('\n')}\n`);
-    results.push({
-      target,
-      ok: receipt.ok,
-      logPath,
-      status: receipt.status,
-      error: receipt.error,
-    });
   }
 
   return { logDir, taskDir, taskName, reused, results };

@@ -30,6 +30,7 @@ uuid = { version = "1.29.3", features = ["v4"] }
 lino-objects-codec = "1.1.1"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
+ureq = { version = "3.6.0", default-features = false, features = ["gzip", "native-tls-no-default"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"

@@ -199,7 +199,7 @@ if (!isQueryMode && (!parsedCommand || parsedCommand.trim() === '')) {
 let command = parsedCommand;
 let substitutionResult = null;
 
-// A --use-formal-ai request is only ever read by Formal AI (issue #255).
+// A --use-formal-ai request bypasses shell execution and substitutions.
 const useFormalAi = wrapperOptions.useFormalAi;
 if (!config.disableSubstitutions && !useFormalAi && parsedCommand?.trim()) {
   substitutionResult = processCommand(parsedCommand, {
@@ -225,6 +225,12 @@ const useCommandStream =
 const sessionId = wrapperOptions.sessionId || generateUUID();
 // How this launch uses its execution id (issue #229), set before dispatch
 let launch = null;
+let shadowCompletion;
+
+async function finishCommand(exitCode) {
+  await shadowCompletion;
+  process.exit(exitCode);
+}
 
 // Main execution
 (async () => {
@@ -235,17 +241,6 @@ let launch = null;
     });
     process.exit(queryExitCode === null ? 0 : queryExitCode);
   }
-
-  // Shadow mode (issue #284): mirror the task through configured shadow targets.
-  // Mirroring only logs the task (prompt.md plus a log per target); the real
-  // command still runs below, so the shell-command contract is preserved.
-  const shadowRequest = parsedArgs.rawCommand.join(' ');
-  await maybeRunShadowMode({
-    wrapperOptions,
-    request: shadowRequest,
-    note: (message) => console.error(message),
-    report: (message) => console.log(message),
-  });
 
   // An explicit --session-id must not overwrite a tracked execution (#229).
   try {
@@ -259,11 +254,20 @@ let launch = null;
     console.error(`Error: ${error.message}`);
     process.exit(1);
   }
+
+  if (!launch.nested) {
+    shadowCompletion = maybeRunShadowMode({
+      wrapperOptions,
+      request: parsedArgs.rawCommand.join(' '),
+      note: (message) => console.error(message),
+      report: (message) => console.log(message),
+    });
+  }
   if (useFormalAi) {
     const { requestText, runFormalAiCli } = require('../lib/formal-ai-cli');
     const request = requestText(parsedArgs.rawCommand);
     const store = getExecutionStore();
-    process.exit(
+    return finishCommand(
       await runFormalAiCli({ request, sessionId, launch, store, config })
     );
   }
@@ -351,7 +355,7 @@ async function runWithIsolation(
       console.error(
         'Configure NOPASSWD in sudoers or run with appropriate permissions.'
       );
-      process.exit(1);
+      return finishCommand(1);
     }
 
     // Get current user groups to show what will be inherited
@@ -373,7 +377,7 @@ async function runWithIsolation(
       console.error(
         `Error: Failed to create isolated user: ${userResult.message}`
       );
-      process.exit(1);
+      return finishCommand(1);
     }
 
     createdUser = userResult.username;
@@ -467,7 +471,7 @@ async function runWithIsolation(
       if (err instanceof launchIdentity.LaunchRefusedError) {
         console.error(`Error: ${err.message}`);
         currentExecutionRecord = null;
-        process.exit(1);
+        return finishCommand(1);
       }
       console.error(
         JSON.stringify({
@@ -478,8 +482,7 @@ async function runWithIsolation(
         })
       );
       currentExecutionRecord = null;
-      process.exitCode = 1;
-      return 1;
+      return finishCommand(1);
     }
   }
 
@@ -599,8 +602,7 @@ async function runWithIsolation(
           )
         );
         currentExecutionRecord = null;
-        process.exitCode = 1;
-        return 1;
+        return finishCommand(1);
       }
       console.error(
         `[Tracking] Could not update execution record: ${err.message}`
@@ -642,7 +644,7 @@ async function runWithIsolation(
     })
   );
 
-  process.exit(exitCode);
+  return finishCommand(exitCode);
 }
 
 /**
@@ -749,7 +751,7 @@ async function runDirect(cmd, sessionId) {
     if (exitCode !== 0) {
       await handleFailure(config, commandName, cmd, exitCode, logFilePath);
     }
-    process.exit(exitCode);
+    return finishCommand(exitCode);
   };
 
   // Error callback
@@ -768,7 +770,7 @@ async function runDirect(cmd, sessionId) {
       })
     );
     await handleFailure(config, commandName, cmd, 1, logFilePath);
-    process.exit(1);
+    return finishCommand(1);
   };
 
   // Use Bun.spawn when running on Bun for reliable event handling on macOS
@@ -980,5 +982,5 @@ async function runDirectWithCommandStream(
     await handleFailure(config, commandName, cmd, exitCode, logFilePath);
   }
 
-  process.exit(exitCode);
+  return finishCommand(exitCode);
 }

@@ -1,6 +1,105 @@
 {
   "schemaVersion": 1,
+  "shadow-mode": {
+    "argv": [
+      "cat fixture.txt; cat fixture.txt > observed.txt"
+    ],
+    "fileContents": "shadow-read-fixture",
+    "taskName": "cat-fixture-txt-cat-fixture-txt-observed-txt",
+    "endpoints": {
+      "formal-ai": {
+        "status": 503,
+        "body": "formal-ai fixture receipt"
+      },
+      "qwen": {
+        "status": 200,
+        "body": "qwen fixture receipt"
+      }
+    },
+    "cases": [
+      {
+        "name": "environment disables an enabled file",
+        "enabled": true,
+        "mode": "0",
+        "expectedTargets": [],
+        "expectedRoot": "pr"
+      },
+      {
+        "name": "environment enables Formal AI and overrides the file targets",
+        "enabled": false,
+        "mode": " yes ",
+        "targets": [
+          "qwen"
+        ],
+        "envTargets": " unknown, Formal-AI ",
+        "logDir": "receipts",
+        "expectedTargets": [
+          "formal-ai"
+        ],
+        "expectedRoot": "pr/receipts"
+      },
+      {
+        "name": "CLI override enables Qwen only",
+        "enabled": true,
+        "mode": "no",
+        "flag": true,
+        "targets": [
+          "QWEN",
+          "qwen",
+          "unknown"
+        ],
+        "expectedTargets": [
+          "qwen"
+        ],
+        "expectedRoot": "pr"
+      },
+      {
+        "name": "enabled file defaults to both and uses a standalone log directory",
+        "enabled": true,
+        "envTargets": "unknown",
+        "standalone": true,
+        "logDir": "receipts",
+        "expectedTargets": [
+          "formal-ai",
+          "qwen"
+        ],
+        "expectedRoot": "receipts"
+      }
+    ]
+  },
   "cli-parsing": [
+    {
+      "name": "shadow wrapper flag",
+      "argv": [
+        "--shadow",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "command": "echo hello",
+      "rawCommand": [
+        "echo",
+        "hello"
+      ],
+      "options": {
+        "shadow": true
+      }
+    },
+    {
+      "name": "shadow as a command argument",
+      "argv": [
+        "echo",
+        "--shadow"
+      ],
+      "command": "echo --shadow",
+      "rawCommand": [
+        "echo",
+        "--shadow"
+      ],
+      "options": {
+        "shadow": false
+      }
+    },
     {
       "name": "plain argv",
       "argv": [

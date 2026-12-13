@@ -22,59 +22,21 @@ export function withoutRetranslations(changed, generated = []) {
   );
   return changed.filter((path) => !retranslated.has(path));
 }
-/**
- * JavaScript first: a feature may land with JavaScript evidence alone when its
- * Rust parity is tracked as debt (`rustParity.status === 'pending'`, or a
- * repo-level `rustParityBacklog` issue). Without either, the two languages must
- * change together. The `backlog` argument is opt-in, so the default coupling is
- * unchanged for callers that do not pass it.
- */
-export function checkFeatureChanges(
-  features,
-  changed,
-  generated = [],
-  backlog = null
-) {
+export function checkFeatureChanges(features, changed, generated = []) {
   changed = withoutRetranslations(changed, generated);
   const errors = [];
   for (const feature of features) {
-    if (feature.rustParity?.status === 'pending') {
-      continue;
-    }
     const touches = (side) =>
       [...feature[side].implementation, ...feature[side].tests].some((path) =>
         changed.includes(path)
       );
-    if (touches('javascript') !== touches('rust') && !backlog) {
+    if (touches('javascript') !== touches('rust')) {
       errors.push(
         `${feature.id}: change the JavaScript and Rust implementations or behavioral tests together`
       );
     }
   }
   return errors;
-}
-
-/**
- * Features whose JavaScript and Rust did not change together — the Rust parity
- * debt a JavaScript-first change leaves behind, reported (not failed) when a
- * backlog issue tracks it.
- */
-export function pendingRustParity(features, changed, generated = []) {
-  changed = withoutRetranslations(changed, generated);
-  const debt = [];
-  for (const feature of features) {
-    if (feature.rustParity?.status === 'pending') {
-      continue;
-    }
-    const touches = (side) =>
-      [...feature[side].implementation, ...feature[side].tests].some((path) =>
-        changed.includes(path)
-      );
-    if (touches('javascript') !== touches('rust')) {
-      debt.push(feature.id);
-    }
-  }
-  return debt;
 }
 /**
  * A regression test written in both languages guards one feature, so both
@@ -133,24 +95,7 @@ export function validateManifest(manifest) {
       errors.push(`Missing or duplicated feature id: ${feature.id}`);
     }
     ids.add(feature.id);
-    const pendingRust = feature.rustParity?.status === 'pending';
-    if (feature.rustParity && !pendingRust) {
-      errors.push(`${feature.id}: rustParity status must be "pending"`);
-    }
-    if (
-      feature.rustParity &&
-      !/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+$/.test(
-        feature.rustParity.trackedBy || ''
-      )
-    ) {
-      errors.push(
-        `${feature.id}: rustParity requires a trackedBy GitHub issue URL`
-      );
-    }
     for (const side of ['javascript', 'rust']) {
-      if (side === 'rust' && pendingRust) {
-        continue;
-      }
       for (const kind of ['implementation', 'tests']) {
         const paths = feature[side]?.[kind];
         if (!Array.isArray(paths) || !paths.length) {
@@ -236,22 +181,7 @@ if (resolve(process.argv[1] || '') === fileURLToPath(import.meta.url)) {
     const { generated } = JSON.parse(
       readFileSync(resolve(root, 'parity/translation.json'))
     );
-    errors.push(
-      ...checkFeatureChanges(
-        manifest.features,
-        changed,
-        generated,
-        manifest.rustParityBacklog || null
-      )
-    );
-    if (manifest.rustParityBacklog) {
-      const debt = pendingRustParity(manifest.features, changed, generated);
-      if (debt.length) {
-        console.log(
-          `JavaScript-first: Rust parity pending for ${debt.join(', ')} (tracked by ${manifest.rustParityBacklog})`
-        );
-      }
-    }
+    errors.push(...checkFeatureChanges(manifest.features, changed, generated));
   }
   for (const error of errors) {
     console.error(`::error::${error}`);
