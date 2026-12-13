@@ -139,7 +139,7 @@ export function verifyPipeExamples({ context, cli, assertReferenceExists }) {
     [
       pipes,
       `curl -s https://api.example.com/data | jq '.items' | $ handler`,
-      /^fixture handler\n\[\n  "first",\n  "second"\n\]$/m,
+      /^fixture handler\n\[\n {2}"first",\n {2}"second"\n\]$/m,
     ],
     [
       pipes,
