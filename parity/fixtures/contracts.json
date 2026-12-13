@@ -61,6 +61,7 @@
       {
         "name": "a malformed Links Notation file falls back to defaults",
         "config": "shadow:\n  enabled true extra\n",
+        "verbose": true,
         "expectedTargets": [],
         "expectedRoot": ".start-shadow"
       },

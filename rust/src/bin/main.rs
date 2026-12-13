@@ -238,12 +238,7 @@ fn main() {
         process::exit(1);
     }
 
-    let shadow = start_shadow(
-        wrapper_options.shadow,
-        launch.nested,
-        config.verbose,
-        &parsed.raw_command,
-    );
+    let shadow = start_shadow(wrapper_options.shadow, launch.nested, &parsed.raw_command);
 
     // A --use-formal-ai request bypasses shell execution and substitutions.
     if wrapper_options.use_formal_ai {

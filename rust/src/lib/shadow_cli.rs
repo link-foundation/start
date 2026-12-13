@@ -12,16 +12,11 @@ pub struct ShadowWorker {
 }
 
 /// Start an optional mirror alongside the caller's command.
-pub fn start_shadow(
-    force: bool,
-    nested: bool,
-    verbose: bool,
-    raw_command: &[String],
-) -> Option<ShadowWorker> {
+pub fn start_shadow(force: bool, nested: bool, raw_command: &[String]) -> Option<ShadowWorker> {
     if nested {
         return None;
     }
-    let config = ShadowConfig::load(verbose);
+    let config = ShadowConfig::load();
     if !force && !config.enabled {
         return None;
     }

@@ -94,10 +94,16 @@ for (const fixture of fixtures.cases) {
       if (fixture.envTargets) {
         env.START_SHADOW_TARGETS = fixture.envTargets;
       }
+      if (fixture.verbose) {
+        env.START_VERBOSE = '1';
+      }
       const args = fixture.flag ? ['--shadow'] : [];
       const result = await run(root, env, [...args, '--', ...fixtures.argv]);
       expect(result.status).toBe(0);
       expect(result.stdout).toContain(fixtures.fileContents);
+      expect(result.stderr.includes('[shadow] invalid shadow.lino')).toBe(
+        fixture.verbose === true
+      );
       expect(fs.existsSync(observed)).toBe(true);
       const taskDir = path.join(root, fixture.expectedRoot, fixtures.taskName);
       const request = fixtures.argv.join(' ');

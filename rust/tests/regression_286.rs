@@ -157,6 +157,9 @@ fn shadow_cli_matches_shared_contract() {
         if let Some(targets) = case["envTargets"].as_str() {
             start.env("START_SHADOW_TARGETS", targets);
         }
+        if case["verbose"] == true {
+            start.env("START_VERBOSE", "1");
+        }
         if case["flag"] == true {
             start.arg("--shadow");
         }
@@ -170,6 +173,11 @@ fn shadow_cli_matches_shared_contract() {
         );
         assert!(
             String::from_utf8_lossy(&output.stdout).contains(contents),
+            "{name}"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr).contains("[shadow] invalid shadow.lino"),
+            case["verbose"] == true,
             "{name}"
         );
         assert!(observed.exists(), "{name}");
@@ -213,6 +221,11 @@ fn shadow_cli_matches_shared_contract() {
             );
         }
     }
+}
+
+#[test]
+fn shadow_library_skips_a_nested_command() {
+    assert!(start_command::shadow_cli::start_shadow(true, true, &[]).is_none());
 }
 
 #[test]

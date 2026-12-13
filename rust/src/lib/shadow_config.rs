@@ -109,7 +109,8 @@ fn read_config(path: &std::path::Path, verbose: bool) -> HashMap<String, LiNo<St
 }
 
 impl ShadowConfig {
-    pub(crate) fn load(verbose: bool) -> Self {
+    pub(crate) fn load() -> Self {
+        let verbose = env::var("START_VERBOSE").is_ok_and(|value| value == "1" || value == "true");
         let env_text = |name| env::var(name).ok().filter(|value| !value.is_empty());
         let config_path = env::var_os("XDG_CONFIG_HOME")
             .filter(|value| !value.is_empty())
