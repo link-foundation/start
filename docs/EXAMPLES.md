@@ -95,7 +95,10 @@ that the resulting record is available in JSON and Links Notation.
 
 Run the Docker examples with `--docker-default-image`, `--docker-box-js`,
 `--docker-box` (both Box images), or `--docker-resource-controls` on a host with
-Docker and the required images or resource controllers. With a qualified
+Docker and the required images or resource controllers. On Linux, run
+`--isolation-lifecycle` with Screen, tmux, and Docker to check cleanup and
+`--keep-alive`. Run `--named-screen-status` to check the execution record
+before and after a named Screen command exits. With a qualified
 runtime configured as described in
 [Formal AI mode](formal-ai.md), `--formal-ai-list` runs the documented listing
 example, compares it with `ls -1A`, and verifies that the fixture is unchanged.

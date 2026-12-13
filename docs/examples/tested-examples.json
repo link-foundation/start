@@ -30,6 +30,18 @@
     ["--continues", "nightly", "--", "npm", "test"],
     ["--status", "nightly"]
   ],
+  "isolationLifecycle": [
+    {
+      "argv": ["-i", "screen", "-d", "--", "echo", "hello"],
+      "reference": "$ -i screen -d -- echo \"hello\"",
+      "message": "will exit automatically after command completes."
+    },
+    {
+      "argv": ["-i", "screen", "-d", "-k", "--", "echo", "hello"],
+      "reference": "$ -i screen -d -k -- echo \"hello\"",
+      "message": "will stay alive after command completes."
+    }
+  ],
   "examples": [
     {
       "id": "direct-echo",

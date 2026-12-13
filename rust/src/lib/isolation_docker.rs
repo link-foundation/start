@@ -96,6 +96,10 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
         if !needs_network_setup {
             args.push("-d");
         }
+        if options.keep_alive {
+            // The retained shell needs an open stdin and a terminal after the command exits.
+            args.extend(["-i", "-t"]);
+        }
         args.extend(["--name", &container_name]);
 
         if let Some(ref user) = options.user {

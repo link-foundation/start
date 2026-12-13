@@ -341,6 +341,110 @@ async function verifyNamedScreen(run, context, implementation) {
   }
 }
 
+async function verifyIsolationLifecycle(implementation, context) {
+  for (const { reference, message } of manifest.isolationLifecycle) {
+    assertReferenceExists({ file: 'README.md', text: reference });
+    assertReferenceExists({ file: 'README.md', text: `# Session ${message}` });
+  }
+  const sockets = mkdtempSync('/tmp/start-doc-mux-');
+  const screenSockets = join(sockets, 'screen');
+  mkdirSync(screenSockets, { mode: 0o700 });
+  const env = {
+    ...context.env,
+    SCREENDIR: screenSockets,
+    TMUX_TMPDIR: sockets,
+  };
+  delete env.STY;
+  delete env.TMUX;
+  const scoped = { ...context, env };
+  const probe = (file, argv) =>
+    spawnSync(file, argv, { ...scoped, encoding: 'utf8' });
+  try {
+    for (const backend of ['screen', 'tmux', 'docker']) {
+      for (const { argv, message } of manifest.isolationLifecycle) {
+        const keepAlive = argv.includes('-k');
+        const name = `start-doc-${backend}-${process.pid}-${Number(keepAlive)}`;
+        const extra = backend === 'docker' ? ['--image', 'alpine:3.23'] : [];
+        const cleanup = {
+          screen: ['-S', name, '-X', 'quit'],
+          tmux: ['kill-session', '-t', `=${name}`],
+          docker: ['rm', '-f', name],
+        };
+        try {
+          const output = runCommand(
+            implementation,
+            [
+              '-i',
+              backend,
+              '-d',
+              '--session',
+              name,
+              ...extra,
+              ...argv.slice(3),
+            ],
+            scoped
+          );
+          assert.match(output, /^│ mode +detached$/m);
+          const log = output.match(/^│ log +(.+)$/m)?.[1];
+          assert.ok(log, output);
+          const resource = backend === 'docker' ? 'Container' : 'Session';
+          assert.ok(
+            readFileSync(log, 'utf8').includes(`${resource} ${message}`)
+          );
+          let state;
+          let finished = false;
+          for (let attempt = 0; attempt < 50; attempt++) {
+            const contents = existsSync(log) ? readFileSync(log, 'utf8') : '';
+            finished = /^hello\r?$/m.test(contents);
+            if (backend === 'screen') {
+              const sessions = probe('screen', ['-ls', name]);
+              state = (sessions.stdout ?? '').includes(`.${name}`);
+            } else if (backend === 'tmux') {
+              state =
+                probe('tmux', ['has-session', '-t', `=${name}`]).status === 0;
+            } else {
+              const container = probe('docker', [
+                'inspect',
+                '--format',
+                '{{.State.Running}} {{.Config.OpenStdin}} {{.Config.Tty}}',
+                name,
+              ]);
+              state = container.status === 0;
+              if (
+                !state &&
+                !/No such (?:object|container)/i.test(container.stderr)
+              ) {
+                throw new Error(container.error?.message ?? container.stderr);
+              }
+              if (state && keepAlive) {
+                state = container.stdout.trim() === 'true true true';
+              }
+            }
+            if (finished && state === keepAlive) {
+              break;
+            }
+            await Bun.sleep(200);
+          }
+          assert.ok(finished, `Missing ${backend} command output in ${log}`);
+          assert.equal(
+            state,
+            keepAlive,
+            `${implementation} ${backend} ${name}`
+          );
+          console.log(
+            `${implementation}: ${backend} ${keepAlive ? 'stays alive with -k' : 'cleans up by default'} and saves command output`
+          );
+        } finally {
+          probe(backend, cleanup[backend]);
+        }
+      }
+    }
+  } finally {
+    probe('tmux', ['kill-server']);
+    rmSync(sockets, { recursive: true, force: true });
+  }
+}
+
 async function verifyParseOnly(example) {
   if (!example.parseOnly) {
     return;
@@ -399,6 +503,9 @@ for (const implementation of implementations) {
     );
     if (args.includes('--named-screen-status')) {
       await verifyNamedScreen(run, context, implementation);
+    }
+    if (args.includes('--isolation-lifecycle')) {
+      await verifyIsolationLifecycle(implementation, context);
     }
     for (const example of manifest.examples) {
       runExample(example, implementation, run);

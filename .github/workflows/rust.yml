@@ -334,6 +334,14 @@ jobs:
           python3 experiments/issue-195-ci-image-preparation.py
           bash scripts/prepare-docker-test-images.sh
 
+      - name: Install Screen and tmux (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          if ! command -v screen || ! command -v tmux; then
+            sudo apt-get update
+            sudo apt-get install -y screen tmux
+          fi
+
       - name: Run tests
         working-directory: rust
         run: cargo test --all-features --verbose
@@ -354,7 +362,7 @@ jobs:
       - name: Check documented examples (Rust)
         if: runner.os == 'Linux'
         run: |
-          bun scripts/check-doc-examples.mjs --implementation rust --docker-resource-controls
+          bun scripts/check-doc-examples.mjs --implementation rust --docker-resource-controls --isolation-lifecycle --named-screen-status
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen rust/target/release/start
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-docker rust/target/release/start
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-nine rust/target/release/start
