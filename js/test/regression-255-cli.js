@@ -149,13 +149,13 @@ describe.skipIf(!posix)('--use-formal-ai never falls back (#255)', () => {
 });
 
 describe.skipIf(!posix)('--use-formal-ai end to end (#255)', () => {
-  it('completes a structured read with global shadow mode enabled (#286)', () => {
+  it('completes a structured read with global natural language mode enabled (#286)', () => {
     const contract = require('../../parity/fixtures/contracts.json')[
-      'shadow-mode'
+      'natural-language-mode'
     ];
     const { request, path: file, taskName } = contract.readTool;
-    const root = tempDir('shadow-tool');
-    const cwd = populate(tempDir('shadow-workspace'), {
+    const root = tempDir('nl-tool');
+    const cwd = populate(tempDir('nl-workspace'), {
       [file]: contract.fileContents,
     });
     const result = cli(['--use-formal-ai', '--', request], {
@@ -164,10 +164,10 @@ describe.skipIf(!posix)('--use-formal-ai end to end (#255)', () => {
       env: {
         ...withRuntime,
         XDG_CONFIG_HOME: path.join(root, 'config'),
-        START_SHADOW_MODE: '1',
-        START_SHADOW_TARGETS: 'qwen',
-        START_SHADOW_LOG_DIR: path.join(cwd, '.start-shadow'),
-        START_SHADOW_QWEN_BASE_URL: '',
+        START_NL_MODE: '1',
+        START_NL_TARGETS: 'qwen',
+        START_NL_LOG_DIR: path.join(cwd, '.start-nl'),
+        START_NL_QWEN_BASE_URL: '',
       },
     });
     expect(result.status).toBe(0);
@@ -181,7 +181,7 @@ describe.skipIf(!posix)('--use-formal-ai end to end (#255)', () => {
       removed: [],
       changed: [],
     });
-    const logs = path.join(cwd, '.start-shadow', taskName, 'qwen');
+    const logs = path.join(cwd, '.start-nl', taskName, 'qwen');
     const [receipt] = fs.readdirSync(logs);
     expect(fs.readFileSync(path.join(logs, receipt), 'utf8')).toContain(
       `Request: ${request}\n`

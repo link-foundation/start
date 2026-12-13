@@ -3,10 +3,11 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
-const fixtures = require('../../parity/fixtures/contracts.json')['shadow-mode'];
+const fixtures = require('../../parity/fixtures/contracts.json')[
+  'natural-language-mode'
+];
 
 const cli = path.resolve(__dirname, '../src/bin/cli.js');
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function run(root, env, args) {
   const childEnv = Object.fromEntries(
@@ -38,8 +39,8 @@ function run(root, env, args) {
 }
 
 for (const fixture of fixtures.cases) {
-  it(`shadow CLI: ${fixture.name}`, async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-shadow-'));
+  it(`natural-language CLI: ${fixture.name}`, async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-'));
     const calls = [];
     const observed = path.join(root, 'observed.txt');
     const server = Bun.serve({
@@ -49,26 +50,9 @@ for (const fixture of fixtures.cases) {
         const body = await request.json();
         const endpoint = new globalThis.URL(request.url).pathname;
         calls.push({ endpoint, method: request.method, body });
-        // A synchronous mirror would wait for this receipt before running cat.
-        for (let attempt = 0; attempt < 200; attempt++) {
-          if (fs.existsSync(observed)) {
-            if (fs.existsSync(path.join(root, fixture.expectedRoot))) {
-              return new globalThis.Response(
-                'shadow wrote before command completion',
-                {
-                  status: 500,
-                }
-              );
-            }
-            const reply = fixtures.endpoints[body.model];
-            return new globalThis.Response(reply.body, {
-              status: reply.status,
-            });
-          }
-          await delay(25);
-        }
-        return new globalThis.Response('primary command did not run', {
-          status: 504,
+        const reply = fixtures.endpoints[body.model];
+        return new globalThis.Response(reply.body, {
+          status: reply.status,
         });
       },
     });
@@ -78,7 +62,7 @@ for (const fixture of fixtures.cases) {
       fs.mkdirSync(config, { recursive: true });
       const base = `http://127.0.0.1:${server.port}`;
       fs.writeFileSync(
-        path.join(config, 'shadow.json'),
+        path.join(config, 'natural-language.json'),
         JSON.stringify({
           enabled: fixture.enabled,
           targets: fixture.targets,
@@ -90,25 +74,29 @@ for (const fixture of fixtures.cases) {
       );
       const env = {};
       if (fixture.mode) {
-        env.START_SHADOW_MODE = fixture.mode;
+        env.START_NL_MODE = fixture.mode;
       }
       if (fixture.envTargets) {
-        env.START_SHADOW_TARGETS = fixture.envTargets;
+        env.START_NL_TARGETS = fixture.envTargets;
       }
-      const args = fixture.flag ? ['--shadow'] : [];
+      const args = fixture.flag ? ['--natural-language'] : [];
       const result = await run(root, env, [...args, '--', ...fixtures.argv]);
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain(fixtures.fileContents);
-      expect(fs.existsSync(observed)).toBe(true);
       const taskDir = path.join(root, fixture.expectedRoot, fixtures.taskName);
       const request = fixtures.argv.join(' ');
-      expect(calls.map((call) => call.body.model).sort()).toEqual(
-        fixture.expectedTargets
-      );
       if (fixture.expectedTargets.length === 0) {
+        // Mode off: the input runs as a real shell command (default mode).
+        expect(result.stdout).toContain(fixtures.fileContents);
+        expect(fs.existsSync(observed)).toBe(true);
+        expect(calls).toHaveLength(0);
         expect(fs.existsSync(taskDir)).toBe(false);
         return;
       }
+      // Mode on: the input is natural language; the shell contract does not run.
+      expect(fs.existsSync(observed)).toBe(false);
+      expect(calls.map((call) => call.body.model).sort()).toEqual(
+        fixture.expectedTargets
+      );
       expect(fs.readFileSync(path.join(taskDir, 'prompt.md'), 'utf8')).toBe(
         `# ${request}\n\n\`\`\`text\n${request}\n\`\`\`\n`
       );
@@ -120,6 +108,7 @@ for (const fixture of fixtures.cases) {
           model,
           messages: [{ role: 'user', content: request }],
         });
+        expect(result.stdout).toContain(fixtures.endpoints[model].body);
         const target = path.join(taskDir, model);
         const [file] = fs.readdirSync(target);
         expect(file.endsWith('.log')).toBe(true);
@@ -135,35 +124,33 @@ for (const fixture of fixtures.cases) {
   }, 15000);
 }
 
-it('keeps the command exit status when the shadow directory is unusable', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-shadow-error-'));
+it('reports a failure when the natural-language directory is unusable', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-error-'));
   try {
     const blocked = path.join(root, 'blocked');
     fs.writeFileSync(blocked, 'regular file');
     const result = await run(
       root,
-      { START_SHADOW_MODE: '1', START_SHADOW_LOG_DIR: blocked },
+      { START_NL_MODE: '1', START_NL_LOG_DIR: blocked },
       ['--', 'exit 7']
     );
-    expect(result.status).toBe(7);
-    expect(result.stderr).toContain('[shadow] could not save logs:');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('[natural-language] could not save logs:');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
 it('keeps every receipt when launches overlap on the same task slug', async () => {
-  const root = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'start-shadow-collision-')
-  );
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-collision-'));
   try {
-    const env = { START_SHADOW_MODE: '1', START_SHADOW_TARGETS: 'qwen' };
+    const env = { START_NL_MODE: '1', START_NL_TARGETS: 'qwen' };
     const commands = ['echo wow', 'echo wow', 'echo wow!'];
     const results = await Promise.all(
       commands.map((command) => run(root, env, ['--', command]))
     );
     expect(results.map((result) => result.status)).toEqual([0, 0, 0]);
-    const collection = path.join(root, '.start-shadow');
+    const collection = path.join(root, '.start-nl');
     expect(fs.readdirSync(collection).sort()).toEqual([
       'echo-wow',
       'echo-wow-2',

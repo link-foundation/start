@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "shadow-mode": {
+  "natural-language-mode": {
     "argv": [
       "cat fixture.txt; cat fixture.txt > observed.txt"
     ],
-    "fileContents": "shadow-read-fixture",
+    "fileContents": "natural-language-read-fixture",
     "taskName": "cat-fixture-txt-cat-fixture-txt-observed-txt",
     "readTool": {
       "request": "show contents of snippet.mjs",
@@ -74,9 +74,9 @@
   },
   "cli-parsing": [
     {
-      "name": "shadow wrapper flag",
+      "name": "natural-language wrapper flag",
       "argv": [
-        "--shadow",
+        "--natural-language",
         "--",
         "echo",
         "hello"
@@ -87,22 +87,22 @@
         "hello"
       ],
       "options": {
-        "shadow": true
+        "naturalLanguage": true
       }
     },
     {
-      "name": "shadow as a command argument",
+      "name": "natural-language as a command argument",
       "argv": [
         "echo",
-        "--shadow"
+        "--natural-language"
       ],
-      "command": "echo --shadow",
+      "command": "echo --natural-language",
       "rawCommand": [
         "echo",
-        "--shadow"
+        "--natural-language"
       ],
       "options": {
-        "shadow": false
+        "naturalLanguage": false
       }
     },
     {
@@ -533,7 +533,7 @@
       }
     },
     {
-      "name": "Docker hardening, environment and wall-clock limit (issues #272–#274)",
+      "name": "Docker hardening, environment and wall-clock limit (issues #272\u2013#274)",
       "argv": [
         "--isolated",
         "docker",
@@ -738,7 +738,7 @@
       ]
     },
     {
-      "name": "Docker applies hardening and passes only user environment names (issues #272–#274)",
+      "name": "Docker applies hardening and passes only user environment names (issues #272\u2013#274)",
       "options": {
         "capDrop": [
           "ALL"
@@ -824,7 +824,10 @@
     "text": "Execution Status\n==================================================\nUUID:              123e4567-e89b-42d3-a456-426614174000\nStatus:            executed\nCommand:           echo hello\nExit Code:         0\nPID:               12345\nWorking Directory: /workspace\nShell:             /bin/sh\nPlatform:          linux\nStart Time:        2026-10-10T00:00:00Z\nEnd Time:          2026-10-10T00:00:01Z\nLog Path:          /tmp/start-golden.log"
   },
   "list-container-removal": {
-    "firstListFormats": [null, "json"],
+    "firstListFormats": [
+      null,
+      "json"
+    ],
     "containerState": "removed"
   },
   "status-nested-options": {

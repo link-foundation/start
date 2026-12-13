@@ -8,16 +8,16 @@ const {
   promptFolderName,
   promptMarkdown,
   resolveTaskDir,
-  runShadowMode,
+  runNaturalLanguageMode,
   MIN_SLUG_LENGTH,
   SHORT_NAME_MARKER,
-} = require('../src/lib/shadow-mode');
+} = require('../src/lib/natural-language-mode');
 
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'shadow-'));
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'nl-mode-'));
 }
 
-describe('shadow-mode slugifyRequest', () => {
+describe('natural-language-mode slugifyRequest', () => {
   it('turns a task into a kebab-case folder name', () => {
     expect(slugifyRequest('list me files')).toBe('list-me-files');
   });
@@ -43,7 +43,7 @@ describe('shadow-mode slugifyRequest', () => {
   });
 });
 
-describe('shadow-mode promptFolderName', () => {
+describe('natural-language-mode promptFolderName', () => {
   it('returns base when free', () => {
     expect(promptFolderName('list-me-files', () => false)).toBe(
       'list-me-files'
@@ -58,7 +58,7 @@ describe('shadow-mode promptFolderName', () => {
   });
 });
 
-describe('shadow-mode promptMarkdown', () => {
+describe('natural-language-mode promptMarkdown', () => {
   it('records the request as a fenced block', () => {
     const md = promptMarkdown('list me files');
     expect(md).toContain('# list me files');
@@ -67,7 +67,7 @@ describe('shadow-mode promptMarkdown', () => {
   });
 });
 
-describe('shadow-mode resolveTaskDir', () => {
+describe('natural-language-mode resolveTaskDir', () => {
   it('reports a fresh dir when the prompt is new', () => {
     const tmp = tempDir();
     const r = resolveTaskDir(tmp, 'list me files');
@@ -106,7 +106,7 @@ describe('shadow-mode resolveTaskDir', () => {
   });
 });
 
-describe('shadow-mode runShadowMode', () => {
+describe('natural-language-mode runNaturalLanguageMode', () => {
   it('records a per-task folder with prompt.md and target log subfolders', async () => {
     const tmp = tempDir();
     const config = {
@@ -117,7 +117,10 @@ describe('shadow-mode runShadowMode', () => {
       formalAiBaseUrl: null,
       qwenBaseUrl: null,
     };
-    const summary = await runShadowMode({ request: 'list me files', config });
+    const summary = await runNaturalLanguageMode({
+      request: 'list me files',
+      config,
+    });
     expect(summary.taskName).toBe('list-me-files');
     expect(summary.reused).toBe(false);
     expect(fs.existsSync(path.join(summary.taskDir, 'prompt.md'))).toBe(true);
@@ -131,6 +134,36 @@ describe('shadow-mode runShadowMode', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
+  it('runs targets sequentially by default, in configured order', async () => {
+    const tmp = tempDir();
+    const order = [];
+    const config = {
+      enabled: true,
+      targets: ['formal-ai', 'qwen'],
+      logDir: tmp,
+      formalAiBaseUrl: null,
+      qwenBaseUrl: null,
+      executionMode: 'sequential',
+      timeoutMs: 5000,
+    };
+    const summary = await runNaturalLanguageMode({
+      request: 'ordered task',
+      config,
+      note: (message) => {
+        const match = /^\[natural-language\] ([a-z-]+):/.exec(message);
+        if (match) {
+          order.push(match[1]);
+        }
+      },
+    });
+    expect(order).toEqual(['formal-ai', 'qwen']);
+    expect(summary.results.map((result) => result.target)).toEqual([
+      'formal-ai',
+      'qwen',
+    ]);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
   it('reuses the folder and accumulates logs for the same task', async () => {
     const tmp = tempDir();
     const config = {
@@ -140,8 +173,14 @@ describe('shadow-mode runShadowMode', () => {
       formalAiBaseUrl: null,
       qwenBaseUrl: null,
     };
-    const first = await runShadowMode({ request: 'list me files', config });
-    const second = await runShadowMode({ request: 'list me files', config });
+    const first = await runNaturalLanguageMode({
+      request: 'list me files',
+      config,
+    });
+    const second = await runNaturalLanguageMode({
+      request: 'list me files',
+      config,
+    });
     expect(second.reused).toBe(true);
     expect(second.taskDir).toBe(first.taskDir);
     const qwenLogs = fs.readdirSync(path.join(second.taskDir, 'qwen'));

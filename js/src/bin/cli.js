@@ -35,7 +35,7 @@ const { ExecutionStore, ExecutionRecord } = require('../lib/execution-store');
 const { reconcileFinalizedRecord } = require('../lib/detached-finalize');
 const { dispatchQueryCommand, hasQueryMode } = require('../lib/query-commands');
 const { handleVersionGate } = require('../lib/version-gate');
-const { maybeRunShadowMode } = require('../lib/shadow-cli');
+const { createNaturalLanguageRunner } = require('../lib/natural-language-cli');
 const { createStartBlock, createFinishBlock } = require('../lib/output-blocks');
 const { runWithBunSpawn, runWithNodeSpawn } = require('../lib/spawn-helpers');
 const { hasInteractiveTerminal } = require('../lib/interactive-terminal');
@@ -199,9 +199,18 @@ if (!isQueryMode && (!parsedCommand || parsedCommand.trim() === '')) {
 let command = parsedCommand;
 let substitutionResult = null;
 
+// Natural language mode routes the input to the agents instead of the shell,
+// so pattern recognition is disabled (the input is not a command).
+const naturalLanguage = createNaturalLanguageRunner(
+  wrapperOptions,
+  parsedArgs.rawCommand.join(' ')
+);
+
 // A --use-formal-ai request bypasses shell execution and substitutions.
 const useFormalAi = wrapperOptions.useFormalAi;
-if (!config.disableSubstitutions && !useFormalAi && parsedCommand?.trim()) {
+const skipSubstitutions =
+  config.disableSubstitutions || useFormalAi || naturalLanguage.enabled;
+if (!skipSubstitutions && parsedCommand?.trim()) {
   substitutionResult = processCommand(parsedCommand, {
     customLinoPath: config.substitutionsPath,
     verbose: config.verbose,
@@ -225,12 +234,9 @@ const useCommandStream =
 const sessionId = wrapperOptions.sessionId || generateUUID();
 // How this launch uses its execution id (issue #229), set before dispatch
 let launch = null;
-let shadowCompletion;
-let finishShadow;
 
 async function finishCommand(exitCode) {
-  finishShadow?.();
-  await shadowCompletion;
+  await naturalLanguage.settle();
   process.exit(exitCode);
 }
 
@@ -257,17 +263,10 @@ async function finishCommand(exitCode) {
     process.exit(1);
   }
 
-  if (!launch.nested) {
-    const waitForCommand = new Promise((resolve) => {
-      finishShadow = resolve;
-    });
-    shadowCompletion = maybeRunShadowMode({
-      wrapperOptions,
-      request: parsedArgs.rawCommand.join(' '),
-      waitForCommand,
-      note: (message) => console.error(message),
-      report: (message) => console.log(message),
-    });
+  // Mirror receipts alongside a --use-formal-ai run (that path bypasses the
+  // shell, so logging can complete while the request runs).
+  if (!launch.nested && useFormalAi) {
+    naturalLanguage.startMirror();
   }
   if (useFormalAi) {
     const { requestText, runFormalAiCli } = require('../lib/formal-ai-cli');
@@ -276,6 +275,14 @@ async function finishCommand(exitCode) {
     return finishCommand(
       await runFormalAiCli({ request, sessionId, launch, store, config })
     );
+  }
+
+  // Natural language mode: the agents answer the task; the shell does not run.
+  const naturalLanguageExit = await naturalLanguage.runAsExecution(
+    launch.nested
+  );
+  if (naturalLanguageExit !== null) {
+    return finishCommand(naturalLanguageExit);
   }
 
   if (wrapperOptions.isolated === 'docker') {

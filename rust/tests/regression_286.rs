@@ -3,8 +3,8 @@ use std::{
     env, fs,
     io::{BufRead, BufReader, Read, Write},
     net::{TcpListener, TcpStream},
-    path::{Path, PathBuf},
-    process::{Command, Stdio},
+    path::Path,
+    process::Command,
     sync::mpsc,
     thread,
     time::{Duration, Instant},
@@ -25,7 +25,7 @@ fn command(root: &Path) -> Command {
         .env("START_DISABLE_SUBSTITUTIONS", "1")
         .env("START_DISABLE_AUTO_ISSUE", "1")
         .env("START_DISABLE_LOG_UPLOAD", "1")
-        .stdin(Stdio::null());
+        .stdin(std::process::Stdio::null());
     command
 }
 
@@ -63,8 +63,6 @@ fn capture_call(stream: &mut TcpStream) -> (String, Value) {
 fn reply_to_calls(
     listener: TcpListener,
     endpoints: Value,
-    observed: PathBuf,
-    collection: PathBuf,
     finished: mpsc::Receiver<()>,
 ) -> Vec<(String, Value)> {
     let mut calls = Vec::new();
@@ -85,21 +83,10 @@ fn reply_to_calls(
         stream.set_nonblocking(false).unwrap();
         let call = capture_call(&mut stream);
         let expected = &endpoints[call.1["model"].as_str().unwrap()];
-        // A synchronous mirror would wait for this receipt before running cat.
-        let until = Instant::now() + Duration::from_secs(5);
-        while !observed.exists() && Instant::now() < until {
-            thread::sleep(poll);
-        }
-        let (status, body) = if !observed.exists() {
-            (504, "primary command did not run")
-        } else if collection.exists() {
-            (500, "shadow wrote before command completion")
-        } else {
-            (
-                expected["status"].as_u64().unwrap(),
-                expected["body"].as_str().unwrap(),
-            )
-        };
+        let (status, body) = (
+            expected["status"].as_u64().unwrap(),
+            expected["body"].as_str().unwrap(),
+        );
         write!(
             stream,
             "HTTP/1.1 {status} Fixture\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -112,10 +99,10 @@ fn reply_to_calls(
 }
 
 #[test]
-fn shadow_cli_matches_shared_contract() {
+fn natural_language_cli_matches_shared_contract() {
     let contracts: Value =
         serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
-    let contract = &contracts["shadow-mode"];
+    let contract = &contracts["natural-language-mode"];
     let argv: Vec<_> = contract["argv"]
         .as_array()
         .unwrap()
@@ -141,24 +128,20 @@ fn shadow_cli_matches_shared_contract() {
             "formalAiBaseUrl": format!("{base}/formal-ai/"),
             "qwenBaseUrl": format!("{base}/qwen"),
         });
-        fs::write(config_dir.join("shadow.json"), config.to_string()).unwrap();
+        fs::write(config_dir.join("natural-language.json"), config.to_string()).unwrap();
         let observed = root.join("observed.txt");
-        let observed_by_server = observed.clone();
-        let collection = root.join(case["expectedRoot"].as_str().unwrap());
         let endpoints = contract["endpoints"].clone();
         let (finished, done) = mpsc::channel();
-        let server = thread::spawn(move || {
-            reply_to_calls(listener, endpoints, observed_by_server, collection, done)
-        });
+        let server = thread::spawn(move || reply_to_calls(listener, endpoints, done));
         let mut start = command(root);
         if let Some(mode) = case["mode"].as_str() {
-            start.env("START_SHADOW_MODE", mode);
+            start.env("START_NL_MODE", mode);
         }
         if let Some(targets) = case["envTargets"].as_str() {
-            start.env("START_SHADOW_TARGETS", targets);
+            start.env("START_NL_TARGETS", targets);
         }
         if case["flag"] == true {
-            start.arg("--shadow");
+            start.arg("--natural-language");
         }
         let output = start.arg("--").args(&argv).output().unwrap();
         let _ = finished.send(());
@@ -168,21 +151,23 @@ fn shadow_cli_matches_shared_contract() {
             "{name}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        assert!(
-            String::from_utf8_lossy(&output.stdout).contains(contents),
-            "{name}"
-        );
-        assert!(observed.exists(), "{name}");
-        calls.sort_by(|a, b| a.0.cmp(&b.0));
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let targets = case["expectedTargets"].as_array().unwrap();
-        assert_eq!(calls.len(), targets.len(), "{name}");
         let task = root
             .join(case["expectedRoot"].as_str().unwrap())
             .join(contract["taskName"].as_str().unwrap());
         if targets.is_empty() {
+            // Mode off: the input runs as a real shell command (default mode).
+            assert!(stdout.contains(contents), "{name}");
+            assert!(observed.exists(), "{name}");
+            assert_eq!(calls.len(), 0, "{name}");
             assert!(!task.exists(), "{name}");
             continue;
         }
+        // Mode on: the input is natural language; the shell contract does not run.
+        assert!(!observed.exists(), "{name}");
+        calls.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(calls.len(), targets.len(), "{name}");
         assert_eq!(
             fs::read_to_string(task.join("prompt.md")).unwrap(),
             format!("# {request}\n\n```text\n{request}\n```\n")
@@ -194,6 +179,11 @@ fn shadow_cli_matches_shared_contract() {
                 body,
                 json!({"model": target, "messages": [{"role": "user", "content": request}]})
             );
+            let expected = &contract["endpoints"][target];
+            assert!(
+                stdout.contains(expected["body"].as_str().unwrap()),
+                "{name}: {stdout}"
+            );
             let files: Vec<_> = fs::read_dir(task.join(target))
                 .unwrap()
                 .collect::<Result<_, _>>()
@@ -202,7 +192,6 @@ fn shadow_cli_matches_shared_contract() {
             let log_path = files[0].path();
             assert_eq!(log_path.extension().unwrap(), "log");
             let log = fs::read_to_string(log_path).unwrap();
-            let expected = &contract["endpoints"][target];
             assert!(
                 log.contains(&format!(
                     "Status: {}\n\n{}",
@@ -216,17 +205,17 @@ fn shadow_cli_matches_shared_contract() {
 }
 
 #[test]
-fn shadow_filesystem_failure_preserves_exit_status() {
+fn natural_language_failure_preserves_a_clean_exit_status() {
     let sandbox = tempfile::tempdir().unwrap();
     let root = sandbox.path();
     let blocked = root.join("blocked");
     fs::write(&blocked, "regular file").unwrap();
     let mut child = command(root)
-        .env("START_SHADOW_MODE", "1")
-        .env("START_SHADOW_LOG_DIR", &blocked)
+        .env("START_NL_MODE", "1")
+        .env("START_NL_LOG_DIR", &blocked)
         .args(["--", "exit 7"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -234,13 +223,13 @@ fn shadow_filesystem_failure_preserves_exit_status() {
         if Instant::now() >= deadline {
             let _ = child.kill();
             child.wait().unwrap();
-            panic!("start did not finish after a rejected shadow directory");
+            panic!("start did not finish after a rejected natural-language directory");
         }
         thread::sleep(Duration::from_millis(25));
     }
     let output = child.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(7));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("[shadow] could not save logs:"));
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("[natural-language] could not save logs:"));
 }
 
 #[test]
@@ -251,10 +240,10 @@ fn overlapping_launches_keep_each_receipt_for_colliding_slugs() {
         .into_iter()
         .map(|task| {
             command(root)
-                .env("START_SHADOW_MODE", "1")
-                .env("START_SHADOW_TARGETS", "qwen")
+                .env("START_NL_MODE", "1")
+                .env("START_NL_TARGETS", "qwen")
                 .args(["--", task])
-                .stdout(Stdio::null())
+                .stdout(std::process::Stdio::null())
                 .spawn()
                 .unwrap()
         })
@@ -262,7 +251,7 @@ fn overlapping_launches_keep_each_receipt_for_colliding_slugs() {
     for mut child in children {
         assert!(child.wait().unwrap().success());
     }
-    let collection = root.join(".start-shadow");
+    let collection = root.join(".start-nl");
     assert_eq!(fs::read_dir(&collection).unwrap().count(), 2);
     let mut counts = std::collections::BTreeMap::new();
     for name in ["echo-wow", "echo-wow-2"] {

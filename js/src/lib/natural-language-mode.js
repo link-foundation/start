@@ -1,18 +1,21 @@
 /**
- * Shadow-mode execution for start-command (issue #284).
+ * Natural-language-mode execution for start-command (issue #284).
  *
- * Mirrors a task through the configured targets (formal-ai and/or qwen), saving
- * one log per target into a per-task folder named from the task itself. A single
- * collection folder holds one folder per task; each holds the prompt as Markdown
- * and a log subfolder per target, so usage data accumulates in a tidy structure
- * that can be turned into a pull request. Each target is called through its
- * OpenAI-compatible chat completions endpoint when one is configured; when no
- * endpoint is available the task is still recorded so usage data accumulates.
+ * Natural language mode is the multi-agent form of `$`: a task is passed to the
+ * configured targets (formal-ai and/or qwen), saving one log per target into a
+ * per-task folder named from the task itself. A single collection folder holds
+ * one folder per task; each holds the prompt as Markdown and a log subfolder per
+ * target, so usage data accumulates in a tidy structure that can be turned into
+ * a pull request. Each target is called through its OpenAI-compatible chat
+ * completions endpoint when one is configured; when no endpoint is available the
+ * task is still recorded so usage data accumulates.
  */
 
 const fs = require('fs');
 const path = require('path');
 const { randomUUID } = require('crypto');
+
+const { DEFAULT_TIMEOUT_MS } = require('./natural-language-config');
 
 const { AbortController, setTimeout, clearTimeout } = globalThis;
 
@@ -38,8 +41,8 @@ function fileStamp() {
 }
 
 /**
- * Resolve the single collection folder shadow logs are written to.
- * @param {object} config - Shadow configuration
+ * Resolve the single collection folder natural-language logs are written to.
+ * @param {object} config - Natural-language configuration
  * @param {string} cwd - Working directory
  * @returns {string}
  */
@@ -49,7 +52,7 @@ function resolveLogDir(config, cwd) {
       ? path.join(config.prDir, config.logDir)
       : config.prDir;
   }
-  return config.logDir || path.join(cwd, '.start-shadow');
+  return config.logDir || path.join(cwd, '.start-nl');
 }
 
 /**
@@ -108,7 +111,7 @@ function promptMarkdown(request) {
 /**
  * Endpoint URL for a target.
  * @param {string} target - Target name
- * @param {object} config - Shadow configuration
+ * @param {object} config - Natural-language configuration
  * @returns {string|null}
  */
 function targetBaseUrl(target, config) {
@@ -122,6 +125,28 @@ function targetBaseUrl(target, config) {
 }
 
 /**
+ * Display text for a target response: the chat message content when the body
+ * is an OpenAI-shaped JSON reply, otherwise the raw body text.
+ * @param {string} body - Raw response body
+ * @returns {string}
+ */
+function responseText(body) {
+  if (!body) {
+    return '';
+  }
+  try {
+    const parsed = JSON.parse(body);
+    const content = parsed?.choices?.[0]?.message?.content;
+    if (typeof content === 'string') {
+      return content.trim();
+    }
+  } catch {
+    // Not JSON; the endpoint returned plain text.
+  }
+  return body.trim();
+}
+
+/**
  * POST one chat completion to a target endpoint with a time and size limit.
  * @param {string} baseUrl - Target base URL
  * @param {string} target - Target model
@@ -131,7 +156,7 @@ function targetBaseUrl(target, config) {
  * @returns {Promise<object>} Receipt {ok, status, body, error}
  */
 async function postChatCompletion(baseUrl, target, request, options = {}) {
-  const { timeoutMs = 30000 } = options;
+  const { timeoutMs = DEFAULT_TIMEOUT_MS } = options;
   const url = `${baseUrl.replace(/\/+$/, '')}${DEFAULT_CHAT_PATH}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -243,16 +268,18 @@ function claimTaskDir(logDir, request) {
 }
 
 /**
- * Run shadow mode for one task across the configured targets.
+ * Run natural-language mode for one task across the configured targets.
+ * Sequential (the default) runs Formal AI first, then Qwen double-checks the
+ * same task; parallel runs both at once when configured.
  * @param {object} options
  * @param {string} options.request - Task text
- * @param {object} options.config - Shadow configuration (loadShadowConfig())
+ * @param {object} options.config - Natural-language configuration (loadNaturalLanguageConfig())
  * @param {string} [options.cwd] - Working directory
  * @param {Promise<void>} [options.waitForCommand] - Signals command completion
  * @param {Function} [options.note] - Progress note sink (stderr)
  * @returns {Promise<object>} Summary {logDir, taskDir, taskName, reused, results}
  */
-async function runShadowMode(options) {
+async function runNaturalLanguageMode(options) {
   const {
     request,
     config,
@@ -262,24 +289,36 @@ async function runShadowMode(options) {
   } = options;
   const startedAt = timestamp();
   const stamp = `${fileStamp()}-${randomUUID()}`;
-  const settled = await Promise.allSettled(
-    config.targets.map(async (target) => {
-      const baseUrl = targetBaseUrl(target, config);
-      if (!baseUrl) {
-        return { target, baseUrl, ok: false, error: 'endpoint not configured' };
-      }
-      note(`[shadow] ${target}: ${baseUrl}`);
-      const receipt = await postChatCompletion(
-        baseUrl,
-        target,
-        request,
-        options
-      );
-      return { target, baseUrl, ...receipt };
-    })
-  );
 
-  // Keep the command's workspace free of shadow writes until it finishes.
+  const callTarget = async (target) => {
+    const baseUrl = targetBaseUrl(target, config);
+    note(`[natural-language] ${target}: ${baseUrl || '(not configured)'}`);
+    if (!baseUrl) {
+      return { target, baseUrl, ok: false, error: 'endpoint not configured' };
+    }
+    const receipt = await postChatCompletion(baseUrl, target, request, {
+      timeoutMs: config.timeoutMs,
+    });
+    return { target, baseUrl, ...receipt };
+  };
+
+  let settled;
+  if (config.executionMode === 'parallel') {
+    settled = await Promise.allSettled(config.targets.map(callTarget));
+  } else {
+    // Sequential is the default: each target answers in order (Formal AI first,
+    // then Qwen double-checks), so the operational order always holds.
+    settled = [];
+    for (const target of config.targets) {
+      try {
+        settled.push({ status: 'fulfilled', value: await callTarget(target) });
+      } catch (reason) {
+        settled.push({ status: 'rejected', reason });
+      }
+    }
+  }
+
+  // Keep the command's workspace free of natural-language writes until it finishes.
   await waitForCommand;
   const logDir = resolveLogDir(config, cwd);
   fs.mkdirSync(logDir, { recursive: true });
@@ -291,7 +330,9 @@ async function runShadowMode(options) {
   const results = [];
   for (const result of settled) {
     if (result.status === 'rejected') {
-      note(`[shadow] could not get target receipt: ${result.reason.message}`);
+      note(
+        `[natural-language] could not get target receipt: ${result.reason.message}`
+      );
       continue;
     }
     const receipt = result.value;
@@ -301,7 +342,7 @@ async function runShadowMode(options) {
       fs.mkdirSync(targetDir, { recursive: true });
       const logPath = path.join(targetDir, `${stamp}.log`);
       const lines = [
-        '=== Start Command Shadow Log ===',
+        '=== Start Command Natural Language Log ===',
         `Timestamp: ${startedAt}`,
         `Task: ${taskName}`,
         `Target: ${target}`,
@@ -325,9 +366,10 @@ async function runShadowMode(options) {
         logPath,
         status: receipt.status ?? null,
         error: receipt.error,
+        text: responseText(receipt.body),
       });
     } catch (error) {
-      note(`[shadow] could not write target log: ${error.message}`);
+      note(`[natural-language] could not write target log: ${error.message}`);
     }
   }
 
@@ -342,7 +384,8 @@ module.exports = {
   promptMarkdown,
   resolveLogDir,
   resolveTaskDir,
-  runShadowMode,
+  responseText,
+  runNaturalLanguageMode,
   slugifyRequest,
   targetBaseUrl,
 };

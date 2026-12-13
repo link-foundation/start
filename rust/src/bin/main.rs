@@ -38,7 +38,9 @@ use start_command::{
     output_blocks::{FinishBlockOptions, StartBlockOptions},
     query_commands::dispatch_query_command,
     set_current_execution, setup_signal_handlers,
-    shadow_cli::{finish_shadow, start_shadow},
+    natural_language_cli::{
+        finish_natural_language, maybe_run_natural_language_task, start_natural_language,
+    },
     substitution::{process_command, ProcessOptions},
     usage::print_usage,
     user_manager::{
@@ -238,7 +240,17 @@ fn main() {
         process::exit(1);
     }
 
-    let shadow = start_shadow(wrapper_options.shadow, launch.nested, &parsed.raw_command);
+    // Mirror receipts alongside a --use-formal-ai run: that path bypasses the
+    // shell itself, so logging can complete while the request runs.
+    let natural_language = if wrapper_options.use_formal_ai {
+        start_natural_language(
+            wrapper_options.natural_language,
+            launch.nested,
+            &parsed.raw_command,
+        )
+    } else {
+        None
+    };
 
     // A --use-formal-ai request bypasses shell execution and substitutions.
     if wrapper_options.use_formal_ai {
@@ -254,7 +266,18 @@ fn main() {
             cwd: &cwd,
             get_env: &get_env,
         });
-        finish_shadow(shadow);
+        finish_natural_language(natural_language);
+        process::exit(exit_code);
+    }
+
+    // Natural language mode: the input is natural language, not a shell command.
+    // The shell contract does not run; the configured agents answer the task.
+    if let Some(exit_code) = maybe_run_natural_language_task(
+        wrapper_options.natural_language,
+        launch.nested,
+        &parsed.raw_command,
+    ) {
+        finish_natural_language(natural_language);
         process::exit(exit_code);
     }
 
@@ -304,7 +327,7 @@ fn main() {
             &launch,
         )
     };
-    finish_shadow(shadow);
+    finish_natural_language(natural_language);
     process::exit(exit_code);
 }
 

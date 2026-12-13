@@ -1,0 +1,104 @@
+/**
+ * Natural-language-mode CLI wiring for start-command (issue #284).
+ *
+ * Keeps the CLI entry point small: the natural-language decision (enabled
+ * globally via START_NL_MODE / config file, or per call via --natural-language)
+ * and its run live here so cli.js only delegates.
+ *
+ * In natural language mode the input is natural language, not a shell command:
+ * the shell contract does not run and pattern recognition is disabled. The
+ * configured agents answer the task (Formal AI first, then Qwen by default),
+ * each response is printed, and a receipt per target is logged.
+ */
+
+const { loadNaturalLanguageConfig } = require('./natural-language-config');
+const { runNaturalLanguageMode } = require('./natural-language-mode');
+
+/**
+ * Wire natural language mode into the CLI dispatch. The --natural-language
+ * flag forces the mode on for one call; the global config is the primary
+ * router.
+ * @param {object} wrapperOptions - Parsed wrapper options (naturalLanguage flag)
+ * @param {string} request - Raw task text (natural language)
+ * @returns {{enabled: boolean, startMirror: Function, runAsExecution: Function, settle: Function}}
+ */
+function createNaturalLanguageRunner(wrapperOptions, request) {
+  const config = loadNaturalLanguageConfig();
+  const enabled = Boolean(wrapperOptions.naturalLanguage) || config.enabled;
+  const note = (message) => console.error(message);
+  const report = (message) => console.log(message);
+  let completion;
+  let finish;
+  return {
+    enabled,
+    /**
+     * Mirror receipts alongside a --use-formal-ai run: that path bypasses the
+     * shell itself, so logging can complete while the request runs.
+     */
+    startMirror() {
+      if (!enabled) {
+        return;
+      }
+      const waitForCommand = new Promise((resolve) => {
+        finish = resolve;
+      });
+      completion = (async () => {
+        try {
+          const summary = await runNaturalLanguageMode({
+            request,
+            config,
+            waitForCommand,
+            note,
+          });
+          report(
+            `[natural-language] logged ${summary.results.length} target(s) into ${summary.taskDir}`
+          );
+        } catch (error) {
+          note(`[natural-language] could not save logs: ${error.message}`);
+        }
+      })();
+    },
+    /**
+     * Run the mode as the command's execution (the shell contract does not
+     * run): prints each target's response and logs a receipt per target.
+     * Returns the exit code, or null when the mode is off or nested.
+     * @param {boolean} nested - Whether this launch is nested
+     * @returns {Promise<number|null>}
+     */
+    async runAsExecution(nested) {
+      if (nested || !enabled) {
+        return null;
+      }
+      try {
+        const summary = await runNaturalLanguageMode({
+          request,
+          config,
+          waitForCommand: Promise.resolve(),
+          note,
+        });
+        for (const result of summary.results) {
+          if (result.text) {
+            report(`[natural-language] ${result.target}: ${result.text}`);
+          }
+        }
+        report(
+          `[natural-language] logged ${summary.results.length} target(s) into ${summary.taskDir}`
+        );
+        return summary.results.length > 0 ? 0 : 1;
+      } catch (error) {
+        note(`[natural-language] could not save logs: ${error.message}`);
+        return 1;
+      }
+    },
+    /**
+     * Settle the mirror before the CLI returns its exit status.
+     * @returns {Promise<void>}
+     */
+    async settle() {
+      finish?.();
+      await completion;
+    },
+  };
+}
+
+module.exports = { createNaturalLanguageRunner };
