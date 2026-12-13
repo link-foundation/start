@@ -17,7 +17,7 @@ Run JavaScript checks locally by default. For focused parity checks from the rep
 bun scripts/check-javascript-first.mjs
 bun scripts/check-feature-parity.mjs --manifest-only
 bun test ./js/test/shared-golden.js ./js/test/javascript-first-ci.js
-node scripts/setup-translation.mjs
+bun scripts/setup-translation.mjs
 bun scripts/generate-rust.mjs --check
 ```
 
@@ -25,7 +25,7 @@ bun scripts/generate-rust.mjs --check
 
 ## Generation and manual adapters
 
-`parity/translation.json` pins the upstream repository commit and executable JS-to-Rust mappings. `node scripts/setup-translation.mjs` fetches that exact commit and installs its locked production dependencies into ignored `.translation/`. `bun scripts/generate-rust.mjs` invokes the upstream translator; `--check` genuinely regenerates and compares every byte. It rejects carried or unsupported items. Rust CI executes the generated policy against the same values as JavaScript.
+`parity/translation.json` pins the upstream repository commit and executable JS-to-Rust mappings. `bun scripts/setup-translation.mjs` fetches that exact commit and installs its locked production dependencies into ignored `.translation/`. `bun scripts/generate-rust.mjs` invokes the upstream translator. The `--check` option regenerates the policy and compares every byte. It rejects carried or unsupported items. Rust CI executes the generated policy against the same values as JavaScript.
 
 The native process/filesystem adapters still need manual Rust because the translator does not support their actual constructs. The complete per-file inventory, source construct evidence and upstream issues are in the manifest and [translation analysis](docs/case-studies/issue-197/translation.md). Keep manual additions narrow and remove entries when a supported generated mapping replaces them.
 
