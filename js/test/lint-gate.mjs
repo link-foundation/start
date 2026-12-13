@@ -3,7 +3,15 @@
 // command CI and the pre-commit hook run must reject a warning-only file.
 import { describe, expect, it } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const jsRoot = join(import.meta.dir, '..');
@@ -28,6 +36,36 @@ function lintWarningOnly(command, cwd, filename) {
 }
 
 describe('lint gate', () => {
+  it('rejects CommonJS files in the maintained source tree', () => {
+    const root = mkdtempSync(join(tmpdir(), 'start-syntax-gate-'));
+    try {
+      mkdirSync(join(root, 'scripts'));
+      mkdirSync(join(root, 'js', 'src'), { recursive: true });
+      const script = join(root, 'scripts', 'check-js-syntax.mjs');
+      copyFileSync(
+        join(jsRoot, '..', 'scripts', 'check-js-syntax.mjs'),
+        script
+      );
+      writeFileSync(
+        join(root, 'js', 'src', 'module.mjs'),
+        'export const x = 1;'
+      );
+      expect(spawnSync(process.execPath, [script]).status).toBe(0);
+
+      writeFileSync(
+        join(root, 'js', 'src', 'module.cjs'),
+        'module.exports = 1;'
+      );
+      const result = spawnSync(process.execPath, [script], {
+        encoding: 'utf8',
+      });
+      expect(result.stderr).toContain('module.cjs: use a native ES module');
+      expect(result.status).toBe(1);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it('fails `bun run lint` on a warning', () => {
     const result = lintWarningOnly(pkg.scripts.lint, jsRoot, 'src/probe.mjs');
     expect(result.stdout).toContain('require-await');

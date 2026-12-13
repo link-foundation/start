@@ -3,8 +3,7 @@ name: Security
 on:
   push:
     branches: [main]
-  pull_request:
-    types: [opened, synchronize, reopened]
+  workflow_call:
   schedule:
     - cron: '0 6 * * 1'
   workflow_dispatch:
@@ -22,10 +21,8 @@ env:
 
 jobs:
   # === DEPENDENCY AUDITS ===
-  # CodeQL and dependency-review only see *changed* dependencies on a pull
-  # request; neither reports an advisory published against a lockfile entry
-  # that nobody touched. These two jobs audit the committed lockfiles on every
-  # push, pull request and weekly schedule (issue #168).
+  # Dependency review only sees changed dependencies. Audit the entire Bun
+  # lockfile on main and when JavaScript CI calls this workflow for a PR (#168).
   npm-audit:
     name: JavaScript Dependency Audit
     runs-on: ubuntu-26.04
@@ -160,8 +157,13 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
       - name: Check aggregate pipeline status
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          IS_MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
-        run: bash scripts/check-pipeline-status.sh
+          IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+        run: >-
+          bun scripts/check-stage-status.mjs
+          --required npm-audit,codeql,secrets-scan
+          --required-on-pr dependency-review

@@ -4,10 +4,15 @@ import { fileURLToPath } from 'node:url';
 
 const root = new URL('..', import.meta.url);
 const files = [
-  'eslint.config.mjs',
-  ...['scripts', 'js/src', 'js/test'].flatMap((directory) =>
+  ...[
+    '*.{js,mjs,cjs}',
+    'js/*.{js,mjs,cjs}',
+    'scripts/**/*.{js,mjs,cjs}',
+    'js/src/**/*.{js,mjs,cjs}',
+    'js/test/**/*.{js,mjs,cjs}',
+  ].flatMap((pattern) =>
     Array.from(
-      new Glob(`${directory}/**/*.{js,mjs}`).scanSync({
+      new Glob(pattern).scanSync({
         cwd: fileURLToPath(root),
       })
     )
@@ -16,6 +21,11 @@ const files = [
 const parser = new Transpiler({ loader: 'js', target: 'bun' });
 
 for (const path of files) {
+  if (path.endsWith('.cjs')) {
+    console.error(`${path}: use a native ES module`);
+    process.exitCode = 1;
+    continue;
+  }
   try {
     parser.scan(await Bun.file(new URL(path, root)).text());
   } catch (error) {

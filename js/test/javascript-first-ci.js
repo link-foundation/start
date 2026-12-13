@@ -159,11 +159,17 @@ describe('JavaScript first CI gate', () => {
       },
     ],
     [
+      'skipped pull-request Security workflow',
+      (files) => {
+        files['js.yml'].jobs.security.if = 'false';
+      },
+    ],
+    [
       'skipped pull-request checks in the JavaScript gate',
       (files) => {
         const step = files['js.yml'].jobs['pipeline-status'].steps.at(-1);
         step.run = step.run.replace(
-          '--required-on-pr detect-changes,version-check,dependency-freshness',
+          '--required-on-pr detect-changes,version-check,dependency-freshness,security',
           ''
         );
       },
@@ -210,7 +216,7 @@ describe('JavaScript first CI gate', () => {
   });
 
   it('requires applicable pull-request checks and allows unrelated changesets to skip', () => {
-    const required = (changed, version, changeset) =>
+    const required = (changed, version, changeset, security = 'success') =>
       spawnSync(
         process.execPath,
         [
@@ -218,7 +224,7 @@ describe('JavaScript first CI gate', () => {
           '--required',
           'test',
           '--required-on-pr',
-          'detect-changes,version-check',
+          'detect-changes,version-check,security',
           '--required-on-js-change',
           'changeset-check',
         ],
@@ -234,6 +240,7 @@ describe('JavaScript first CI gate', () => {
               },
               'version-check': { result: version },
               'changeset-check': { result: changeset },
+              security: { result: security },
             }),
           },
         }
@@ -242,6 +249,7 @@ describe('JavaScript first CI gate', () => {
     assert.equal(required('false', 'success', 'skipped'), 0);
     assert.equal(required('true', 'success', 'skipped'), 1);
     assert.equal(required('false', 'skipped', 'skipped'), 1);
+    assert.equal(required('false', 'success', 'skipped', 'skipped'), 1);
   });
 
   const releaseCheck = (isMain, release, test = 'success') =>

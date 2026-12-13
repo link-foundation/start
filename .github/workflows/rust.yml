@@ -1,6 +1,7 @@
 name: Rust CI/CD
 
-# Only the JavaScript workflow calls this after its complete successful stage.
+# Only the JavaScript workflow calls this, after its successful stage on PRs
+# or independently on the main branch.
 # A relative reusable-workflow call uses exactly the caller's commit and event.
 on:
   workflow_call:

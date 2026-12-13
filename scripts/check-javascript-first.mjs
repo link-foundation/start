@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const RUST_WORKFLOW = './.github/workflows/rust.yml';
+const SECURITY_WORKFLOW = './.github/workflows/security.yml';
 const PULL_REQUEST_RUST = 'rust-stage';
 const MAIN_RUST = 'rust-main';
 const rustCallers = new Set([PULL_REQUEST_RUST, MAIN_RUST]);
@@ -48,6 +49,13 @@ export function checkJavaScriptFirst(workflows) {
   const gate = js.jobs?.['pipeline-status'];
   const call = js.jobs?.[PULL_REQUEST_RUST];
   const mainCall = js.jobs?.[MAIN_RUST];
+  if (
+    js.jobs?.security?.uses !== SECURITY_WORKFLOW ||
+    js.jobs.security.if !== "github.event_name == 'pull_request'" ||
+    !Object.hasOwn(workflows['security.yml']?.on || {}, 'workflow_call')
+  ) {
+    errors.push('Pull requests must run Security within JavaScript CI');
+  }
   if (
     !call ||
     call.uses !== RUST_WORKFLOW ||
@@ -95,6 +103,7 @@ export function checkJavaScriptFirst(workflows) {
     'detect-changes',
     'version-check',
     'changeset-check',
+    'security',
   ];
   const gateSteps = JSON.stringify(gate?.steps || []);
   for (const name of required) {
@@ -107,7 +116,7 @@ export function checkJavaScriptFirst(workflows) {
       'check-stage-status.mjs --required syntax-check,lint,test,coverage,parity'
     ) ||
     !gateSteps.includes(
-      '--required-on-pr detect-changes,version-check,dependency-freshness'
+      '--required-on-pr detect-changes,version-check,dependency-freshness,security'
     ) ||
     !gateSteps.includes('--required-on-js-change changeset-check') ||
     !gateSteps.includes("github.event_name == 'pull_request'")
@@ -186,9 +195,14 @@ export function checkJavaScriptFirst(workflows) {
           `${filename}/${name} is an unauthorized Rust workflow caller`
         );
       }
+      const prSecurity =
+        filename === 'js.yml' &&
+        name === 'security' &&
+        job.uses === SECURITY_WORKFLOW;
       if (
         job.uses?.includes('.github/workflows/') &&
-        !job.uses.endsWith('/rust.yml')
+        !job.uses.endsWith('/rust.yml') &&
+        !prSecurity
       ) {
         errors.push(
           `${filename}/${name}: review new reusable workflow before admitting it to the gate`

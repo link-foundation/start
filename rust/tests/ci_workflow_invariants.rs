@@ -256,11 +256,14 @@ fn read_only_checks_protect_main_and_the_gated_rust_stage() {
             );
             assert_eq!(
                 concurrency_key(&job.body, "cancel-in-progress").as_deref(),
-                Some(if name == "rust.yml" || job.name == "rust-stage" {
-                    "false"
-                } else {
-                    "${{ github.ref != 'refs/heads/main' }}"
-                }),
+                Some(
+                    if name == "rust.yml" || matches!(job.name.as_str(), "rust-stage" | "rust-main")
+                    {
+                        "false"
+                    } else {
+                        "${{ github.ref != 'refs/heads/main' }}"
+                    }
+                ),
                 "{name}: checks must preserve main and the gated Rust stage: {}",
                 job.name
             );
@@ -272,7 +275,7 @@ fn read_only_checks_protect_main_and_the_gated_rust_stage() {
 fn uses_not_cancelled_rather_than_always_outside_the_status_job() {
     for name in list_workflows() {
         for job in parse_jobs(&read_workflow(&name)) {
-            if job.name == "pipeline-status" || job.name == "rust-stage" {
+            if job.name == "pipeline-status" {
                 continue;
             }
             assert!(
@@ -299,7 +302,10 @@ fn aggregates_every_job_into_a_pipeline_status_gate() {
         let needs = parse_needs(&status.body)
             .unwrap_or_else(|| panic!("{name}: pipeline-status has no needs"));
         for job in &jobs {
-            if job.name == "pipeline-status" || job.name == "rust-stage" {
+            if matches!(
+                job.name.as_str(),
+                "pipeline-status" | "rust-stage" | "rust-main"
+            ) {
                 continue;
             }
             assert!(
@@ -636,8 +642,8 @@ fn audits_both_dependency_graphs_for_advisories() {
         "cargo-audit job must run cargo audit"
     );
     assert!(
-        security.contains("npm audit"),
-        "npm-audit job must run npm audit"
+        security.contains("bun audit"),
+        "npm-audit job must audit the Bun lockfile"
     );
 }
 
