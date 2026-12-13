@@ -118,6 +118,44 @@ nothing. Each run writes evidence to its log, and the log is never uploaded.
 See [docs/formal-ai.md](docs/formal-ai.md) for the supported tools, exit
 statuses, resource controls and examples.
 
+### Global shadow mode
+
+Shadow mode sends the original command text to Formal AI, Qwen, or both while
+the requested command runs. After the command finishes, the CLI saves a
+receipt per target and returns the command's exit status.
+
+Set `START_SHADOW_MODE=1` in your environment or put this configuration in
+`$XDG_CONFIG_HOME/start-command/shadow.json` (defaults to
+`~/.config/start-command/shadow.json`).
+
+```json
+{
+  "enabled": true,
+  "targets": ["formal-ai", "qwen"],
+  "formalAiBaseUrl": "http://127.0.0.1:8080/api/openai/v1",
+  "qwenBaseUrl": "http://127.0.0.1:8081/v1",
+  "prDir": "/path/to/your/log-review-checkout",
+  "logDir": "shadow-data"
+}
+```
+
+Replace the example URLs with your OpenAI-compatible endpoints. Each endpoint
+receives a POST to `<base URL>/chat/completions` with the target name as the
+model and the original command text as a user message. Endpoints without a
+configured URL get an error receipt. Shadow logs include the prompt and the
+endpoint's response, so review them before committing or sharing.
+
+Environment overrides are `START_SHADOW_MODE` (use `0` to disable),
+`START_SHADOW_TARGETS` (comma- or space-separated), `START_SHADOW_LOG_DIR`,
+`START_SHADOW_PR_DIR`, `START_SHADOW_FORMAL_AI_BASE_URL` and
+`START_SHADOW_QWEN_BASE_URL`. Use `--shadow` to enable it for one invocation.
+A relative `logDir` is resolved under `prDir` when supplied, or under the
+working directory. An absolute `logDir` is used directly. With only `prDir`,
+logs go directly into that folder. With neither directory set, logs go into
+`.start-shadow` in the working directory.
+Each task folder contains `prompt.md` and timestamped logs grouped by target.
+Repeated prompts reuse their folder and append new logs.
+
 ## Features
 
 ### Natural Language Aliases (Links Notation)

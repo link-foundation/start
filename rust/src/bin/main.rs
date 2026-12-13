@@ -38,6 +38,7 @@ use start_command::{
     output_blocks::{FinishBlockOptions, StartBlockOptions},
     query_commands::dispatch_query_command,
     set_current_execution, setup_signal_handlers,
+    shadow_cli::{finish_shadow, start_shadow},
     substitution::{process_command, ProcessOptions},
     usage::print_usage,
     user_manager::{
@@ -237,12 +238,14 @@ fn main() {
         process::exit(1);
     }
 
-    // A --use-formal-ai request is only ever read by Formal AI (issue #255).
+    let shadow = start_shadow(wrapper_options.shadow, launch.nested, &parsed.raw_command);
+
+    // A --use-formal-ai request bypasses shell execution and substitutions.
     if wrapper_options.use_formal_ai {
         let cwd = env::current_dir().unwrap_or_default();
         let store = config.create_execution_store();
         let get_env = |name: &str| env::var(name).ok();
-        process::exit(run_formal_ai_cli(&CliOptions {
+        let exit_code = run_formal_ai_cli(&CliOptions {
             request: &request_text(&parsed.raw_command),
             session_id: &session_id,
             launch: &launch,
@@ -250,7 +253,9 @@ fn main() {
             verbose: config.verbose,
             cwd: &cwd,
             get_env: &get_env,
-        }));
+        });
+        finish_shadow(shadow);
+        process::exit(exit_code);
     }
 
     // Process through substitution engine (unless disabled)
@@ -280,7 +285,7 @@ fn main() {
     let use_command_stream = wrapper_options.use_command_stream || config.use_command_stream;
 
     // Main execution
-    if has_isolation(&wrapper_options) || wrapper_options.user {
+    let exit_code = if has_isolation(&wrapper_options) || wrapper_options.user {
         run_with_isolation(
             &config,
             &wrapper_options,
@@ -288,7 +293,7 @@ fn main() {
             use_command_stream,
             &session_id,
             &launch,
-        );
+        )
     } else {
         run_direct(
             &config,
@@ -297,8 +302,10 @@ fn main() {
             substitution_result.as_ref(),
             &session_id,
             &launch,
-        );
-    }
+        )
+    };
+    finish_shadow(shadow);
+    process::exit(exit_code);
 }
 
 /// Run command with isolation
@@ -309,7 +316,7 @@ fn run_with_isolation(
     _use_command_stream: bool,
     session_id: &str,
     launch: &LaunchPlan,
-) {
+) -> i32 {
     let mut launch_options;
     let wrapper_options = if wrapper_options.docker_launch.env_files.is_empty() {
         wrapper_options
@@ -342,7 +349,7 @@ fn run_with_isolation(
         if !has_sudo_access() {
             eprintln!("Error: --isolated-user requires sudo access without password.");
             eprintln!("Configure NOPASSWD in sudoers or run with appropriate permissions.");
-            process::exit(1);
+            return 1;
         }
 
         // Get current user groups
@@ -372,7 +379,7 @@ fn run_with_isolation(
                 "Error: Failed to create isolated user: {}",
                 user_result.message
             );
-            process::exit(1);
+            return 1;
         }
 
         let username = user_result.username.unwrap();
@@ -468,14 +475,14 @@ fn run_with_isolation(
         match claim_launch(store, &execution_record, launch) {
             Err(ClaimError::Refused(e)) => {
                 eprintln!("Error: {}", e);
-                process::exit(1);
+                return 1;
             }
             Err(ClaimError::Store(e)) => {
                 eprintln!(
                     "{}",
                     serde_json::json!({"code": "LAUNCH_RESERVATION_FAILED", "uuid": execution_record.uuid, "containerName": session_name, "error": e})
                 );
-                process::exit(1);
+                return 1;
             }
             Ok(()) => {
                 if config.verbose {
@@ -616,7 +623,7 @@ fn run_with_isolation(
                     serde_json::json!({"code":"LAUNCH_PERSISTENCE_FAILED", "uuid":execution_record.uuid, "containerName":session_name, "running":!stop.success, "error":e})
                 );
                 clear_current_execution();
-                process::exit(1);
+                return 1;
             }
             eprintln!("[ExecutionStore] Failed to update record: {}", e);
         }
@@ -665,7 +672,7 @@ fn run_with_isolation(
         })
     );
 
-    process::exit(exit_code);
+    exit_code
 }
 
 /// Run command directly (without isolation)
@@ -676,7 +683,7 @@ fn run_direct(
     substitution_result: Option<&start_command::SubstitutionResult>,
     session_id: &str,
     launch: &LaunchPlan,
-) {
+) -> i32 {
     let start_time = get_timestamp();
     let start_instant = std::time::Instant::now();
 
@@ -746,7 +753,7 @@ fn run_direct(
             let e = match e {
                 ClaimError::Refused(message) => {
                     eprintln!("Error: {}", message);
-                    process::exit(1);
+                    return 1;
                 }
                 ClaimError::Store(message) => message,
             };
@@ -867,5 +874,5 @@ fn run_direct(
         );
     }
 
-    process::exit(exit_code);
+    exit_code
 }

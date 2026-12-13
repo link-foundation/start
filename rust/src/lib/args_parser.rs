@@ -150,6 +150,8 @@ pub struct WrapperOptions {
     pub use_command_stream: bool,
     /// Natural-language request performed through Formal AI (issue #255)
     pub use_formal_ai: bool,
+    /// Mirror the task through configured shadow targets (issue #284)
+    pub shadow: bool,
     /// UUID to query status for
     pub status: Option<String>,
     /// List all tracked execution records
@@ -247,6 +249,7 @@ impl Default for WrapperOptions {
             shell: "auto".to_string(),
             use_command_stream: false,
             use_formal_ai: false,
+            shadow: false,
             status: None,
             list: false,
             running: false,
@@ -664,6 +667,11 @@ fn parse_option(
 
     if arg == "--use-formal-ai" {
         options.use_formal_ai = true;
+        return Ok(1);
+    }
+
+    if arg == "--shadow" {
+        options.shadow = true;
         return Ok(1);
     }
 

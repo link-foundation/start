@@ -34,7 +34,8 @@ const { handleFailure } = require('../lib/failure-handler');
 const { ExecutionStore, ExecutionRecord } = require('../lib/execution-store');
 const { reconcileFinalizedRecord } = require('../lib/detached-finalize');
 const { dispatchQueryCommand, hasQueryMode } = require('../lib/query-commands');
-const { printVersion } = require('../lib/version');
+const { handleVersionGate } = require('../lib/version-gate');
+const { maybeRunShadowMode } = require('../lib/shadow-cli');
 const { createStartBlock, createFinishBlock } = require('../lib/output-blocks');
 const { runWithBunSpawn, runWithNodeSpawn } = require('../lib/spawn-helpers');
 const { hasInteractiveTerminal } = require('../lib/interactive-terminal');
@@ -163,34 +164,8 @@ process.on('SIGHUP', () => {
 // Get all arguments passed after the command
 const args = process.argv.slice(2);
 
-// Handle --version flag
-// Support: $ --version, $ -v, $ --version --
-// The trailing -- should be ignored for version check
-// Also support --verbose flag for debugging: $ --version --verbose
-const hasVersionFlag =
-  args.length >= 1 && (args[0] === '--version' || args[0] === '-v');
-
-// Check for --verbose flag in version context
-const hasVerboseWithVersion =
-  hasVersionFlag &&
-  args.some((arg) => arg === '--verbose' || arg === '--debug');
-
-// Determine if this is a version-only call
-// Allow: --version, -v, --version --, --version --verbose, etc.
-const versionRelatedArgs = ['--version', '-v', '--', '--verbose', '--debug'];
-const isVersionOnly =
-  hasVersionFlag &&
-  args.every(
-    (arg) => versionRelatedArgs.includes(arg) || arg === args[0] // Allow the version flag itself
-  );
-
-if (hasVersionFlag && isVersionOnly) {
-  printVersion(hasVerboseWithVersion || config.verbose);
-  process.exit(0);
-}
-
-if (args.length === 0) {
-  printUsage();
+// Handle --version and empty-argument invocations before parsing (issue #22).
+if (handleVersionGate(args, config.verbose)) {
   process.exit(0);
 }
 
@@ -224,7 +199,7 @@ if (!isQueryMode && (!parsedCommand || parsedCommand.trim() === '')) {
 let command = parsedCommand;
 let substitutionResult = null;
 
-// A --use-formal-ai request is only ever read by Formal AI (issue #255).
+// A --use-formal-ai request bypasses shell execution and substitutions.
 const useFormalAi = wrapperOptions.useFormalAi;
 if (!config.disableSubstitutions && !useFormalAi && parsedCommand?.trim()) {
   substitutionResult = processCommand(parsedCommand, {
@@ -250,6 +225,14 @@ const useCommandStream =
 const sessionId = wrapperOptions.sessionId || generateUUID();
 // How this launch uses its execution id (issue #229), set before dispatch
 let launch = null;
+let shadowCompletion;
+let finishShadow;
+
+async function finishCommand(exitCode) {
+  finishShadow?.();
+  await shadowCompletion;
+  process.exit(exitCode);
+}
 
 // Main execution
 (async () => {
@@ -273,11 +256,24 @@ let launch = null;
     console.error(`Error: ${error.message}`);
     process.exit(1);
   }
+
+  if (!launch.nested) {
+    const waitForCommand = new Promise((resolve) => {
+      finishShadow = resolve;
+    });
+    shadowCompletion = maybeRunShadowMode({
+      wrapperOptions,
+      request: parsedArgs.rawCommand.join(' '),
+      waitForCommand,
+      note: (message) => console.error(message),
+      report: (message) => console.log(message),
+    });
+  }
   if (useFormalAi) {
     const { requestText, runFormalAiCli } = require('../lib/formal-ai-cli');
     const request = requestText(parsedArgs.rawCommand);
     const store = getExecutionStore();
-    process.exit(
+    return finishCommand(
       await runFormalAiCli({ request, sessionId, launch, store, config })
     );
   }
@@ -365,7 +361,7 @@ async function runWithIsolation(
       console.error(
         'Configure NOPASSWD in sudoers or run with appropriate permissions.'
       );
-      process.exit(1);
+      return finishCommand(1);
     }
 
     // Get current user groups to show what will be inherited
@@ -387,7 +383,7 @@ async function runWithIsolation(
       console.error(
         `Error: Failed to create isolated user: ${userResult.message}`
       );
-      process.exit(1);
+      return finishCommand(1);
     }
 
     createdUser = userResult.username;
@@ -481,7 +477,7 @@ async function runWithIsolation(
       if (err instanceof launchIdentity.LaunchRefusedError) {
         console.error(`Error: ${err.message}`);
         currentExecutionRecord = null;
-        process.exit(1);
+        return finishCommand(1);
       }
       console.error(
         JSON.stringify({
@@ -492,8 +488,7 @@ async function runWithIsolation(
         })
       );
       currentExecutionRecord = null;
-      process.exitCode = 1;
-      return 1;
+      return finishCommand(1);
     }
   }
 
@@ -613,8 +608,7 @@ async function runWithIsolation(
           )
         );
         currentExecutionRecord = null;
-        process.exitCode = 1;
-        return 1;
+        return finishCommand(1);
       }
       console.error(
         `[Tracking] Could not update execution record: ${err.message}`
@@ -656,7 +650,7 @@ async function runWithIsolation(
     })
   );
 
-  process.exit(exitCode);
+  return finishCommand(exitCode);
 }
 
 /**
@@ -763,7 +757,7 @@ async function runDirect(cmd, sessionId) {
     if (exitCode !== 0) {
       await handleFailure(config, commandName, cmd, exitCode, logFilePath);
     }
-    process.exit(exitCode);
+    return finishCommand(exitCode);
   };
 
   // Error callback
@@ -782,7 +776,7 @@ async function runDirect(cmd, sessionId) {
       })
     );
     await handleFailure(config, commandName, cmd, 1, logFilePath);
-    process.exit(1);
+    return finishCommand(1);
   };
 
   // Use Bun.spawn when running on Bun for reliable event handling on macOS
@@ -994,5 +988,5 @@ async function runDirectWithCommandStream(
     await handleFailure(config, commandName, cmd, exitCode, logFilePath);
   }
 
-  process.exit(exitCode);
+  return finishCommand(exitCode);
 }
