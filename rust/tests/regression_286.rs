@@ -175,10 +175,15 @@ fn natural_language_cli_matches_shared_contract() {
         for (target, (line, body)) in targets.iter().zip(calls) {
             let target = target.as_str().unwrap();
             assert_eq!(line, format!("POST /{target}/chat/completions HTTP/1.1"));
-            assert_eq!(
-                body,
-                json!({"model": target, "messages": [{"role": "user", "content": request}]})
-            );
+            // The shipped default per-target env grants (mirrored from
+            // js/src/lib/natural-language-config.js DEFAULT_TARGET_GRANTS): formal-ai
+            // carries the workspace install grant in the request body; qwen and
+            // unknown targets carry none.
+            let expected_body = json!({"model": target, "messages": [{"role": "user", "content": request}]});
+            if target == "formal-ai" {
+                expected_body["env"] = json!({"FORMAL_AI_INSTALL_GRANT": "workspace"});
+            }
+            assert_eq!(body, expected_body);
             let expected = &contract["endpoints"][target];
             assert!(
                 stdout.contains(expected["body"].as_str().unwrap()),

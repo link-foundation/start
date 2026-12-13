@@ -6,6 +6,10 @@ const { spawn } = require('child_process');
 const fixtures = require('../../parity/fixtures/contracts.json')[
   'natural-language-mode'
 ];
+// The shipped default per-target env grants (js/src/lib/natural-language-config.js)
+// ride in the request body for targets that declare a grant (formal-ai gets
+// the workspace install grant by default); qwen and unknown targets carry none.
+const { DEFAULT_TARGET_GRANTS } = require('../src/lib/natural-language-config');
 
 const cli = path.resolve(__dirname, '../src/bin/cli.js');
 
@@ -104,9 +108,11 @@ for (const fixture of fixtures.cases) {
         const { model } = call.body;
         expect(call.endpoint).toBe(`/${model}/chat/completions`);
         expect(call.method).toBe('POST');
+        const grant = DEFAULT_TARGET_GRANTS[model];
         expect(call.body).toEqual({
           model,
           messages: [{ role: 'user', content: request }],
+          ...(grant ? { env: { ...grant } } : {}),
         });
         expect(result.stdout).toContain(fixtures.endpoints[model].body);
         const target = path.join(taskDir, model);
