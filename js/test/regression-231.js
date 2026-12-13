@@ -168,9 +168,15 @@ describe('issue #231: execution names', () => {
     expect(() => parseArgs(['--rename', A, '--status'])).toThrow(
       'Option --rename requires a UUID or session name and a new name'
     );
-    expect(() => parseArgs(['--alias', A, 'x', '--status', A])).toThrow(
-      /Cannot combine .* --alias, or --rename in the same invocation/
-    );
+    let hasStatusConflict = false;
+    try {
+      parseArgs(['--alias', A, 'x', '--status', A]);
+    } catch (error) {
+      hasStatusConflict = error.message.includes(
+        '--alias, or --rename in the same invocation'
+      );
+    }
+    expect(hasStatusConflict).toBe(true);
   });
 });
 
