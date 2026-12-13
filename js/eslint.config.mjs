@@ -48,7 +48,7 @@ export default [
       'no-restricted-syntax': [
         'error',
         {
-          selector: "CallExpression[callee.name='require']",
+          selector: 'CallExpression[callee.name=/^(require|createRequire)$/]',
           message: 'Load modules with import.',
         },
       ],

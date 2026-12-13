@@ -9,21 +9,22 @@
 // ENOTEMPTY, Bun leaves the folder behind); removeStateFolder waits for the
 // writer to exit first and always succeeds.
 //
-// Run: node experiments/issue-245/state-folder-cleanup-race.cjs [trials]
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawn } = require('node:child_process');
-const {
+// Run: bun experiments/issue-245/state-folder-cleanup-race.mjs [trials]
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import {
   processesUsing,
   removeStateFolder,
-} = require('../issue-236/state-folder.mjs');
+} from '../issue-236/state-folder.mjs';
 
 const trials = Number(process.argv[2] || 20);
+assert.ok(Number.isInteger(trials) && trials >= 1 && trials <= 40);
 const WRITER = `
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 const store = path.join(process.env.START_APP_FOLDER, 'executions.lino');
 const until = Date.now() + Number(process.argv[1]);
 for (let n = 0; Date.now() < until; n++) {

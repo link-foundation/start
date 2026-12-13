@@ -1,9 +1,9 @@
 // Issue #253: write the 0.9.3 store fixture with the current JS ExecutionStore
-// (lino-objects-codec 0.9.x). Usage: node gen-store-0.9.3.cjs <js/src/lib/execution-store.js>
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { ExecutionStore, ExecutionRecord } = require(process.argv[2]);
+// (lino-objects-codec 0.9.x). Usage: bun gen-store-0.9.3.mjs <js/src/lib/execution-store.js>
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+const { ExecutionStore, ExecutionRecord } = await import(path.resolve(process.argv[2]));
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gen-093-'));
 const store = new ExecutionStore({ appFolder: dir, useLinks: false });
 const record = new ExecutionRecord({

@@ -1,6 +1,6 @@
 // Writes a finite synthetic log: ordinary lines, one 15 MB escaped-JSON line,
 // a token longer than a 64 KB block and invalid UTF-8 bytes.
-const fs = require('fs');
+import fs from 'node:fs';
 const [target, megabytes = '20'] = process.argv.slice(2);
 const out = fs.openSync(target, 'w');
 const line = (text) => fs.writeSync(out, `${text}\n`);

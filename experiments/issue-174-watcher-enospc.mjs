@@ -3,22 +3,19 @@
 // container (ExitCode=0, FinishedAt=0001-01-01...), `docker rm -f`ed it and
 // finalized the record as executed / exit 0.
 //
-// Usage: node experiments/issue-174-watcher-enospc.mjs   (needs docker + alpine)
-import { createRequire } from 'module';
-import { spawnSync } from 'child_process';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
-
-const require = createRequire(import.meta.url);
-const appFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'issue-174-'));
-process.env.START_APP_FOLDER = appFolder;
-const {
+// Usage: bun experiments/issue-174-watcher-enospc.mjs   (needs docker + alpine)
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   buildDetachedDockerCompletionScript,
   DOCKER_CONTAINER_CLEANUP_POLICY,
-} = require('../js/src/lib/docker-cleanup.js');
-const { ExecutionStore, ExecutionRecord } = require('../js/src/lib/execution-store.js');
+} from '../js/src/lib/docker-cleanup.js';
+import { ExecutionStore, ExecutionRecord } from '../js/src/lib/execution-store.js';
 
+const appFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'issue-174-'));
+process.env.START_APP_FOLDER = appFolder;
 const name = `issue-174-${process.pid}`;
 const docker = (...args) =>
   spawnSync('docker', args, { encoding: 'utf8' });

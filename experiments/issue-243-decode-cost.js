@@ -1,10 +1,10 @@
 // Measures lino-objects-codec decode cost vs JSON.parse for a store shaped
 // like the issue's (39 records, ~140 KB). Usage: bun experiments/issue-243-decode-cost.js [records]
-const path = require('path');
-const codec = require(
-  path.join(__dirname, '../js/node_modules/lino-objects-codec')
-);
-const { ExecutionRecord } = require('../js/src/lib/execution-store');
+import { createHash } from 'node:crypto';
+import { resolve } from 'node:path';
+import { ExecutionRecord } from '../js/src/lib/execution-store.js';
+
+const codec = await import(Bun.resolveSync('lino-objects-codec', resolve(import.meta.dir, '../js')));
 const n = Number(process.argv[2] || 39);
 const records = [];
 for (let i = 0; i < n; i++) {
@@ -45,9 +45,8 @@ const time = (label, fn, reps = 5) => {
 console.log(`records=${n} lino=${lino.length} bytes json=${json.length} bytes`);
 time('lino decode', () => codec.decode({ notation: lino }));
 time('JSON.parse', () => JSON.parse(json), 50);
-const crypto = require('crypto');
 time(
   'sha256(lino)',
-  () => crypto.createHash('sha256').update(lino).digest('hex'),
+  () => createHash('sha256').update(lino).digest('hex'),
   50
 );

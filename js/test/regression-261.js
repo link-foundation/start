@@ -7,7 +7,7 @@
  * or missing evidence stays unresolved with its original failure. The
  * held-out requests replay the receipts of a real Formal AI runtime
  * (test/fixtures/formal-ai/receipts-261.json, written by
- * experiments/issue-261/capture-receipts.cjs).
+ * experiments/issue-261/capture-receipts.mjs).
  */
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
 import { spawnSync } from 'node:child_process';

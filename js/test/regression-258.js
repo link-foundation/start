@@ -10,7 +10,7 @@
  *
  * Replies come from receipts captured from the real Formal AI 0.355.29
  * runtime (test/fixtures/formal-ai/receipts-258.json, written by
- * experiments/issue-258/capture-receipts.cjs) for both tool contracts.
+ * experiments/issue-258/capture-receipts.mjs) for both tool contracts.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
 import { spawnSync } from 'node:child_process';

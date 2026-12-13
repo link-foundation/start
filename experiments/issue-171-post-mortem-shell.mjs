@@ -2,17 +2,15 @@
  * Runs the generated post-mortem shell against a fake `docker` binary, so the
  * POSIX shell the detached watcher executes can be verified without Docker.
  *
- * Usage: node experiments/issue-171-post-mortem-shell.mjs
+ * Usage: bun experiments/issue-171-post-mortem-shell.mjs
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 
-const require = createRequire(import.meta.url);
-const postMortem = require('../js/src/lib/docker-post-mortem.js');
-const { shellQuote } = require('../js/src/lib/isolation-log-utils.js');
+import * as postMortem from '../js/src/lib/docker-post-mortem.js';
+import { shellQuote } from '../js/src/lib/isolation-log-utils.js';
 
 const FAKE_DOCKER = `#!/bin/sh
 case "$3" in

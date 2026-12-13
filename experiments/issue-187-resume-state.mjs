@@ -1,17 +1,15 @@
 // Finite reproduction: no Docker daemon, background process or memory stress.
-// Run: node --max-old-space-size=128 experiments/issue-187-resume-state.mjs
+// Run: bun experiments/issue-187-resume-state.mjs
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const {
+import {
   ExecutionRecord,
   ExecutionStore,
-} = require('../js/src/lib/execution-store');
-const { resumeExecution } = require('../js/src/lib/execution-resume');
-const { enrichDetachedStatus } = require('../js/src/lib/status-formatter');
-const { SessionState } = require('../js/src/lib/session-probe');
+} from '../js/src/lib/execution-store.js';
+import { resumeExecution } from '../js/src/lib/execution-resume.js';
+import { enrichDetachedStatus } from '../js/src/lib/status-formatter.js';
+import { SessionState } from '../js/src/lib/session-probe.js';
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'issue-187-'));
 try {
   const logPath = path.join(directory, 'execution.log');

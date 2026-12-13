@@ -1,7 +1,7 @@
 // Prints the options block of a record with nested options in links and text
 // formats; used to author the `status-nested-options` shared golden fixture.
-const { ExecutionRecord } = require('../js/src/lib/execution-store');
-const { formatRecord } = require('../js/src/lib/status-formatter');
+import { ExecutionRecord } from '../js/src/lib/execution-store.js';
+import { formatRecord } from '../js/src/lib/status-formatter.js';
 
 const record = new ExecutionRecord({
   uuid: '123e4567-e89b-42d3-a456-426614174226',

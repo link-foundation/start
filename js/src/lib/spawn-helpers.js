@@ -247,7 +247,7 @@ async function runWithBunSpawn(options) {
  *
  * @param {Object} options - Execution options (same as runWithBunSpawn)
  */
-function runWithNodeSpawn(options) {
+async function runWithNodeSpawn(options) {
   const {
     shell,
     shellArgs,
@@ -269,7 +269,7 @@ function runWithNodeSpawn(options) {
   let child;
   try {
     child = hasInteractiveTerminal()
-      ? spawnInteractiveTerminal(shell, shellArgs, {
+      ? await spawnInteractiveTerminal(shell, shellArgs, {
           env,
           logPath: logFilePath,
         })

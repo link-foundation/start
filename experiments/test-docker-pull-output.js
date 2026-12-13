@@ -1,15 +1,15 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Test script to verify docker pull output format
  * This test verifies that there is no empty line between
  * the timeline marker and the virtual command line
  */
 
-const {
+import {
   createVirtualCommandBlock,
   createVirtualCommandResult,
   createTimelineSeparator,
-} = require('../js/src/lib/output-blocks');
+} from '../js/src/lib/output-blocks.js';
 
 console.log('Testing virtual command output format...\n');
 

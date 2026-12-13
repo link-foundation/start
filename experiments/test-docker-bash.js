@@ -1,7 +1,7 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Experiment: trace what happens when running bash in docker after fix
 
-const { isInteractiveShellCommand, detectShellInEnvironment } = require('../js/src/lib/isolation');
+import { isInteractiveShellCommand } from '../js/src/lib/isolation.js';
 
 console.log('Testing isInteractiveShellCommand:');
 console.log('  bash:', isInteractiveShellCommand('bash'));
@@ -11,7 +11,6 @@ console.log('  bash -i:', isInteractiveShellCommand('bash -i'));
 
 // What happens with the docker command construction
 function simulateDockerAttachedCommand(command, shellToUse) {
-  const path = require('path');
   const shellName = shellToUse.split('/').pop();
   const shellInteractiveFlag = (shellName === 'bash' || shellName === 'zsh') ? '-i' : null;
   

@@ -22,10 +22,10 @@ checkout. The receipts in the tests were recorded with 0.355.32
   message, so the frame is the only binding of a Read that Formal AI accepts.
 
   ```bash
-  node experiments/issue-261/frame-roundtrip.mjs /path/to/formal-ai
+  bun experiments/issue-261/frame-roundtrip.mjs /path/to/formal-ai
   ```
 
-- `capture-receipts.cjs` runs each held-out request through start's real
+- `capture-receipts.mjs` runs each held-out request through start's real
   task loop on a fresh fixture, with the tools offered for its effect mode. It
   writes the responses, tool steps, outcomes and resulting file bytes to
   `js/test/fixtures/formal-ai/receipts-261.json`. Format that file with
@@ -35,7 +35,7 @@ checkout. The receipts in the tests were recorded with 0.355.32
   `rust/src/lib/formal_ai_261_loop_cases.rs`, `rust/tests/regression_255.rs`).
 
   ```bash
-  START_FORMAL_AI_ROOT=/path/to/formal-ai node experiments/issue-261/capture-receipts.cjs
+  START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-261/capture-receipts.mjs
   ```
 
 Findings with Formal AI 0.355.32:

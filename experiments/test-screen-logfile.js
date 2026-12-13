@@ -4,10 +4,10 @@
  * to understand the root cause of issue #15
  */
 
-const { execSync, spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
+import { execSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 
 async function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));

@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Capture Formal AI agent-mode receipts for the offline tests of issue #255.
  *
@@ -9,20 +9,19 @@
  * js/test/fixtures/formal-ai/receipts.json.
  *
  * Usage:
- *   START_FORMAL_AI_ROOT=/path/to/formal-ai node experiments/issue-255/capture-receipts.cjs
+ *   START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-255/capture-receipts.mjs
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const lib = path.join(__dirname, '..', '..', 'js', 'src', 'lib');
-const { resolveBounds } = require(path.join(lib, 'formal-ai-policy'));
-const runtimeLib = require(path.join(lib, 'formal-ai-runtime'));
-const { createClient } = require(path.join(lib, 'formal-ai-client'));
-const { runFormalAiTask } = require(path.join(lib, 'formal-ai'));
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { resolveBounds } from '../../js/src/lib/formal-ai-policy.js';
+import * as runtimeLib from '../../js/src/lib/formal-ai-runtime.js';
+import { createClient } from '../../js/src/lib/formal-ai-client.js';
+import { runFormalAiTask } from '../../js/src/lib/formal-ai.js';
 
 const OUT = path.join(
-  __dirname,
+  import.meta.dir,
   '..',
   '..',
   'js',
@@ -153,7 +152,7 @@ async function main() {
     OUT,
     `${JSON.stringify(
       {
-        source: `captured from Formal AI ${identity.version} (${identity.commit}) js agent mode by experiments/issue-255/capture-receipts.cjs`,
+        source: `captured from Formal AI ${identity.version} (${identity.commit}) js agent mode by experiments/issue-255/capture-receipts.mjs`,
         capturedAt: new Date().toISOString().slice(0, 10),
         receipts,
       },

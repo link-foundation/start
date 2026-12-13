@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { Glob, Transpiler, YAML } from 'bun';
+import { Glob, Transpiler } from 'bun';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('..', import.meta.url);
@@ -7,19 +7,9 @@ const scan = (pattern) =>
   Array.from(new Glob(pattern).scanSync({ cwd: fileURLToPath(root) }), (path) =>
     path.replaceAll('\\', '/')
   );
-const examplesAndProbes = new Set(scan('examples/**/*.{js,mjs,cjs}'));
-for (const workflow of scan('.github/workflows/*.{yml,yaml}')) {
-  const { jobs } = YAML.parse(await Bun.file(new URL(workflow, root)).text());
-  for (const job of Object.values(jobs ?? {})) {
-    for (const step of job.steps ?? []) {
-      for (const match of (step.run ?? '').matchAll(
-        /(?:^|[\s"'])(?:\.\/)?((?:examples|experiments)\/[\w./-]+\.[cm]?js)(?=$|[\s"';])/gm
-      )) {
-        examplesAndProbes.add(match[1]);
-      }
-    }
-  }
-}
+const examplesAndProbes = new Set(
+  ['examples', 'experiments'].flatMap((dir) => scan(`${dir}/**/*.{js,mjs,cjs}`))
+);
 const files = [
   ...[
     '*.{js,mjs,cjs}',

@@ -63,16 +63,10 @@ describe('lint gate', () => {
       expect(result.status).toBe(1);
 
       rmSync(join(root, 'js', 'src', 'module.cjs'));
-      mkdirSync(join(root, '.github', 'workflows'), { recursive: true });
       mkdirSync(join(root, 'experiments'));
       writeFileSync(
         join(root, 'experiments', 'probe.mjs'),
         'const fs = require("node:fs");'
-      );
-      expect(spawnSync(process.execPath, [script]).status).toBe(0);
-      writeFileSync(
-        join(root, '.github', 'workflows', 'probe.yml'),
-        'jobs:\n  probe:\n    steps:\n      - run: bun ./experiments/probe.mjs\n'
       );
       const probe = spawnSync(process.execPath, [script], { encoding: 'utf8' });
       expect(probe.stderr).toContain(
@@ -80,7 +74,7 @@ describe('lint gate', () => {
       );
       expect(probe.status).toBe(1);
 
-      rmSync(join(root, '.github', 'workflows', 'probe.yml'));
+      rmSync(join(root, 'experiments', 'probe.mjs'));
       mkdirSync(join(root, 'examples'));
       writeFileSync(
         join(root, 'examples', 'example.js'),

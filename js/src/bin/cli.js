@@ -808,7 +808,7 @@ async function runDirect(cmd, sessionId) {
   if (typeof Bun !== 'undefined') {
     await runWithBunSpawn(spawnOptions);
   } else {
-    runWithNodeSpawn(spawnOptions);
+    await runWithNodeSpawn(spawnOptions);
   }
 }
 

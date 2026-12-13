@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 const cases = {
   arithmetic: '/** @param {number} count @returns {number} */\nexport function threshold(count) { return count * 0.9; }\n',
   runtimeImport: "import { spawnSync } from 'node:child_process';\nexport function run() { return spawnSync('echo', ['hello']); }\n",
-  commonJs: "const fs = require('node:fs');\nfunction read(path) { return fs.readFileSync(path, 'utf8'); }\nmodule.exports = { read };\n",
+  commonJs: await Bun.file(new URL('issue-197-commonjs-input.txt', import.meta.url)).text(),
   optional: 'export function session(options) { return options?.session ?? null; }\n',
   objects: 'export function record() { return { status: "executed", exitCode: 0 }; }\n',
   arrays: 'export function selected(values) { return values.filter(value => value > 0).join(","); }\n',

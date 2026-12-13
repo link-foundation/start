@@ -5,11 +5,6 @@ import fs from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { clearTimeout, setTimeout } from 'node:timers';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-
-// This path synchronously returns a PTY to callers that need its PID.
-const loadTerminalModule = createRequire(import.meta.url);
 
 const ALTERNATE_MODES = [47, 1047, 1049];
 const LEAVE_ALTERNATE_SCREEN = '\x1b[?47;1047;1049l';
@@ -48,7 +43,7 @@ function traceTerminalSettingsFailure(result) {
   }
 }
 
-function spawnPty(file, args, options, onData, onExit) {
+async function spawnPty(file, args, options, onData, onExit) {
   if (
     typeof Bun !== 'undefined' &&
     Bun.Terminal &&
@@ -79,7 +74,8 @@ function spawnPty(file, args, options, onData, onExit) {
       close: () => proc.terminal.close(),
     };
   }
-  const proc = loadTerminalModule('node-pty').spawn(file, args, options);
+  const { spawn } = await import('node-pty');
+  const proc = spawn(file, args, options);
   proc.onData(onData);
   proc.onExit(({ exitCode, signal }) =>
     onExit(signal ? 128 + signal : exitCode)
@@ -87,11 +83,8 @@ function spawnPty(file, args, options, onData, onExit) {
   return proc;
 }
 
-function captureScreen(cols, rows) {
-  // Resolve the ESM entry while keeping renderer loading on the PTY path.
-  const { TerminalBuffer } = loadTerminalModule(
-    fileURLToPath(import.meta.resolve('command-stream'))
-  );
+async function captureScreen(cols, rows) {
+  const { TerminalBuffer } = await import('command-stream');
 
   // The actual terminal answers application queries. The shadow screen only
   // interprets output for the final frame and never writes replies to the PTY.
@@ -141,7 +134,7 @@ async function readFrame({ path, start = 0, pipeCompletion }, cols, rows) {
       await delay(10);
     }
   }
-  const screen = captureScreen(cols, rows);
+  const screen = await captureScreen(cols, rows);
   try {
     for await (const chunk of fs.createReadStream(path, { start })) {
       await new Promise((resolve) => {
@@ -173,7 +166,7 @@ async function restoreTerminalFrame(frameLog) {
 }
 
 /** Exposes the pid and exit/close events used by the normal launch path. */
-function spawnInteractiveTerminal(
+async function spawnInteractiveTerminal(
   file,
   args,
   { env, logPath, frameLog, retryResize = false } = {}
@@ -181,7 +174,7 @@ function spawnInteractiveTerminal(
   const { stdin, stdout } = process;
   const cols = stdout.columns || 80;
   const rows = stdout.rows || 24;
-  const screen = captureScreen(cols, rows);
+  const screen = await captureScreen(cols, rows);
   let exited = false;
   let logError;
   let resizeRetries = [];
@@ -248,7 +241,7 @@ function spawnInteractiveTerminal(
 
   let pty;
   try {
-    pty = spawnPty(
+    pty = await spawnPty(
       file,
       args,
       {

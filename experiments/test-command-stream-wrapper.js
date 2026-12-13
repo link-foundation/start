@@ -3,13 +3,13 @@
  * Experiment: Test command-stream wrapper module
  */
 
-const {
+import {
   execCommand,
   execCommandAsync,
   commandExists,
   getCommandPath,
   getToolVersion,
-} = require('../src/lib/command-stream');
+} from '../js/src/lib/command-stream.js';
 
 (async () => {
   console.log('=== Testing command-stream wrapper ===\n');

@@ -1,5 +1,3 @@
-#!/usr/bin/env node
-
 /**
  * Issue #168 — reproduces the CI/CD release failure "$ is not a function".
  *
@@ -18,17 +16,19 @@
  * which is the case for command-stream's src/$.cjs.
  */
 
+import assert from 'node:assert/strict';
 import { resolveNamedExport } from '../scripts/load-command-stream.mjs';
 
-const { use } = eval(
-  await (await fetch('https://unpkg.com/use-m/use.js')).text()
-);
-
-const loaded = await use('command-stream');
+// Use the pinned wrapper to isolate the Node import behavior. The historical
+// use-m release unwrapped a namespace only if it exported just 'default'.
+const namespace = await import('../js/node_modules/command-stream/src/$.cjs');
+const keys = Object.keys(namespace);
+const loaded =
+  keys.length === 1 && keys[0] === 'default' ? namespace.default : namespace;
 
 console.log('node version      :', process.version);
 console.log('use-m returned    :', typeof loaded);
-console.log('keys              :', Object.keys(loaded));
+console.log('namespace keys    :', keys);
 console.log('typeof loaded.$   :', typeof loaded.$);
 
 const resolved = resolveNamedExport(loaded, '$', 'command-stream');
@@ -36,3 +36,4 @@ console.log('typeof resolved.$ :', typeof resolved.$);
 
 const out = await resolved.$`echo issue-168-ok`.run({ capture: true });
 console.log('command output    :', out.stdout.trim());
+assert.equal(out.stdout.trim(), 'issue-168-ok');

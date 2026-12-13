@@ -1,9 +1,7 @@
 /** Capture fixed, platform-independent contracts for both native runtimes. */
-import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
-const require = createRequire(import.meta.url);
-const { ExecutionRecord } = require('../js/src/lib/execution-store');
-const { formatRecord } = require('../js/src/lib/status-formatter');
+import { ExecutionRecord } from '../js/src/lib/execution-store.js';
+import { formatRecord } from '../js/src/lib/status-formatter.js';
 const record = {
   uuid: '123e4567-e89b-42d3-a456-426614174000',
   pid: 12345,

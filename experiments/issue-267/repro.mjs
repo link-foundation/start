@@ -1,12 +1,12 @@
-// Finite public-adapter probe. Run with `bun experiments/issue-267/repro.cjs`.
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const {
+// Finite public-adapter probe. Run with `bun experiments/issue-267/repro.mjs`.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   sanitizeText,
   sanitizeLogToTemp,
-} = require('../../js/src/lib/log-sanitizer');
+} from '../../js/src/lib/log-sanitizer.js';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'start-267-'));
 const env = { GH_CONFIG_DIR: directory };

@@ -64,7 +64,7 @@ const DEBUG =
  * @param {object} options - Options (image, session/name, detached, user, keepAlive, container cleanup policy, volumes, mounts, env, privileged)
  * @returns {Promise<{success: boolean, containerName: string, message: string}>}
  */
-function runInDocker(command, options = {}) {
+async function runInDocker(command, options = {}) {
   const dockerNotAvailableError = !isCommandAvailable('docker')
     ? 'Docker is not installed. Install Docker from https://docs.docker.com/get-docker/'
     : !isDockerAvailable()
@@ -325,19 +325,32 @@ function runInDocker(command, options = {}) {
         }
       }
 
-      return new Promise((resolve) => {
-        const startTime = Date.now();
-        const launchArgs = needsCreate
-          ? ['start', '-a', '-i', containerName]
-          : dockerArgs;
-        const diagnostics = startAttachedDiagnostics(containerName, options);
-        const child = spawnAttachedDocker(
+      const startTime = Date.now();
+      const launchArgs = needsCreate
+        ? ['start', '-a', '-i', containerName]
+        : dockerArgs;
+      const diagnostics = startAttachedDiagnostics(containerName, options);
+      let child;
+      try {
+        child = await spawnAttachedDocker(
           launchArgs,
           options.logPath,
           needsCreate ? undefined : dockerEnv
         );
-        const finishDeadline = startAttachedDeadline(createdId, options);
+      } catch (error) {
+        await diagnostics.finish(null);
+        if (createdId && !containerExistedBeforeLaunch) {
+          removeDockerContainer(containerName, options.logPath);
+        }
+        return {
+          success: false,
+          containerName,
+          message: `Failed to start docker: ${error.message}`,
+        };
+      }
+      const finishDeadline = startAttachedDeadline(createdId, options);
 
+      return new Promise((resolve) => {
         child.on('exit', async (code) => {
           const timedOut = await finishDeadline();
           const durationMs = Date.now() - startTime;

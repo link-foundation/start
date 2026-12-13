@@ -4,7 +4,7 @@
  * This helps understand how screen behaves in different contexts
  */
 
-const { spawn, execSync, spawnSync } = require('child_process');
+import { spawn, execSync, spawnSync } from 'node:child_process';
 
 async function testScreenModes() {
   console.log('=== Testing Screen Modes ===\n');

@@ -516,33 +516,33 @@ async function runInTmux(command, options = {}) {
           })
         );
       }
-      return new Promise((resolve) => {
-        const exitDir = fs.mkdtempSync(
-          path.join(getTempDir('isolation', 'tmux'), 'exit-')
-        );
-        const exitFile = path.join(exitDir, 'code');
-        const drainedFile = path.join(exitDir, 'drained');
-        const paneLog = options.logPath || path.join(exitDir, 'output');
+      const exitDir = fs.mkdtempSync(
+        path.join(getTempDir('isolation', 'tmux'), 'exit-')
+      );
+      const exitFile = path.join(exitDir, 'code');
+      const drainedFile = path.join(exitDir, 'drained');
+      const paneLog = options.logPath || path.join(exitDir, 'output');
+      let child;
+      try {
         const offset =
           paneLog && fs.existsSync(paneLog) ? fs.statSync(paneLog).size : 0;
         const paneCommand =
           `tmux set-option status off; tmux pipe-pane ${shellQuote(`cat >> ${shellQuote(paneLog)}; : > ${shellQuote(drainedFile)}`)}; ` +
           `( ${effectiveCommand}\n); printf '%s\\n' $? > ${shellQuote(exitFile)}`;
         const args = ['new-session', '-s', sessionName, paneCommand];
-        let child;
-        try {
-          child = spawnInteractiveTerminal('tmux', args, {
-            frameLog: {
-              path: paneLog,
-              start: offset,
-              pipeCompletion: { exitFile, drainedFile },
-            },
-          });
-        } catch (error) {
-          fs.rmSync(exitDir, { recursive: true, force: true });
-          throw error;
-        }
+        child = await spawnInteractiveTerminal('tmux', args, {
+          frameLog: {
+            path: paneLog,
+            start: offset,
+            pipeCompletion: { exitFile, drainedFile },
+          },
+        });
+      } catch (error) {
+        fs.rmSync(exitDir, { recursive: true, force: true });
+        throw error;
+      }
 
+      return new Promise((resolve) => {
         child.on('exit', (clientCode) => {
           let code = clientCode;
           try {
@@ -590,7 +590,7 @@ async function runInTmux(command, options = {}) {
  * @param {object} options - Options (endpoint, session, detached)
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
-function runInSsh(command, options = {}) {
+async function runInSsh(command, options = {}) {
   if (!isCommandAvailable('ssh')) {
     return Promise.resolve({
       success: false,
@@ -683,17 +683,17 @@ function runInSsh(command, options = {}) {
         console.log(`[DEBUG] shell: ${shellToUse}`);
       }
 
-      return new Promise((resolve) => {
-        const child = interactive
-          ? spawnInteractiveTerminal('ssh', sshArgs, {
-              env: options.nestedDockerEnv,
-              logPath: options.logPath,
-            })
-          : spawn('ssh', sshArgs, {
-              stdio: 'inherit',
-              env: options.nestedDockerEnv,
-            });
+      const child = interactive
+        ? await spawnInteractiveTerminal('ssh', sshArgs, {
+            env: options.nestedDockerEnv,
+            logPath: options.logPath,
+          })
+        : spawn('ssh', sshArgs, {
+            stdio: 'inherit',
+            env: options.nestedDockerEnv,
+          });
 
+      return new Promise((resolve) => {
         child.on('exit', (code) => {
           resolve({
             success: code === 0,

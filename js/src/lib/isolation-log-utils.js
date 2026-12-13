@@ -191,19 +191,18 @@ function wrapCommandWithLogFooter(command, options = {}) {
  * @param {string} username - User to run as
  * @returns {Promise<{success: boolean, message: string, exitCode: number}>}
  */
-function runAsIsolatedUser(cmd, username) {
-  return new Promise((resolve) => {
-    const args = ['-n', '-u', username, 'sh', '-c', cmd];
-    let child;
-    try {
-      child = hasInteractiveTerminal()
-        ? spawnInteractiveTerminal('sudo', args)
-        : spawn('sudo', args, { stdio: 'inherit' });
-    } catch (error) {
-      resolve({ success: false, message: error.message, exitCode: 1 });
-      return;
-    }
+async function runAsIsolatedUser(cmd, username) {
+  const args = ['-n', '-u', username, 'sh', '-c', cmd];
+  let child;
+  try {
+    child = hasInteractiveTerminal()
+      ? await spawnInteractiveTerminal('sudo', args)
+      : spawn('sudo', args, { stdio: 'inherit' });
+  } catch (error) {
+    return { success: false, message: error.message, exitCode: 1 };
+  }
 
+  return new Promise((resolve) => {
     child.on('exit', (code, signal) => {
       const exitCode = resolveChildExitCode(code, signal);
       resolve({

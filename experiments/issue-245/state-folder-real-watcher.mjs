@@ -2,18 +2,18 @@
 // launch leaves a completion watcher that inherits START_APP_FOLDER; the
 // cleanup must see it, wait for it to finalize, and only then remove the
 // folder (nothing may recreate it afterwards).
-// Run: node experiments/issue-245/state-folder-real-watcher.cjs [js|rust]
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const {
+// Run: bun experiments/issue-245/state-folder-real-watcher.mjs [js|rust]
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
   processesUsing,
   removeStateFolder,
-} = require('../issue-236/state-folder.mjs');
+} from '../issue-236/state-folder.mjs';
 
-const root = path.resolve(__dirname, '../..');
+const root = path.resolve(import.meta.dir, '../..');
 const edition = process.argv[2] || 'rust';
 const state = fs.mkdtempSync(path.join(os.tmpdir(), 'real-watcher-245-'));
 const session = `real-watcher-245-${process.pid}`;

@@ -1,16 +1,13 @@
 /** Record a bounded OpenCode session in an emulated 116x34 caller terminal. */
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-const require = createRequire(
-  new URL('../../js/package.json', import.meta.url)
-);
-const { openTerminal } = require('command-stream');
+const streamModule = Bun.resolveSync('command-stream', resolve(import.meta.dir, '../../js'));
+const { openTerminal } = await import(streamModule);
 const { writeTerminalArtifacts } = await import(
-  join(dirname(require.resolve('command-stream')), 'terminal-artifacts.mjs')
+  join(dirname(streamModule), 'terminal-artifacts.mjs')
 );
 
 const [runtime, binary, backend, output] = process.argv.slice(2);

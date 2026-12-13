@@ -1,15 +1,13 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Issue #258 probe: send one edit request to a real Formal AI runtime with
  * different advertised tool sets and print the raw replies (content,
  * tool_calls, thinking-step names). Uses start's own runtime resolution.
  *
- *   START_FORMAL_AI_ROOT=/path/to/formal-ai node experiments/issue-258/probe-tools.cjs
+ *   START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-258/probe-tools.mjs
  */
-const path = require('path');
-const lib = path.join(__dirname, '..', '..', 'js', 'src', 'lib');
-const { resolveBounds } = require(path.join(lib, 'formal-ai-policy'));
-const runtimeLib = require(path.join(lib, 'formal-ai-runtime'));
+import { resolveBounds } from '../../js/src/lib/formal-ai-policy.js';
+import * as runtimeLib from '../../js/src/lib/formal-ai-runtime.js';
 
 const tool = (name, properties, required) => ({
   type: 'function',

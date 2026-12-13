@@ -1,6 +1,6 @@
 /** Finite probe of the command-stream adapter's existing shell helpers. */
-const assert = require('node:assert/strict');
-const stream = require('../../js/src/lib/command-stream');
+import assert from 'node:assert/strict';
+import * as stream from '../../js/src/lib/command-stream.js';
 
 (async () => {
   for (const name of ['execCommand', 'execCommandAsync']) {

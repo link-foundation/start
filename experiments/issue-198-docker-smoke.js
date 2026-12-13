@@ -1,16 +1,16 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /** Bounded real-Docker reproduction: no stress allocation, 120s command ceiling. */
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { randomUUID } = require('node:crypto');
-const { runInDocker, buildDockerRuntimeMetadata } = require('../js/src/lib/isolation');
-const { ExecutionRecord, ExecutionStore } = require('../js/src/lib/execution-store');
-const { runCommand } = require('../js/src/lib/execution-control');
-const { resumeExecution } = require('../js/src/lib/execution-resume');
-const { buildDetachedDockerCompletionScript, DOCKER_CONTAINER_CLEANUP_POLICY } = require('../js/src/lib/docker-cleanup');
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { runInDocker, buildDockerRuntimeMetadata } from '../js/src/lib/isolation.js';
+import { ExecutionRecord, ExecutionStore } from '../js/src/lib/execution-store.js';
+import { runCommand } from '../js/src/lib/execution-control.js';
+import { resumeExecution } from '../js/src/lib/execution-resume.js';
+import { buildDetachedDockerCompletionScript, DOCKER_CONTAINER_CLEANUP_POLICY } from '../js/src/lib/docker-cleanup.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'resume-198-smoke-'));
 const suffix = randomUUID().slice(0, 8);
@@ -92,7 +92,7 @@ async function fileAppears(name, file) {
     results.legacy = { mode: second.mode, originalRemoved: true, snapshotPreflight: second.message,
       successorSupportsHandoff: true, snapshotImageRemovedByWatcher: true };
     results.dockerCalls = calls.map((call) => call.slice(0, 2));
-    const resultPath = path.join(__dirname, '../docs/case-studies/issue-198/data/docker-smoke-results.json');
+    const resultPath = path.join(import.meta.dir, '../docs/case-studies/issue-198/data/docker-smoke-results.json');
     fs.writeFileSync(resultPath, `${JSON.stringify(results, null, 2)}\n`);
     console.log(JSON.stringify(results, null, 2));
   } finally {

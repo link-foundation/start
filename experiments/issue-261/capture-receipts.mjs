@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Capture Formal AI receipts for the offline tests of issue #261.
  *
@@ -10,25 +10,22 @@
  * (thinking steps dropped), the tool receipts, the outcome and the bytes of
  * every fixture file afterwards are written to
  * js/test/fixtures/formal-ai/receipts-261.json, which the offline stand-in
- * (replay.cjs) answers from by request, offered tool names and turn.
+ * (replay.mjs) answers from by request, offered tool names and turn.
  *
  * Usage:
- *   START_FORMAL_AI_ROOT=/path/to/formal-ai node experiments/issue-261/capture-receipts.cjs
+ *   START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-261/capture-receipts.mjs
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const lib = path.join(__dirname, '..', '..', 'js', 'src', 'lib');
-const { resolveBounds } = require(path.join(lib, 'formal-ai-policy'));
-const runtimeLib = require(path.join(lib, 'formal-ai-runtime'));
-const { createClient, offeredTools } = require(
-  path.join(lib, 'formal-ai-client')
-);
-const { runFormalAiTask } = require(path.join(lib, 'formal-ai'));
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { resolveBounds } from '../../js/src/lib/formal-ai-policy.js';
+import * as runtimeLib from '../../js/src/lib/formal-ai-runtime.js';
+import { createClient, offeredTools } from '../../js/src/lib/formal-ai-client.js';
+import { runFormalAiTask } from '../../js/src/lib/formal-ai.js';
 
 const OUT = path.join(
-  __dirname,
+  import.meta.dir,
   '..',
   '..',
   'js',
@@ -200,7 +197,7 @@ async function main() {
     OUT,
     `${JSON.stringify(
       {
-        source: `captured from Formal AI ${identity.version} (${identity.commit}) js agent mode by experiments/issue-261/capture-receipts.cjs`,
+        source: `captured from Formal AI ${identity.version} (${identity.commit}) js agent mode by experiments/issue-261/capture-receipts.mjs`,
         capturedAt: new Date().toISOString().slice(0, 10),
         receipts,
       },
@@ -209,7 +206,7 @@ async function main() {
     )}\n`
   );
   process.stderr.write(
-    `wrote ${OUT}; format it with: cd js && npx prettier --write ${path.relative(path.join(__dirname, '..', '..', 'js'), OUT)}\n`
+    `wrote ${OUT}; format it with: cd js && bunx --bun --no-install prettier --write ${path.relative(path.join(import.meta.dir, '..', '..', 'js'), OUT)}\n`
   );
 }
 
