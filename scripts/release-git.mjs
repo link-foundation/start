@@ -1,4 +1,4 @@
-#!/usr/bin/env bun
+#!/usr/bin/env node
 
 /**
  * Fail-closed helpers for the release scripts that write to main (#211).

@@ -738,7 +738,7 @@ Status exposes `cpuPenalty` with `phase`, `since`, `limitCpus`, `baseCpus`,
 `penaltyCount` and `penalizedMs`; `penalizedMs` counts until the cap is lifted
 and never decreases. A monitor stopped with SIGTERM/SIGINT lifts its cap within
 about a second. Monitoring also works during attached runs and
-when execution tracking is disabled. JS stacked isolation forwards requests
+when execution tracking is disabled. Stacked isolation forwards requests
 until the Docker level resolves daemon capacity.
 
 Launches reserve their exact attempt/session before Docker side effects. A
@@ -939,17 +939,21 @@ $ --isolated ssh --endpoint user@remote.server -- npm test
 $ -i tmux -s my-session -d bun start
 ```
 
-The JavaScript CLI accepts a flat Links Notation group for an isolation stack.
-Use `_` to leave an image or endpoint unset at a specific level. Quote any
-reference that contains a colon, such as a tagged Docker image.
+Both editions accept flat Links Notation groups for isolation stacks. Use `_`
+to leave an image, endpoint, or session name unset at a specific level. A bare
+`--image` applies to every Docker level, and a bare `--session` names the first
+level. Quote references with colons, such as tagged Docker images.
 
 ```bash
-$ --isolated '(screen docker)' --image '(_ "alpine:latest")' -- echo "hello from Docker"
+$ --isolated '(screen docker)' --image '(_ "alpine:latest")' --session '(build-screen build-docker)' -- echo "hello from Docker"
 ```
 
-Both editions accept a group with one value for `--isolated`, `--image`, or
-`--endpoint`. Existing bare option values still work. JavaScript also continues
-to accept whitespace-separated stacks with bare option values.
+Existing single values and whitespace-separated stacks still work. Install
+`$` in each intermediate environment so it can start the next level. The stack
+uses one execution ID, and each level writes its own log. When layers share an
+execution store, the outer layer owns the record. To pass `--env` values to a
+Docker level beyond SSH, allow the `START_NESTED_DOCKER_ENV` variable with
+`AcceptEnv` on the SSH server.
 
 An attached terminal gives full-screen applications the caller's dimensions and
 passes resizes and input through. On exit, the last alternate-screen frame

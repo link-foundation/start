@@ -375,7 +375,10 @@ jobs:
 
       - name: Check documented examples (JavaScript)
         if: runner.os == 'Linux'
-        run: bun scripts/check-doc-examples.mjs --implementation js --docker-resource-controls
+        run: |
+          bun scripts/check-doc-examples.mjs --implementation js --docker-resource-controls
+          bun experiments/issue-289/upstream-reproductions.mjs stacked-screen
+          bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-docker
 
       # Test both execution modes (default and command-stream)
       - name: Test default execution mode

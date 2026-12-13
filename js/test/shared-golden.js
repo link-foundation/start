@@ -4,6 +4,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from '../src/lib/args-parser.js';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
+import { splitShellWords } from '../src/lib/shell-utils.js';
 import { buildDockerRuntimeArgs } from '../src/lib/docker-runtime-args.js';
 import { ExecutionRecord, ExecutionStore } from '../src/lib/execution-store.js';
 import * as pause from '../src/lib/execution-pause.js';
@@ -94,6 +96,24 @@ describe('shared JavaScript and Rust golden contracts', () => {
           ).sort(),
           [...fixture.dockerResourceLimits].sort()
         );
+      }
+    });
+  }
+  for (const fixture of fixtures['isolation-stacks']) {
+    it(`isolation stack: ${fixture.name}`, () => {
+      let argv = [...fixture.options, '--', fixture.command];
+      for (const [index, expected] of fixture.levels.entries()) {
+        const { wrapperOptions, command } = parseWithoutHostDefaults(argv);
+        const { isolated, image, endpoint, session } = wrapperOptions;
+        assert.deepEqual({ isolated, image, endpoint, session }, expected);
+        assert.equal(command, fixture.command);
+        const next = buildNextLevelCommand(wrapperOptions, command);
+        if (index + 1 === fixture.levels.length) {
+          assert.equal(next, command);
+        } else {
+          assert.ok(!next.includes('synthetic-secret'));
+          argv = splitShellWords(next, 'posix').slice(1);
+        }
       }
     });
   }

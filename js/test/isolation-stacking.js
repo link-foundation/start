@@ -39,13 +39,78 @@ describe('Isolation Stacking - Args Parser', () => {
       null,
       'registry.example:5000/image:tag',
     ]);
-    expect(next.rawCommand).toEqual(['echo', 'hello']);
+    expect(next.command).toBe('echo hello');
+  });
+
+  it('passes shell syntax and mount values literally to the next level', () => {
+    const script = 'printf "%s\\n" "$START_SESSION_NAME" | cat; exit 7';
+    const volume = "/some/$name's folder:/workspace";
+    const mount = 'type=bind,src=/a/$name,dst=/b';
+    const { wrapperOptions, command } = parseArgs([
+      '-i',
+      '(screen docker)',
+      '--volume',
+      volume,
+      '--mount',
+      mount,
+      '--',
+      script,
+    ]);
+    const words = splitShellWords(
+      buildNextLevelCommand(wrapperOptions, command),
+      'posix'
+    );
+    const nested = parseArgs(words.slice(1));
+    expect(nested.rawCommand).toEqual([script]);
+    expect(nested.wrapperOptions.volumes).toEqual([volume]);
+    expect(nested.wrapperOptions.mounts).toEqual([mount]);
   });
 
   it('rejects malformed Links Notation instead of falling through to a command', () => {
     expect(() => parseArgs(['--isolated', '(screen', '--', 'echo'])).toThrow(
       'flat Links Notation sequence'
     );
+  });
+
+  it('passes grouped session names through unnamed intermediate levels', () => {
+    let parsed = parseArgs([
+      '--isolated',
+      '(screen tmux docker)',
+      '--session=(outer _ inner)',
+      '--',
+      'echo',
+      'hello',
+    ]);
+    for (const [level, name] of [
+      ['screen', 'outer'],
+      ['tmux', null],
+      ['docker', 'inner'],
+    ]) {
+      validateOptions(parsed.wrapperOptions);
+      expect(parsed.wrapperOptions.isolated).toBe(level);
+      expect(parsed.wrapperOptions.session).toBe(name);
+      const next = buildNextLevelCommand(parsed.wrapperOptions, parsed.command);
+      if (level === 'docker') {
+        expect(next).toBe('echo hello');
+      } else {
+        parsed = parseArgs(splitShellWords(next, 'posix').slice(1));
+      }
+    }
+  });
+
+  it('keeps a bare session name on the first level only', () => {
+    const parsed = parseArgs([
+      '--isolated',
+      '(screen docker)',
+      '--session',
+      'outer session',
+      '--',
+      'echo',
+      'hello',
+    ]);
+    expect(parsed.wrapperOptions.session).toBe('outer session');
+    const next = buildNextLevelCommand(parsed.wrapperOptions, parsed.command);
+    expect(splitShellWords(next, 'posix')).not.toContain('--session');
   });
 
   describe('parseArgs with stacked --isolated', () => {
@@ -260,7 +325,7 @@ describe('Isolation Stacking - Validation', () => {
       expect(() => validateOptions(options)).toThrow(/too deep/);
     });
 
-    it('should distribute single image to all levels', () => {
+    it('distributes a single image to each Docker level', () => {
       const options = {
         isolated: 'screen',
         isolatedStack: ['screen', 'docker', 'docker'],
@@ -268,7 +333,7 @@ describe('Isolation Stacking - Validation', () => {
       };
       validateOptions(options);
       expect(options.imageStack).toEqual([
-        'ubuntu:22.04',
+        null,
         'ubuntu:22.04',
         'ubuntu:22.04',
       ]);

@@ -100,6 +100,7 @@ async function main() {
     '.git',
     'build',
     'target',
+    '.translation', // Local meta-language checkout used by Rust generation
     // Archived investigation evidence: third-party sources and workflow
     // snapshots copied verbatim from other repositories. They are not this
     // repository's source, so the refactoring limit does not apply to them

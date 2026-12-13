@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   mkdirSync,
   mkdtempSync,
@@ -104,8 +105,109 @@ function compareCommandStream(binary) {
   }
 }
 
+function verifyStackedScreen(binary, docker = false) {
+  const cwd = mkdtempSync(join(tmpdir(), 'start-289-stacked-screen-'));
+  const command = binary ? [resolve(binary)] : [process.execPath, cli];
+  const env = {
+    ...Object.fromEntries(
+      Object.entries(process.env).filter(([key]) => !key.startsWith('START_'))
+    ),
+    PATH: `${cwd}:${process.env.PATH}`,
+    START_APP_FOLDER: join(cwd, 'app'),
+    START_LOG_DIR: join(cwd, 'logs'),
+    START_TEMP_ROOT: join(cwd, 'temp'),
+    START_DISABLE_SUBSTITUTIONS: '1',
+    START_DISABLE_LOG_UPLOAD: '1',
+    START_DISABLE_AUTO_ISSUE: '1',
+    START_SHADOW_MODE: '0',
+  };
+  const quote = (arg) => `'${arg.replaceAll("'", "'\\''")}'`;
+  const inner = `inner-${process.pid}`;
+  const marker = new RegExp(`stack-child=${inner}\\r*\\n`);
+  const uuid = '81c1600d-e8ea-4f73-b4e2-d46d75780fc3';
+  const secret = "stack test $value `'\nsecond line";
+  const digest = createHash('sha256').update(secret).digest('hex');
+  const run = (argv) => Bun.spawnSync({ cmd: [...command, ...argv], cwd, env });
+  try {
+    writeFileSync(
+      join(cwd, '$'),
+      `#!/bin/sh\nexec ${command.map(quote).join(' ')} "$@"\n`,
+      { mode: 0o700 }
+    );
+    const result = run([
+      '--isolated',
+      docker ? '(screen docker)' : '(screen screen)',
+      '--session',
+      `(_ ${inner})`,
+      ...(docker
+        ? ['--image', 'alpine:latest', '--env', `STACK_VALUE=${secret}`]
+        : []),
+      '--session-id',
+      uuid,
+      '--timeout',
+      '15s',
+      '--',
+      docker
+        ? `test "$(printf %s "$STACK_VALUE" | sha256sum | cut -d ' ' -f1)" = ${digest} || exit 13; printf 'stack-child=%s\\n' "$START_SESSION_NAME"; exit 7`
+        : 'printf "stack-child=%s\\n" "$START_SESSION_NAME"; exit 7',
+    ]);
+    const stdout = result.stdout.toString();
+    console.log(stdout);
+    console.error(result.stderr.toString());
+    const listing = run(['--list', '--output-format', 'json']);
+    assert.equal(listing.exitCode, 0, listing.stderr.toString());
+    const { executions } = JSON.parse(listing.stdout.toString());
+    const record = executions.find((candidate) => candidate.uuid === uuid);
+    console.log(
+      JSON.stringify({ records: executions.length, record }, null, 2)
+    );
+    assert.equal(result.exitCode, 7);
+    assert.match(stdout, marker);
+    assert.equal(stdout.match(/^│ start +/gm)?.length, 2);
+    assert.equal(stdout.match(/^│ exit +7\r*$/gm)?.length, 2);
+    const logs = Array.from(
+      stdout.matchAll(/^│ log +([^\r\n]+)/gm),
+      ([, path]) => path
+    );
+    assert.equal(logs.length, 2);
+    const [childLogPath, outerLogPath] = logs;
+    assert.equal(executions.length, 1);
+    assert.equal(record.options.isolated, 'screen');
+    assert.equal(record.exitCode, 7);
+    assert.match(record.options.sessionName, /^screen-/);
+    assert.equal(record.logPath, outerLogPath);
+    assert.notEqual(childLogPath, outerLogPath);
+    const childLog = readFileSync(childLogPath, 'utf8');
+    assert.match(childLog, marker);
+    const log = readFileSync(record.logPath, 'utf8');
+    assert.match(log, /^Session: screen-/m);
+    assert.match(log, marker);
+    assert.equal(log.match(/=== Start Command Log ===/g)?.length, 1);
+    if (docker) {
+      for (const output of [
+        stdout,
+        result.stderr.toString(),
+        log,
+        childLog,
+        JSON.stringify(record),
+      ]) {
+        assert.ok(!output.includes('stack test $value'));
+      }
+    }
+  } finally {
+    const cleanup = docker
+      ? ['docker', 'rm', '-f', inner]
+      : ['screen', '-S', inner, '-X', 'quit'];
+    Bun.spawnSync({ cmd: cleanup, cwd, env });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
 function reproduceFormalAiPreservation(command) {
-  assert.ok(command.length, 'Pass an absolute Start CLI path or a command from PATH');
+  assert.ok(
+    command.length,
+    'Pass an absolute Start CLI path or a command from PATH'
+  );
   const root = mkdtempSync(join(tmpdir(), 'start-289-formal-preservation-'));
   const cwd = join(root, 'fixture');
   const snippet = join(cwd, 'snippet.mjs');
@@ -251,7 +353,9 @@ async function reproduceShadowRead(binary) {
       );
       const env = {
         ...Object.fromEntries(
-          Object.entries(process.env).filter(([key]) => !key.startsWith('START_'))
+          Object.entries(process.env).filter(
+            ([key]) => !key.startsWith('START_')
+          )
         ),
         XDG_CONFIG_HOME: config,
         START_APP_FOLDER: join(root, edition, 'store'),
@@ -337,6 +441,12 @@ switch (process.argv[2]) {
   case 'command-stream':
     compareCommandStream(process.argv[3]);
     break;
+  case 'stacked-screen':
+    verifyStackedScreen(process.argv[3]);
+    break;
+  case 'stacked-screen-docker':
+    verifyStackedScreen(process.argv[3], true);
+    break;
   case 'formal-ai-preservation':
     reproduceFormalAiPreservation(process.argv.slice(3));
     break;
@@ -348,7 +458,7 @@ switch (process.argv[2]) {
     break;
   default:
     console.error(
-      'Choose codec-comments, bun-node-version, command-stream, formal-ai-preservation, linked-records, or shadow-live-read.'
+      'Choose codec-comments, bun-node-version, command-stream, formal-ai-preservation, linked-records, shadow-live-read, stacked-screen, or stacked-screen-docker.'
     );
     process.exitCode = 2;
 }

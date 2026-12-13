@@ -105,6 +105,7 @@
         "--isolated",
         "(docker)",
         "--image=(\"registry.example:5000/image:tag\")",
+        "--session=(box-run)",
         "--init",
         "--keep-container-on-fail",
         "--",
@@ -114,6 +115,7 @@
       "command": "echo hello",
       "rawCommand": ["echo", "hello"],
       "options": {
+        "session": "box-run",
         "isolated": "docker",
         "image": "registry.example:5000/image:tag",
         "init": true,
@@ -680,6 +682,87 @@
         "id"
       ],
       "error": "Invalid --timeout duration"
+    }
+  ],
+  "isolation-stacks": [
+    {
+      "name": "mixed backends retain position and defer script evaluation",
+      "options": [
+        "--isolated",
+        "(screen ssh tmux ssh docker)",
+        "--endpoint",
+        "(_ \"user@[2001:db8::1]:2222\" _ user@host _)",
+        "--image",
+        "(_ _ _ _ \"example.test:5000/image:tag\")",
+        "--session=(_ first _ second inner)",
+        "--env",
+        "AUDIT_SECRET=synthetic-secret"
+      ],
+      "command": "printf '%s\\n' \"$START_SESSION_NAME\" | cat; exit 7",
+      "levels": [
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@[2001:db8::1]:2222",
+          "session": "first"
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@host",
+          "session": "second"
+        },
+        {
+          "isolated": "docker",
+          "image": "example.test:5000/image:tag",
+          "endpoint": null,
+          "session": "inner"
+        }
+      ]
+    },
+    {
+      "name": "bare image applies to all Docker layers",
+      "options": [
+        "--isolated",
+        "screen docker docker",
+        "--image",
+        "alpine:3",
+        "--session",
+        "outer session"
+      ],
+      "command": "echo nested",
+      "levels": [
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "outer session"
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": null
+        }
+      ]
     }
   ],
   "isolation-arguments": [

@@ -55,7 +55,12 @@ import * as dockerInitOption from './docker-init-option.js';
 import * as dockerStopTimeout from './docker-stop-timeout.js';
 import * as snapshotResumeOptions from './snapshot-resume-options.js';
 import * as launchIdentityOptions from './launch-identity-options.js';
-import { parseSequence, isSequence } from './sequence-parser.js';
+import {
+  parseEndpointValue,
+  parseImageValue,
+  parseIsolatedValue,
+  parseSessionValue,
+} from './sequence-parser.js';
 import { buildCommandString } from './shell-utils.js';
 import {
   VALID_OUTPUT_FORMATS,
@@ -126,76 +131,6 @@ function generateUUID() {
     hex.slice(16, 20),
     hex.slice(20),
   ].join('-');
-}
-
-function parseStackValues(value) {
-  const values = parseSequence(value);
-  if (values.length === 0 && value.trimStart().startsWith('(')) {
-    throw new Error('Expected a non-empty, flat Links Notation sequence');
-  }
-  return values;
-}
-
-/**
- * Parse --isolated value, handling both single values and sequences
- * @param {string} value - Isolation value (e.g., "docker" or "screen ssh docker")
- * @param {object} options - Options object to populate
- */
-function parseIsolatedValue(value, options) {
-  if (isSequence(value)) {
-    // Explicit group or legacy multi-value sequence
-    const backends = parseStackValues(value).map((v) =>
-      v ? v.toLowerCase() : null
-    );
-    if (value.trimStart().startsWith('(') && backends.includes(null)) {
-      throw new Error(
-        'Links Notation isolation sequences require a backend at every level'
-      );
-    }
-    options.isolatedStack = backends;
-    options.isolated = backends[0]; // Current level
-  } else {
-    // Single value (backward compatible)
-    const backend = value.toLowerCase();
-    options.isolated = backend;
-    options.isolatedStack = [backend];
-  }
-}
-
-/**
- * Parse --image value, handling both single values and sequences
- * @param {string} value - Image value (e.g., "ubuntu:22.04" or "_ _ ubuntu:22.04")
- * @param {object} options - Options object to populate
- */
-function parseImageValue(value, options) {
-  if (isSequence(value)) {
-    // Positional sequence with placeholders
-    const images = parseStackValues(value);
-    options.imageStack = images;
-    options.image = images[0]; // Current level
-  } else {
-    // Single value - will be distributed later during validation
-    options.image = value;
-    options.imageStack = null; // Will be populated during validation
-  }
-}
-
-/**
- * Parse --endpoint value, handling both single values and sequences
- * @param {string} value - Endpoint value (e.g., "user@host" or "_ user@host1 _ user@host2")
- * @param {object} options - Options object to populate
- */
-function parseEndpointValue(value, options) {
-  if (isSequence(value)) {
-    // Positional sequence with placeholders
-    const endpoints = parseStackValues(value);
-    options.endpointStack = endpoints;
-    options.endpoint = endpoints[0]; // Current level
-  } else {
-    // Single value - will be distributed later during validation
-    options.endpoint = value;
-    options.endpointStack = null; // Will be populated during validation
-  }
 }
 
 /**
@@ -370,7 +305,7 @@ function parseOption(args, index, options) {
   // --session or -s
   if (arg === '--session' || arg === '-s') {
     if (index + 1 < args.length && !args[index + 1].startsWith('-')) {
-      options.session = args[index + 1];
+      parseSessionValue(args[index + 1], options);
       return 2;
     } else {
       throw new Error(`Option ${arg} requires a session name argument`);
@@ -379,7 +314,7 @@ function parseOption(args, index, options) {
 
   // --session=<value>
   if (arg.startsWith('--session=')) {
-    options.session = arg.split('=')[1];
+    parseSessionValue(arg.slice('--session='.length), options);
     return 1;
   }
 
@@ -735,31 +670,53 @@ function validateOptions(options) {
 
     // Distribute single option values across stack if needed
     if (options.image && !options.imageStack) {
-      // Single image value - replicate for all levels
-      options.imageStack = Array(stackDepth).fill(options.image);
+      if (!stack.includes('docker')) {
+        throw new Error(
+          '--image option is only valid when isolation stack includes docker'
+        );
+      }
+      options.imageStack = stack.map((backend) =>
+        backend === 'docker' ? options.image : null
+      );
     }
 
     if (options.endpoint && !options.endpointStack) {
-      // Single endpoint value - replicate for all levels
-      options.endpointStack = Array(stackDepth).fill(options.endpoint);
+      if (!stack.includes('ssh')) {
+        throw new Error(
+          '--endpoint option is only valid when isolation stack includes ssh'
+        );
+      }
+      options.endpointStack = stack.map((backend) =>
+        backend === 'ssh' ? options.endpoint : null
+      );
     }
 
     // Validate stack lengths match
-    if (options.imageStack && options.imageStack.length !== stackDepth) {
+    for (const [option, values] of [
+      ['--image', options.imageStack],
+      ['--endpoint', options.endpointStack],
+      ['--session', options.sessionStack],
+    ]) {
+      if (values && values.length !== stackDepth) {
+        throw new Error(
+          `${option} has ${values.length} value(s) but isolation stack has ${stackDepth} level(s). ` +
+            `Use underscores (_) as placeholders for levels that don't need this option.`
+        );
+      }
+    }
+
+    if (options.imageStack?.some(Boolean) && !stack.includes('docker')) {
       throw new Error(
-        `--image has ${options.imageStack.length} value(s) but isolation stack has ${stackDepth} level(s). ` +
-          `Use underscores (_) as placeholders for levels that don't need this option.`
+        '--image option is only valid when isolation stack includes docker'
+      );
+    }
+    if (options.endpointStack?.some(Boolean) && !stack.includes('ssh')) {
+      throw new Error(
+        '--endpoint option is only valid when isolation stack includes ssh'
       );
     }
 
-    if (options.endpointStack && options.endpointStack.length !== stackDepth) {
-      throw new Error(
-        `--endpoint has ${options.endpointStack.length} value(s) but isolation stack has ${stackDepth} level(s). ` +
-          `Use underscores (_) as placeholders for levels that don't need this option.`
-      );
-    }
-
-    // Validate each level has required options
+    // Validate each level has required options and keep only applicable values.
     for (let i = 0; i < stackDepth; i++) {
       const backend = stack[i];
 
@@ -775,6 +732,8 @@ function validateOptions(options) {
           }
           options.imageStack[i] = getDefaultDockerImage();
         }
+      } else if (options.imageStack) {
+        options.imageStack[i] = null;
       }
 
       // SSH requires --endpoint
@@ -788,6 +747,8 @@ function validateOptions(options) {
               `Use a sequence like --endpoint "_ user@host _" to specify endpoints for specific levels.`
           );
         }
+      } else if (options.endpointStack) {
+        options.endpointStack[i] = null;
       }
     }
 
@@ -799,20 +760,6 @@ function validateOptions(options) {
 
     // Validate option compatibility with current level (for backward compatible error messages)
     const currentBackend = stack[0];
-
-    // Image is only valid if stack contains docker
-    if (options.image && !stack.includes('docker')) {
-      throw new Error(
-        '--image option is only valid when isolation stack includes docker'
-      );
-    }
-
-    // Endpoint is only valid if stack contains ssh
-    if (options.endpoint && !stack.includes('ssh')) {
-      throw new Error(
-        '--endpoint option is only valid when isolation stack includes ssh'
-      );
-    }
 
     validateDockerCleanupOptions(options, stack.includes('docker'));
 
@@ -855,7 +802,10 @@ function validateOptions(options) {
   cpuPenalty.validate(options);
 
   // Session name is only valid with isolation
-  if (options.session && !options.isolated) {
+  if (
+    (options.session || options.sessionStack?.some(Boolean)) &&
+    !options.isolated
+  ) {
     throw new Error('--session option is only valid with --isolated');
   }
 

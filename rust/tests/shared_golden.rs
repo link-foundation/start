@@ -125,6 +125,32 @@ fn cli_parsing_matches_shared_goldens() {
 }
 
 #[test]
+fn isolation_stacks_match_shared_goldens() {
+    for fixture in fixtures()["isolation-stacks"].as_array().unwrap() {
+        let command = fixture["command"].as_str().unwrap();
+        let mut argv = strings(&fixture["options"]);
+        let levels = fixture["levels"].as_array().unwrap();
+        for (index, expected) in levels.iter().enumerate() {
+            argv.extend(["--".to_owned(), command.to_owned()]);
+            let parsed = parse_args(&argv).unwrap();
+            let opts = parsed.wrapper_options;
+            let observed = json!({"isolated": opts.isolated, "image": opts.image, "endpoint": opts.endpoint, "session": opts.session});
+            assert_eq!(observed, *expected, "{}", fixture["name"]);
+            assert_eq!(parsed.command, command);
+            assert_eq!(
+                parsed.next_isolation_args.is_empty(),
+                index + 1 == levels.len()
+            );
+            assert!(parsed
+                .next_isolation_args
+                .iter()
+                .all(|arg| !arg.contains("synthetic-secret")));
+            argv = parsed.next_isolation_args;
+        }
+    }
+}
+
+#[test]
 fn isolation_arguments_match_shared_goldens() {
     for fixture in fixtures()["isolation-arguments"].as_array().unwrap() {
         let input = &fixture["options"];

@@ -254,12 +254,19 @@ async function finishCommand(exitCode) {
 
   // An explicit --session-id must not overwrite a tracked execution (#229).
   try {
+    const store = getExecutionStore();
+    const backend = wrapperOptions.isolated || 'direct';
     launch = launchIdentity.prepareLaunch(
-      getExecutionStore(),
+      store,
       wrapperOptions,
       sessionId,
-      createLogPath(wrapperOptions.isolated || 'direct', sessionId)
+      createLogPath(backend, sessionId)
     );
+    if (launch.nested) {
+      // Reusing a backend can put multiple levels on the same filesystem.
+      launch.logPath = createLogPath(backend, generateUUID());
+      launch.sharedStore = store?.get(sessionId)?.uuid === sessionId;
+    }
   } catch (error) {
     console.error(`Error: ${error.message}`);
     process.exit(1);
@@ -422,7 +429,7 @@ async function runWithIsolation(
 
   // Create execution record for tracking with provided session ID
   let executionRecord = null;
-  const store = getExecutionStore();
+  const store = launch.sharedStore ? null : getExecutionStore();
   if (store) {
     executionRecord = new ExecutionRecord({
       uuid: sessionId, // Use the provided session ID

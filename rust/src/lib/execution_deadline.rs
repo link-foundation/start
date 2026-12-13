@@ -406,7 +406,19 @@ pub(crate) fn run_timed_ssh(
     }
     let state = format!("/tmp/start-ssh-deadline-{}", uuid::Uuid::new_v4());
     let delay = seconds(options.timeout_ms.unwrap());
-    let prefix = quoted(&["ssh", "--", endpoint]);
+    let relay = crate::docker_launch_options::nested_environment(&options.env);
+    let relay_name = crate::docker_launch_options::NESTED_DOCKER_ENV;
+    let prefix = if relay.is_some() {
+        quoted(&[
+            "ssh",
+            "-o",
+            &format!("SendEnv={relay_name}"),
+            "--",
+            endpoint,
+        ])
+    } else {
+        quoted(&["ssh", "--", endpoint])
+    };
     let remote = shell_quote(&remote_deadline_script(
         command,
         shell,
@@ -448,6 +460,9 @@ exit "$code""#
     );
     let mut child = Command::new("sh");
     child.args(["-c", &script]);
+    if let Some(relay) = relay {
+        child.env(relay_name, relay);
+    }
     if let Some(state) = local_state {
         return match child.status() {
             Ok(status) => {

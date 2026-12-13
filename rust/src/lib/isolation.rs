@@ -13,6 +13,7 @@ use std::process::{Command, ExitStatus, Stdio};
 
 use crate::args_parser::generate_session_name;
 pub use crate::docker_cleanup::build_docker_runtime_args;
+use crate::docker_launch_options::{nested_environment, NESTED_DOCKER_ENV};
 /// Result of an isolation run
 #[derive(Debug, Default, Clone)]
 pub struct IsolationResult {
@@ -226,6 +227,10 @@ fn run_screen_command(
         .session
         .clone()
         .unwrap_or_else(|| generate_session_name(Some("screen")));
+    let mut launch_env = crate::execution_env::execution_env_from_options(options);
+    if let Some(relay) = nested_environment(&options.env) {
+        launch_env.push((NESTED_DOCKER_ENV.to_owned(), relay));
+    }
 
     if options.detached {
         isolation_screen::start_detached_screen_with_log_capture(
@@ -234,7 +239,7 @@ fn run_screen_command(
             options.user.as_deref(),
             options.keep_alive,
             options.log_path.as_deref(),
-            &crate::execution_env::execution_env_from_options(options),
+            &launch_env,
             managed_completion,
         )
     } else {
@@ -244,7 +249,7 @@ fn run_screen_command(
             &session_name,
             options.user.as_deref(),
             options.log_path.as_deref(),
-            &crate::execution_env::execution_env_from_options(options),
+            &launch_env,
             managed_completion,
         )
     }
@@ -273,15 +278,44 @@ fn prepare_detached_tmux_session(session: &str) -> io::Result<ExitStatus> {
 
 /// Run command in tmux
 pub fn run_in_tmux(command: &str, options: &IsolationOptions) -> IsolationResult {
-    if options.timeout_ms.is_some() {
-        return crate::execution_deadline::run_timed_terminal(
-            "tmux",
-            command,
-            options,
-            |timed, options| run_tmux_command(timed, options, true),
-        );
+    let relay = nested_environment(&options.env)
+        .map(|relay| -> io::Result<_> {
+            let mut file = tempfile::Builder::new().prefix("start-env-").tempfile()?;
+            writeln!(
+                file,
+                "export {NESTED_DOCKER_ENV}={}",
+                isolation_log::shell_quote(&relay)
+            )?;
+            let path = isolation_log::shell_quote(&file.path().to_string_lossy());
+            let command = format!(". {path} && rm -f -- {path} && {command}");
+            Ok((file, command))
+        })
+        .transpose();
+    let mut relay = match relay {
+        Ok(relay) => relay,
+        Err(error) => {
+            return IsolationResult {
+                message: format!("Could not prepare nested Docker environment: {error}"),
+                ..Default::default()
+            }
+        }
+    };
+    let script = relay
+        .as_ref()
+        .map_or(command, |(_, script)| script.as_str());
+    let result = if options.timeout_ms.is_some() {
+        crate::execution_deadline::run_timed_terminal("tmux", script, options, |timed, options| {
+            run_tmux_command(timed, options, true)
+        })
+    } else {
+        run_tmux_command(script, options, false)
+    };
+    if options.detached && result.success {
+        if let Some((file, _)) = relay.as_mut() {
+            file.disable_cleanup(true);
+        }
     }
-    run_tmux_command(command, options, false)
+    result
 }
 
 fn run_tmux_command(
@@ -521,7 +555,9 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
             eprintln!("[DEBUG] shell: {}", shell_invocation);
         }
 
-        let status = Command::new("ssh").args(&ssh_args).status();
+        let mut ssh = Command::new("ssh");
+        add_ssh_environment(&mut ssh, options);
+        let status = ssh.args(&ssh_args).status();
 
         match status {
             Ok(s) if s.success() => IsolationResult {
@@ -543,24 +579,25 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
     } else {
         // Attached mode: Run command using the detected shell with interactive mode
         // so that startup files (.bashrc etc.) are sourced and tools like nvm are available.
-        let mut ssh_cmd_args = vec![endpoint.clone(), shell_to_use.clone()];
+        let mut remote = vec![shell_to_use.clone()];
         if let Some(flag) = shell_interactive_flag {
-            ssh_cmd_args.push(flag.to_string());
+            remote.push(flag.to_string());
         }
-        ssh_cmd_args.push("-c".to_string());
-        ssh_cmd_args.push(command.to_string());
+        remote.extend(["-c".to_string(), command.to_string()]);
+        let remote = build_command_string_with(&remote, ShellQuotingStyle::Posix);
 
         if is_debug() {
-            eprintln!("[DEBUG] Running: ssh {:?}", ssh_cmd_args);
+            eprintln!("[DEBUG] Running: ssh {endpoint:?} {remote:?}");
             eprintln!("[DEBUG] shell: {}", shell_to_use);
         }
 
         let mut ssh = Command::new("ssh");
+        add_ssh_environment(&mut ssh, options);
         if crate::interactive_terminal::available() {
             ssh.arg("-t");
         }
         let status = crate::interactive_terminal::run(
-            ssh.args(&ssh_cmd_args),
+            ssh.args(["--", &endpoint, &remote]),
             options.log_path.as_deref(),
             None,
         );
@@ -585,6 +622,13 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
                 ..Default::default()
             },
         }
+    }
+}
+
+fn add_ssh_environment(ssh: &mut Command, options: &IsolationOptions) {
+    if let Some(relay) = nested_environment(&options.env) {
+        ssh.args(["-o", &format!("SendEnv={NESTED_DOCKER_ENV}")]);
+        ssh.env(NESTED_DOCKER_ENV, relay);
     }
 }
 

@@ -211,14 +211,13 @@ fn main() {
         .clone()
         .unwrap_or_else(generate_uuid);
     // An explicit --session-id must not overwrite a tracked execution (#229).
-    let launch = match prepare_launch(
-        config.create_execution_store().as_ref(),
+    let launch_store = config.create_execution_store();
+    let backend = wrapper_options.isolated.as_deref().unwrap_or("direct");
+    let mut launch = match prepare_launch(
+        launch_store.as_ref(),
         &wrapper_options,
         &session_id,
-        create_log_path_for_execution(
-            wrapper_options.isolated.as_deref().unwrap_or("direct"),
-            &session_id,
-        ),
+        create_log_path_for_execution(backend, &session_id),
     ) {
         Ok(launch) => launch,
         Err(error) => {
@@ -226,6 +225,15 @@ fn main() {
             process::exit(1);
         }
     };
+    if launch.nested {
+        launch.log_path = create_log_path_for_execution(backend, &generate_uuid());
+    }
+    let shared_store = launch.nested
+        && launch_store
+            .as_ref()
+            .and_then(|store| store.get(&session_id))
+            .is_some_and(|record| record.uuid == session_id);
+    let launch_store = launch_store.filter(|_| !shared_store);
     if wrapper_options.isolated.as_deref() == Some("docker") {
         if let Err(error) = start_command::docker_resource_options::prepare(&mut wrapper_options) {
             eprintln!("Error: {}", error);
@@ -288,7 +296,15 @@ fn main() {
 
     // Main execution
     let exit_code = if has_isolation(&wrapper_options) || wrapper_options.user {
-        run_with_isolation(&config, &wrapper_options, &command, &session_id, &launch)
+        run_with_isolation(
+            &config,
+            &wrapper_options,
+            &command,
+            &session_id,
+            &launch,
+            launch_store,
+            (&parsed.next_isolation_args, &parsed.nested_docker_env),
+        )
     } else {
         run_direct(
             &config,
@@ -311,6 +327,8 @@ fn run_with_isolation(
     command: &str,
     session_id: &str,
     launch: &LaunchPlan,
+    execution_store: Option<ExecutionStore>,
+    (nested_args, nested_docker_env): (&[String], &[String]),
 ) -> i32 {
     let mut launch_options;
     let wrapper_options = if wrapper_options.docker_launch.env_files.is_empty() {
@@ -447,7 +465,6 @@ fn run_with_isolation(
     });
 
     // Create execution tracking record with isolation options
-    let execution_store = config.create_execution_store();
     let opts_map = build_isolation_options_map(
         environment,
         mode,
@@ -505,7 +522,11 @@ fn run_with_isolation(
             image: effective_image.clone(),
             volumes: wrapper_options.volumes.clone(),
             mounts: wrapper_options.mounts.clone(),
-            env: wrapper_options.env.clone(),
+            env: if env == "docker" {
+                wrapper_options.env.clone()
+            } else {
+                nested_docker_env.to_vec()
+            },
             docker_launch: wrapper_options.docker_launch.clone(),
             labels: wrapper_options.labels.clone(),
             uuid: Some(session_id.to_string()),
@@ -541,7 +562,25 @@ fn run_with_isolation(
             defer_completion_watcher: false,
             attempt_number: launch.attempt_number,
         };
-        run_isolated(env, command, &options)
+        let nested_command;
+        let effective_command = if nested_args.is_empty() {
+            command
+        } else {
+            use start_command::isolation::{build_command_string_with, ShellQuotingStyle};
+            let argv = [
+                &["$".to_owned()][..],
+                nested_args,
+                &[
+                    format!("--session-id={session_id}"),
+                    "--".to_owned(),
+                    command.to_owned(),
+                ],
+            ]
+            .concat();
+            nested_command = build_command_string_with(&argv, ShellQuotingStyle::Posix);
+            &nested_command
+        };
+        run_isolated(env, effective_command, &options)
     } else if let Some(ref user) = created_user {
         // Run directly as the created user; sudo resets the environment.
         run_as_isolated_user(&isolated_user_command(command, session_id, launch), user)

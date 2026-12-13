@@ -40,18 +40,99 @@ function parseSequence(value) {
   return trimmed.split(/\s+/).map((value) => (value === '_' ? null : value));
 }
 
+function parseStackValues(value) {
+  const values = parseSequence(value);
+  if (values.length === 0 && value.trimStart().startsWith('(')) {
+    throw new Error('Expected a non-empty, flat Links Notation sequence');
+  }
+  return values;
+}
+
+/**
+ * Parse --isolated value, handling both single values and sequences
+ * @param {string} value - Isolation value (e.g., "docker" or "screen ssh docker")
+ * @param {object} options - Options object to populate
+ */
+function parseIsolatedValue(value, options) {
+  if (isSequence(value)) {
+    // Explicit group or legacy multi-value sequence
+    const backends = parseStackValues(value).map((v) =>
+      v ? v.toLowerCase() : null
+    );
+    if (value.trimStart().startsWith('(') && backends.includes(null)) {
+      throw new Error(
+        'Links Notation isolation sequences require a backend at every level'
+      );
+    }
+    options.isolatedStack = backends;
+    options.isolated = backends[0]; // Current level
+  } else {
+    // Single value (backward compatible)
+    const backend = value.toLowerCase();
+    options.isolated = backend;
+    options.isolatedStack = [backend];
+  }
+}
+
+/**
+ * Parse --image value, handling both single values and sequences
+ * @param {string} value - Image value (e.g., "ubuntu:22.04" or "_ _ ubuntu:22.04")
+ * @param {object} options - Options object to populate
+ */
+function parseImageValue(value, options) {
+  if (isSequence(value)) {
+    // Positional sequence with placeholders
+    const images = parseStackValues(value);
+    options.imageStack = images;
+    options.image = images[0]; // Current level
+  } else {
+    // Single value - will be distributed later during validation
+    options.image = value;
+    options.imageStack = null; // Will be populated during validation
+  }
+}
+
+/**
+ * Parse --endpoint value, handling both single values and sequences
+ * @param {string} value - Endpoint value (e.g., "user@host" or "_ user@host1 _ user@host2")
+ * @param {object} options - Options object to populate
+ */
+function parseEndpointValue(value, options) {
+  if (isSequence(value)) {
+    // Positional sequence with placeholders
+    const endpoints = parseStackValues(value);
+    options.endpointStack = endpoints;
+    options.endpoint = endpoints[0]; // Current level
+  } else {
+    // Single value - will be distributed later during validation
+    options.endpoint = value;
+    options.endpointStack = null; // Will be populated during validation
+  }
+}
+
+function parseSessionValue(value, options) {
+  options.sessionStack = value.trimStart().startsWith('(')
+    ? parseStackValues(value)
+    : null;
+  options.session = options.sessionStack ? options.sessionStack[0] : value;
+}
+
 /**
  * Format a sequence array back to a string
  * @param {(string|null)[]} sequence - Array of values with nulls for placeholders
+ * @param {boolean} group - Always format as a Links Notation group
  * @returns {string} Sequence with underscores for nulls
  */
-function formatSequence(sequence) {
+function formatSequence(sequence, group = false) {
   if (!Array.isArray(sequence) || sequence.length === 0) {
     return '';
   }
 
   const values = sequence.map((value) => value ?? '_');
-  if (values.some((value) => /\s/.test(value) || value.startsWith('('))) {
+  if (
+    group ||
+    values.some((value) => /\s/.test(value) || value.startsWith('('))
+  ) {
     return `(${values.map((value) => quoteReference(value)).join(' ')})`;
   }
   return values.join(' ');
@@ -238,6 +319,10 @@ function formatIsolationChain(stack, options = {}) {
 
 export {
   parseSequence,
+  parseEndpointValue,
+  parseImageValue,
+  parseIsolatedValue,
+  parseSessionValue,
   formatSequence,
   shiftSequence,
   isSequence,

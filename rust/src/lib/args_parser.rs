@@ -45,7 +45,7 @@ use crate::docker_recovery_options::{
     parse_docker_recovery_option, validate_docker_recovery_options,
 };
 use crate::isolation::get_default_docker_image;
-use crate::sequence_parser::parse_sequence;
+use crate::sequence_parser::resolve_isolation_stack;
 
 /// Valid isolation backends
 pub const VALID_BACKENDS: [&str; 4] = ["screen", "tmux", "docker", "ssh"];
@@ -289,96 +289,61 @@ pub struct ParsedArgs {
     pub command: String,
     /// Raw command arguments
     pub raw_command: Vec<String>,
+    /// Wrapper options for the recursive call into the remaining isolation layers.
+    pub next_isolation_args: Vec<String>,
+    /// Docker environment specifications to transport separately from argv.
+    pub nested_docker_env: Vec<String>,
 }
 
 /// Parse command line arguments into wrapper options and command
 pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
     let mut wrapper_options = WrapperOptions::default();
-    let mut command_args: Vec<String> = Vec::new();
-
-    // Find the separator '--' or detect where command starts
-    let separator_index = args.iter().position(|a| a == "--");
-
-    if let Some(sep_idx) = separator_index {
-        // Pattern 1: explicit separator
-        let wrapper_args: Vec<String> = args[..sep_idx].to_vec();
-        command_args = args[sep_idx + 1..].to_vec();
-        parse_wrapper_args(&wrapper_args, &mut wrapper_options)?;
-    } else {
-        // Pattern 2: parse until we hit a non-option argument
-        let mut i = 0;
-        while i < args.len() {
-            let arg = &args[i];
-            if arg.starts_with('-') {
-                match parse_option(args, i, &mut wrapper_options)? {
-                    0 => {
-                        return Err(format!("Unknown wrapper option: {}", arg));
-                    }
-                    consumed => {
-                        i += consumed;
-                    }
+    let separator = args.iter().position(|a| a == "--");
+    let wrapper_args = &args[..separator.unwrap_or(args.len())];
+    let mut command_args = separator.map_or(&[][..], |index| &args[index + 1..]);
+    let mut parsed_options = Vec::new();
+    let mut i = 0;
+    while i < wrapper_args.len() {
+        let arg = &wrapper_args[i];
+        if separator.is_none() && !arg.starts_with('-') {
+            command_args = &wrapper_args[i..];
+            break;
+        }
+        match parse_option(wrapper_args, i, &mut wrapper_options)? {
+            0 => {
+                if arg.starts_with('-') {
+                    return Err(format!("Unknown wrapper option: {arg}"));
                 }
-            } else {
-                // Non-option argument, rest is command
-                command_args = args[i..].to_vec();
-                break;
+                if env::var("START_DEBUG").is_ok_and(|v| v == "1" || v == "true") {
+                    eprintln!("Unknown wrapper option: {arg}");
+                }
+                i += 1;
+            }
+            consumed => {
+                parsed_options.push(&wrapper_args[i..i + consumed]);
+                i += consumed;
             }
         }
     }
 
-    // Validate options and apply defaults
+    let (next_isolation_args, nested_docker_env) =
+        resolve_isolation_stack(&mut wrapper_options, &parsed_options)?;
     if !wrapper_options.help {
         validate_options(&mut wrapper_options)?;
     }
 
     Ok(ParsedArgs {
         wrapper_options,
-        command: crate::isolation::build_command_string(&command_args),
-        raw_command: command_args,
+        command: crate::isolation::build_command_string(command_args),
+        raw_command: command_args.to_vec(),
+        next_isolation_args,
+        nested_docker_env,
     })
-}
-
-/// Parse wrapper arguments
-fn parse_wrapper_args(args: &[String], options: &mut WrapperOptions) -> Result<(), String> {
-    let mut i = 0;
-    while i < args.len() {
-        match parse_option(args, i, options)? {
-            0 => {
-                if args[i].starts_with('-') {
-                    return Err(format!("Unknown wrapper option: {}", args[i]));
-                }
-                if env::var("START_DEBUG").is_ok_and(|v| v == "1" || v == "true") {
-                    eprintln!("Unknown wrapper option: {}", args[i]);
-                }
-                i += 1;
-            }
-            consumed => {
-                i += consumed;
-            }
-        }
-    }
-    Ok(())
-}
-
-fn parse_isolation_value(value: &str, option: &str) -> Result<Option<String>, String> {
-    if !value.trim_start().starts_with('(') {
-        return Ok(Some(value.to_string()));
-    }
-    match parse_sequence(value).as_slice() {
-        [None] if option == "--isolated" => {
-            Err("Links Notation isolation sequences require a backend at every level".to_string())
-        }
-        [value] => Ok(value.clone()),
-        [] => Err("Expected a non-empty, flat Links Notation sequence".to_string()),
-        _ => Err(format!(
-            "{option} accepts one isolation value in the Rust CLI"
-        )),
-    }
 }
 
 /// Parse a single option from args array
 /// Returns number of arguments consumed (0 if not recognized)
-fn parse_option(
+pub(crate) fn parse_option(
     args: &[String],
     index: usize,
     options: &mut WrapperOptions,
@@ -421,8 +386,7 @@ fn parse_option(
     // --isolated, --isolation, or -i
     if arg == "--isolated" || arg == "--isolation" || arg == "-i" {
         if index + 1 < args.len() && !args[index + 1].starts_with('-') {
-            options.isolated =
-                parse_isolation_value(&args[index + 1], "--isolated")?.map(|v| v.to_lowercase());
+            options.isolated = Some(args[index + 1].clone());
             return Ok(2);
         } else {
             return Err(format!(
@@ -437,7 +401,7 @@ fn parse_option(
         .strip_prefix("--isolated=")
         .or_else(|| arg.strip_prefix("--isolation="))
     {
-        options.isolated = parse_isolation_value(value, "--isolated")?.map(|v| v.to_lowercase());
+        options.isolated = Some(value.to_owned());
         return Ok(1);
     }
 
@@ -464,15 +428,15 @@ fn parse_option(
     }
 
     // --session=<value>
-    if arg.starts_with("--session=") {
-        options.session = Some(arg.split('=').nth(1).unwrap_or("").to_string());
+    if let Some(value) = arg.strip_prefix("--session=") {
+        options.session = Some(value.to_owned());
         return Ok(1);
     }
 
     // --image (for docker)
     if arg == "--image" {
         if index + 1 < args.len() && !args[index + 1].starts_with('-') {
-            options.image = parse_isolation_value(&args[index + 1], "--image")?;
+            options.image = Some(args[index + 1].clone());
             return Ok(2);
         } else {
             return Err(format!("Option {} requires an image name argument", arg));
@@ -481,7 +445,7 @@ fn parse_option(
 
     // --image=<value>
     if let Some(value) = arg.strip_prefix("--image=") {
-        options.image = parse_isolation_value(value, "--image")?;
+        options.image = Some(value.to_owned());
         return Ok(1);
     }
 
@@ -589,7 +553,7 @@ fn parse_option(
     // --endpoint (for ssh)
     if arg == "--endpoint" {
         if index + 1 < args.len() && !args[index + 1].starts_with('-') {
-            options.endpoint = parse_isolation_value(&args[index + 1], "--endpoint")?;
+            options.endpoint = Some(args[index + 1].clone());
             return Ok(2);
         } else {
             return Err(format!("Option {} requires an endpoint argument", arg));
@@ -598,7 +562,7 @@ fn parse_option(
 
     // --endpoint=<value>
     if let Some(value) = arg.strip_prefix("--endpoint=") {
-        options.endpoint = parse_isolation_value(value, "--endpoint")?;
+        options.endpoint = Some(value.to_owned());
         return Ok(1);
     }
 

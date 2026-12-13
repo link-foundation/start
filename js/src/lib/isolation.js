@@ -679,7 +679,7 @@ function runIsolated(backend, command, options = {}) {
     endpoint: options.endpointStack
       ? options.endpointStack[0]
       : options.endpoint,
-    session: options.sessionStack ? options.sessionStack[0] : options.session,
+    session: options.sessionStack?.[0] ?? options.session,
     logPath: options.logPath,
   };
   // START_* identity (issue #230): docker passes it with `-e`; a bare screen
