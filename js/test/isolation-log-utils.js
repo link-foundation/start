@@ -4,10 +4,10 @@
  * Tests pure utility functions for log file management
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const path = require('path');
-const {
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import path from 'node:path';
+import {
   getTimestamp,
   generateLogFilename,
   createLogHeader,
@@ -15,7 +15,7 @@ const {
   getLogDir,
   createLogPath,
   getTempRoot,
-} = require('../src/lib/isolation-log-utils');
+} from '../src/lib/isolation-log-utils.js';
 
 describe('isolation-log-utils', () => {
   describe('getTimestamp', () => {

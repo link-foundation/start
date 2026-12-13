@@ -6,8 +6,8 @@
  * here so cli.js only delegates.
  */
 
-const { loadShadowConfig } = require('./shadow-config');
-const { runShadowMode } = require('./shadow-mode');
+import { loadShadowConfig } from './shadow-config.js';
+import { runShadowMode } from './shadow-mode.js';
 
 /**
  * Mirror the task through the configured shadow targets when shadow mode is
@@ -52,4 +52,4 @@ async function maybeRunShadowMode(options) {
   }
 }
 
-module.exports = { maybeRunShadowMode };
+export { maybeRunShadowMode };

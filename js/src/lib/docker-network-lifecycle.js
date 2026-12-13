@@ -1,6 +1,6 @@
 /** Docker multi-network lifecycle helpers. */
 
-const { spawnSync } = require('child_process');
+import { spawnSync } from 'node:child_process';
 
 // Opt-in tracing, off by default: the multi-network attachment sequence
 // (`docker create` -> `docker network connect` -> `docker start`) previously
@@ -61,7 +61,7 @@ function connectAdditionalDockerNetworks(containerName, options = {}) {
   }
 }
 
-module.exports = {
+export {
   connectAdditionalDockerNetworks,
   debugLog,
   getDockerNetworks,

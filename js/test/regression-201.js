@@ -1,12 +1,12 @@
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const path = require('path');
-const { parseArgs } = require('../src/lib/args-parser');
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
 
 describe('wrapper help (#201)', () => {
   for (const flag of ['--help', '-h']) {
     it(`${flag} prints the no-argument usage and exits successfully`, () => {
-      const cli = path.join(__dirname, '../src/bin/cli.js');
+      const cli = path.join(import.meta.dirname, '../src/bin/cli.js');
       const usage = spawnSync(process.execPath, [cli], { encoding: 'utf8' });
       const result = spawnSync(process.execPath, [cli, flag], {
         encoding: 'utf8',

@@ -57,9 +57,9 @@ function validateDockerInitOption(options, env = process.env) {
   }
 }
 
-module.exports = {
+export {
   DOCKER_INIT_ENV,
   dockerInitFromEnv,
-  parse: parseDockerInitOption,
-  validate: validateDockerInitOption,
+  parseDockerInitOption as parse,
+  validateDockerInitOption as validate,
 };

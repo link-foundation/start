@@ -4,15 +4,15 @@
  * Tests pattern matching, variable substitution, and rule precedence
  */
 
-const assert = require('assert');
-const { test } = require('bun:test');
-const contracts = require('../../parity/fixtures/contracts.json');
-const {
+import assert from 'node:assert';
+import { test } from 'bun:test';
+import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
+import {
   parseLinoContent,
   matchAndSubstitute,
   loadDefaultSubstitutions,
   processCommand,
-} = require('../src/lib/substitution');
+} from '../src/lib/substitution.js';
 
 // Test data
 const testCases = [

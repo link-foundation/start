@@ -3,31 +3,31 @@
  * can declare the execution they continue (`--continues`), which `--status`
  * reports and `--upload-log` follows.
  */
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { parseArgs } = require('../src/lib/args-parser');
-const {
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
+import {
   ExecutionStore,
   ExecutionRecord,
   isClinkInstalled,
-} = require('../src/lib/execution-store');
-const {
+} from '../src/lib/execution-store.js';
+import {
   executionAliases,
   findRecord,
   nameExecution,
-} = require('../src/lib/execution-identity');
-const {
+} from '../src/lib/execution-identity.js';
+import {
   attachIdentity,
   buildChain,
   identityTextLines,
   streamChainLog,
   resolveContinues,
-} = require('../src/lib/execution-chain');
+} from '../src/lib/execution-chain.js';
 
-const CLI = path.join(__dirname, '../src/bin/cli.js');
+const CLI = path.join(import.meta.dirname, '../src/bin/cli.js');
 const A = '23100000-0000-4000-8000-00000000000a';
 const B = '23100000-0000-4000-8000-00000000000b';
 const C = '23100000-0000-4000-8000-00000000000c';

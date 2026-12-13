@@ -5,9 +5,9 @@
  * Uses Links Notation style patterns with variables like $packageName, $version
  */
 
-const fs = require('fs');
-const path = require('path');
-const { Parser } = require('links-notation');
+import fs from 'node:fs';
+import path from 'node:path';
+import { Parser } from 'links-notation';
 
 // Debug mode from environment
 const DEBUG =
@@ -175,7 +175,7 @@ function matchAndSubstitute(input, rules) {
 function loadDefaultSubstitutions() {
   // Look for substitutions.lino in the same directory as this file (src/lib)
   // __dirname is src/lib, substitutions.lino is in the same directory
-  const defaultLinoPath = path.join(__dirname, 'substitutions.lino');
+  const defaultLinoPath = path.join(import.meta.dirname, 'substitutions.lino');
 
   if (fs.existsSync(defaultLinoPath)) {
     try {
@@ -266,7 +266,7 @@ function processCommand(input, options = {}) {
   return result;
 }
 
-module.exports = {
+export {
   parseLinoFile,
   parseLinoContent,
   createRule,

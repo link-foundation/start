@@ -3,9 +3,9 @@
  * Regression tests for --isolation alias handling and unknown wrapper options.
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { parseArgs } = require('../src/lib/args-parser');
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { parseArgs } from '../src/lib/args-parser.js';
 
 describe('parseArgs --isolation alias', () => {
   it('should parse --isolation alias with value', () => {

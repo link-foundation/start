@@ -1,15 +1,18 @@
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const assert = require('node:assert/strict');
-const fs = require('fs');
-const path = require('path');
-const { formatKeptReason } = require('../src/lib/detached-finalize');
-const { resolveExitReason } = require('../src/lib/exit-reason');
-const { buildResumePlan, ResumeMode } = require('../src/lib/execution-resume');
-const { preflightSnapshot } = require('../src/lib/docker-snapshot-safety');
-const { canRunLinuxDockerImages } = require('../src/lib/isolation');
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { formatKeptReason } from '../src/lib/detached-finalize.js';
+import { resolveExitReason } from '../src/lib/exit-reason.js';
+import { buildResumePlan, ResumeMode } from '../src/lib/execution-resume.js';
+import { preflightSnapshot } from '../src/lib/docker-snapshot-safety.js';
+import { canRunLinuxDockerImages } from '../src/lib/isolation.js';
 
-const experiment = path.resolve(__dirname, '../../experiments/issue-280');
+const experiment = path.resolve(
+  import.meta.dirname,
+  '../../experiments/issue-280'
+);
 const available = (command, arg) => spawnSync(command, [arg]).status === 0;
 const screen = Bun.which('screen');
 const appleScreen = '/usr/bin/screen';
@@ -110,7 +113,7 @@ describe('issues #277–279: resume and exit evidence', () => {
 });
 
 describe('issue #280: interactive command in a real caller terminal', () => {
-  const cli = path.resolve(__dirname, '../src/bin/cli.js');
+  const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
   const app = path.join(experiment, 'tui.sh');
   it.skipIf(!python || !available('tmux', '-V'))(
     'starts a detached tmux command once after losing the first server connection',

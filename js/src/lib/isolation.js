@@ -1,30 +1,63 @@
 /** Isolation Runners for start-command (screen, tmux, docker, ssh) */
 
-const { execFileSync, execSync, spawn, spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const { generateSessionName } = require('./args-parser');
-const {
+import { execFileSync, execSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { generateSessionName } from './args-parser.js';
+import {
   hasInteractiveTerminal,
   spawnInteractiveTerminal,
-} = require('./interactive-terminal');
-// Debug mode from environment
-const DEBUG =
-  process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
-
-const {
+} from './interactive-terminal.js';
+import {
   getScreenVersion,
   supportsLogfileOption,
-  runScreenWithLogCapture: _runScreenWithLogCapture,
+  runScreenWithLogCapture as _runScreenWithLogCapture,
   startDetachedScreenWithLogCapture,
   resetScreenVersionCache,
-} = require('./screen-isolation');
-const {
+} from './screen-isolation.js';
+import {
   appendLogFile,
   getTempDir,
   shellQuote,
   wrapCommandWithLogFooter,
-} = require('./isolation-log-utils');
+  getTimestamp,
+  generateLogFilename,
+  createLogHeader,
+  createLogFooter,
+  writeLogFile,
+  getLogDir,
+  createLogPath,
+  runAsIsolatedUser,
+} from './isolation-log-utils.js';
+import {
+  isInteractiveShellCommand,
+  isShellInvocationWithArgs,
+  buildShellWithArgsCmdArgs,
+  buildDisplayCommand,
+  toShellWords,
+} from './shell-utils.js';
+import {
+  dockerImageExists,
+  dockerPullImage,
+  getDefaultDockerImage,
+  canRunLinuxDockerImages,
+} from './docker-utils.js';
+import {
+  buildDockerRuntimeArgs,
+  buildDockerRuntimeStatusLines,
+  buildDockerRuntimeMetadata,
+  relayDockerEnvironment,
+  prepareNestedDockerEnvironment,
+} from './docker-runtime-args.js';
+import { runTimedTerminal, runTimedSsh } from './execution-deadline.js';
+import { runInDocker as runInDockerContainer } from './docker-isolation.js';
+import { buildNextLevelCommand } from './command-builder.js';
+import * as identity from './execution-env.js';
+
+// Debug mode from environment
+const DEBUG =
+  process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
+
 /**
  * Check if a command is available on the system
  * @param {string} command - Command to check
@@ -149,13 +182,6 @@ function getShellInteractiveFlag(shellPath) {
   const shellName = shellPath.split('/').pop();
   return shellName === 'bash' || shellName === 'zsh' ? '-i' : null;
 }
-const {
-  isInteractiveShellCommand,
-  isShellInvocationWithArgs,
-  buildShellWithArgsCmdArgs,
-  buildDisplayCommand,
-  toShellWords,
-} = require('./shell-utils');
 
 /** Returns true if the current process has a TTY attached. */
 function hasTTY() {
@@ -210,7 +236,7 @@ function runScreenWithLogCapture(
  */
 function runInScreen(command, options = {}) {
   if (options.timeoutMs) {
-    return require('./execution-deadline').runTimedTerminal(
+    return runTimedTerminal(
       'screen',
       options.user
         ? wrapCommandWithUser(
@@ -307,7 +333,7 @@ function prepareDetachedTmuxSession(sessionName) {
  */
 function runInTmux(command, options = {}) {
   if (options.timeoutMs) {
-    return require('./execution-deadline').runTimedTerminal(
+    return runTimedTerminal(
       'tmux',
       options.user
         ? wrapCommandWithUser(
@@ -525,7 +551,7 @@ function runInSsh(command, options = {}) {
 
   try {
     if (options.timeoutMs) {
-      return require('./execution-deadline').runTimedSsh(command, options, {
+      return runTimedSsh(command, options, {
         sessionName,
         sshTarget,
         sendEnv,
@@ -619,23 +645,8 @@ function runInSsh(command, options = {}) {
   }
 }
 
-const {
-  dockerImageExists,
-  dockerPullImage,
-  getDefaultDockerImage,
-  canRunLinuxDockerImages,
-} = require('./docker-utils');
-
-const {
-  buildDockerRuntimeArgs,
-  buildDockerRuntimeStatusLines,
-  buildDockerRuntimeMetadata,
-  relayDockerEnvironment,
-  prepareNestedDockerEnvironment,
-} = require('./docker-runtime-args');
-
 function runInDocker(command, options) {
-  return require('./docker-isolation').runInDocker(command, options);
+  return runInDockerContainer(command, options);
 }
 
 /**
@@ -651,8 +662,6 @@ function runIsolated(backend, command, options = {}) {
   let effectiveCommand = command;
 
   if (options.isolatedStack && options.isolatedStack.length > 1) {
-    // Lazy load to avoid circular dependency
-    const { buildNextLevelCommand } = require('./command-builder');
     effectiveCommand = buildNextLevelCommand(options, command);
 
     if (DEBUG) {
@@ -675,7 +684,7 @@ function runIsolated(backend, command, options = {}) {
   };
   // START_* identity (issue #230): docker passes it with `-e`; a bare screen
   // shell inherits the spawn env; everything else gets an `export` prefix.
-  const identity = require('./execution-env');
+
   currentOptions.executionEnv =
     identity.executionEnvFromOptions(currentOptions);
   if (
@@ -738,18 +747,7 @@ function runIsolated(backend, command, options = {}) {
   }
 }
 
-const {
-  getTimestamp,
-  generateLogFilename,
-  createLogHeader,
-  createLogFooter,
-  writeLogFile,
-  getLogDir,
-  createLogPath,
-  runAsIsolatedUser,
-} = require('./isolation-log-utils');
-
-module.exports = {
+export {
   isCommandAvailable,
   hasTTY,
   getShellInteractiveFlag,

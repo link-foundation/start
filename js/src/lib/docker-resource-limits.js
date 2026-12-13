@@ -13,7 +13,7 @@
  * shown in `[Isolation]` status lines, and spliced into `docker run` as is.
  */
 
-const { getDockerCommand } = require('./docker-cleanup');
+import { getDockerCommand } from './docker-cleanup.js';
 
 /** Docker's default `/dev/shm` size; only a different size is re-applied. */
 const DEFAULT_SHM_SIZE = 64 * 1024 * 1024;
@@ -225,7 +225,7 @@ function withCpuLimit(limits, cpus) {
   ];
 }
 
-module.exports = {
+export {
   DEFAULT_SHM_SIZE,
   cpuCount,
   cpuUpdateArgs,

@@ -46,24 +46,28 @@
  * --alias <id> <name>, --rename <id> <name>, --append-attempt, --continues <id>: see args-parser-queries.js, launch-identity-options.js
  */
 
-const { getDefaultDockerImage } = require('./docker-utils');
-const dockerNetworkOptions = require('./docker-network-options');
-const dockerRecoveryOptions = require('./docker-recovery-options');
-const cpuPenalty = require('./cpu-penalty');
-const dockerResourceOptions = require('./docker-resource-options');
-const dockerInitOption = require('./docker-init-option');
-const dockerStopTimeout = require('./docker-stop-timeout');
-const snapshotResumeOptions = require('./snapshot-resume-options');
-const launchIdentityOptions = require('./launch-identity-options');
-const { parseSequence, isSequence } = require('./sequence-parser');
-const { buildCommandString } = require('./shell-utils');
-const {
+import { getDefaultDockerImage } from './docker-utils.js';
+import * as dockerNetworkOptions from './docker-network-options.js';
+import * as dockerRecoveryOptions from './docker-recovery-options.js';
+import * as cpuPenalty from './cpu-penalty.js';
+import * as dockerResourceOptions from './docker-resource-options.js';
+import * as dockerInitOption from './docker-init-option.js';
+import * as dockerStopTimeout from './docker-stop-timeout.js';
+import * as snapshotResumeOptions from './snapshot-resume-options.js';
+import * as launchIdentityOptions from './launch-identity-options.js';
+import { parseSequence, isSequence } from './sequence-parser.js';
+import { buildCommandString } from './shell-utils.js';
+import {
   VALID_OUTPUT_FORMATS,
   activeQueryModes,
   createQueryOptionDefaults,
   parseQueryOption,
   validateQueryOptions,
-} = require('./args-parser-queries');
+} from './args-parser-queries.js';
+import crypto from 'node:crypto';
+import { validateLabel } from './docker-labels.js';
+import { parse, validate } from './docker-runtime-args.js';
+import { parseDeadline } from './execution-deadline.js';
 
 // Debug mode from environment
 const DEBUG =
@@ -104,7 +108,6 @@ function isValidUUID(str) {
  * @returns {string} A new UUID v4 string
  */
 function generateUUID() {
-  const crypto = require('crypto');
   if (typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
@@ -314,7 +317,7 @@ function parseOption(args, index, options) {
   }
   if (arg === '--label' || arg.startsWith('--label=')) {
     const label = arg === '--label' ? args[index + 1] : arg.slice(8);
-    require('./docker-labels').validateLabel(label);
+    validateLabel(label);
     options.labels.push(label);
     return arg === '--label' ? 2 : 1;
   }
@@ -419,11 +422,7 @@ function parseOption(args, index, options) {
     return 1;
   }
 
-  const dockerRuntimeOption = require('./docker-runtime-args').parse(
-    args,
-    index,
-    options
-  );
+  const dockerRuntimeOption = parse(args, index, options);
   if (dockerRuntimeOption) {
     return dockerRuntimeOption;
   }
@@ -440,11 +439,7 @@ function parseOption(args, index, options) {
   }
 
   // --stop-timeout <seconds> (docker launches and --stop, issue #265)
-  const deadlineConsumed = require('./execution-deadline').parseDeadline(
-    args,
-    index,
-    options
-  );
+  const deadlineConsumed = parseDeadline(args, index, options);
   if (deadlineConsumed) {
     return deadlineConsumed;
   }
@@ -837,7 +832,7 @@ function validateOptions(options) {
   }
 
   dockerRecoveryOptions.validate(options);
-  require('./docker-runtime-args').validate(options);
+  validate(options);
   dockerResourceOptions.validate(options);
   dockerInitOption.validate(options);
   dockerStopTimeout.validate(options);
@@ -969,7 +964,7 @@ function hasStackedIsolation(options) {
   return options.isolatedStack && options.isolatedStack.length > 1;
 }
 
-module.exports = {
+export {
   parseArgs,
   validateOptions,
   generateSessionName,

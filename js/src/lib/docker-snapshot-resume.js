@@ -9,10 +9,11 @@
  * - `--remove-original-after <seconds>`: remove the stopped original only if
  *   the replacement is still running after the delay.
  */
-const { spawn } = require('child_process');
+import { spawn } from 'node:child_process';
+import { appendLogFile } from './isolation-log-utils.js';
+import { getDockerCommand, getDockerSpawnOptions } from './docker-cleanup.js';
+
 const { setInterval, clearInterval, setTimeout } = globalThis;
-const { appendLogFile } = require('./isolation-log-utils');
-const { getDockerCommand, getDockerSpawnOptions } = require('./docker-cleanup');
 
 const DEFAULT_PROGRESS_INTERVAL_SECONDS = 60;
 /** Upper bound for one `--snapshot-prepare`; the original is killed after. */
@@ -212,7 +213,7 @@ async function removeOriginalAfter(plan, delaySeconds, runner, context) {
   return note;
 }
 
-module.exports = {
+export {
   commitWithProgress,
   formatElapsed,
   progressIntervalSeconds,

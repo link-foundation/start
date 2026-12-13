@@ -4,20 +4,20 @@
  * Tests that verify isolation environments release resources after command execution
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { isCommandAvailable } = require('../src/lib/isolation');
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import {
+  isCommandAvailable,
+  runInScreen,
+  runInTmux,
+  runInDocker,
+  canRunLinuxDockerImages,
+} from '../src/lib/isolation.js';
+import { execSync } from 'node:child_process';
 
 describe('Isolation Resource Cleanup Verification', () => {
   // These tests verify that isolation environments release resources after command execution
   // This ensures uniform behavior across all backends where resources are freed by default
-
-  const {
-    runInScreen,
-    runInTmux,
-    runInDocker,
-  } = require('../src/lib/isolation');
-  const { execSync } = require('child_process');
 
   // Helper to wait for a condition with timeout
   async function waitFor(conditionFn, timeout = 5000, interval = 100) {
@@ -240,7 +240,7 @@ describe('Isolation Resource Cleanup Verification', () => {
   describe('docker resource cleanup', () => {
     // Use the canRunLinuxDockerImages function from isolation module
     // to properly detect if Linux containers can run (handles Windows containers mode)
-    const { canRunLinuxDockerImages } = require('../src/lib/isolation');
+
     const DOCKER_TEST_TIMEOUT = process.platform === 'win32' ? 30000 : 20000;
     const DOCKER_STATE_WAIT_TIMEOUT =
       process.platform === 'win32' ? 20000 : 10000;

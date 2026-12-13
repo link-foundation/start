@@ -28,19 +28,19 @@
  * Fixed in: PR #92
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const {
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import {
   isInteractiveShellCommand,
   isShellInvocationWithArgs,
   buildShellWithArgsCmdArgs,
   buildDisplayCommand,
-} = require('../src/lib/isolation');
+} from '../src/lib/isolation.js';
+import path from 'node:path';
 
 // Helper: mirrors the attached-mode command-args construction logic in runInDocker.
 // Returns the argv array that would be passed to `docker run ... image <argv>`.
 function buildAttachedCmdArgs(command, shellToUse = '/bin/bash') {
-  const path = require('path');
   const shellName = shellToUse.split('/').pop();
   const shellInteractiveFlag =
     shellName === 'bash' || shellName === 'zsh' ? '-i' : null;

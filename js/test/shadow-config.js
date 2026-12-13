@@ -1,13 +1,12 @@
-const { describe, it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
+import { describe, it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   loadShadowConfig,
   DEFAULT_TARGETS,
   configFilePath,
-} = require('../src/lib/shadow-config');
+} from '../src/lib/shadow-config.js';
 
 /** Create an isolated empty config home so tests never read the real ~/.config. */
 function isolatedEnv(extra) {

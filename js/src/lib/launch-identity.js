@@ -13,9 +13,26 @@
  *   set to it (`isNestedLaunchOf`);
  * - a generated UUID, which cannot collide.
  */
-const fs = require('fs');
-const { isNestedLaunchOf, ATTEMPT_ENV } = require('./execution-env');
-const { findRecord, withStoreLock } = require('./execution-identity');
+import fs from 'node:fs';
+import {
+  isNestedLaunchOf,
+  ATTEMPT_ENV,
+  buildExecutionEnv,
+  withExecutionEnv,
+  prefixWithExecutionEnv,
+} from './execution-env.js';
+import { findRecord, withStoreLock } from './execution-identity.js';
+import { hasActiveLaunch } from './launch-owner.js';
+import { probeSession } from './session-probe.js';
+import {
+  nextAttemptNumber,
+  archiveAttempt,
+  createAttempt,
+  currentAttemptNumber,
+} from './execution-attempt.js';
+import { ExecutionRecord } from './execution-store.js';
+import { appendLogFile, writeLogFile } from './isolation-log-utils.js';
+import { resolveContinues } from './execution-chain.js';
 
 const LOG_HEADER = '=== Start Command Log ===';
 
@@ -39,7 +56,7 @@ function isPidAlive(pid) {
 
 /** True while the stored execution may still be running. */
 function isExecutionLive(record) {
-  if (require('./launch-owner').hasActiveLaunch(record)) {
+  if (hasActiveLaunch(record)) {
     return true;
   }
   if (record.status !== 'executing') {
@@ -47,7 +64,7 @@ function isExecutionLive(record) {
   }
   if (record.options && record.options.isolated) {
     try {
-      return require('./session-probe').probeSession(record).alive === true;
+      return probeSession(record).alive === true;
     } catch {
       return true;
     }
@@ -119,7 +136,7 @@ function preflightLaunch(params) {
         `execution ${sessionId} is still running; wait for it to finish or use $ --stop ${sessionId} before --append-attempt`
       );
     }
-    const { nextAttemptNumber } = require('./execution-attempt');
+
     return {
       ...fresh,
       append: true,
@@ -152,12 +169,7 @@ function preflightLaunch(params) {
  * @returns {object} The record
  */
 function mergeAppendedAttempt(record, previous) {
-  const {
-    archiveAttempt,
-    createAttempt,
-    currentAttemptNumber,
-  } = require('./execution-attempt');
-  const prior = require('./execution-store').ExecutionRecord.fromObject(
+  const prior = ExecutionRecord.fromObject(
     JSON.parse(JSON.stringify(previous.toObject()))
   );
   if (!prior.attempt && currentAttemptNumber(prior) === 1) {
@@ -208,7 +220,7 @@ function claimLaunch(store, record, launch) {
       const current = records[index];
       if (
         !current ||
-        require('./launch-owner').hasActiveLaunch(current) ||
+        hasActiveLaunch(current) ||
         (current.attempt?.number || 0) !==
           (launch.previous.attempt?.number || 0)
       ) {
@@ -286,7 +298,6 @@ function claimDirectLaunch(store, record, launch, config = {}) {
  * @param {object|null} record - Record of the launch, when tracked
  */
 function writeLaunchLog(logPath, content, launch, record = null) {
-  const { appendLogFile, writeLogFile } = require('./isolation-log-utils');
   const text = launchLogContent(content, launch, record);
   if (launch.append) {
     appendLogFile(logPath, text);
@@ -314,11 +325,7 @@ function prepareLaunch(store, options, sessionId, logPath) {
     logPath,
   });
   launch.continues = options.continues
-    ? require('./execution-chain').resolveContinues(
-        store,
-        options.continues,
-        sessionId
-      )
+    ? resolveContinues(store, options.continues, sessionId)
     : null;
   return launch;
 }
@@ -359,7 +366,7 @@ function applyLaunch(record, launch) {
  * @returns {object} Variables
  */
 function directExecutionEnv(sessionId, launch) {
-  return require('./execution-env').buildExecutionEnv({
+  return buildExecutionEnv({
     executionId: sessionId,
     sessionName: '',
     attempt: launch.attemptNumber,
@@ -373,9 +380,7 @@ function directExecutionEnv(sessionId, launch) {
  * @returns {object} Child environment
  */
 function directLaunchEnv(sessionId, launch) {
-  return require('./execution-env').withExecutionEnv(
-    directExecutionEnv(sessionId, launch)
-  );
+  return withExecutionEnv(directExecutionEnv(sessionId, launch));
 }
 
 /**
@@ -387,13 +392,10 @@ function directLaunchEnv(sessionId, launch) {
  * @returns {string} Prefixed command
  */
 function isolatedUserCommand(cmd, sessionId, launch) {
-  return require('./execution-env').prefixWithExecutionEnv(
-    cmd,
-    directExecutionEnv(sessionId, launch)
-  );
+  return prefixWithExecutionEnv(cmd, directExecutionEnv(sessionId, launch));
 }
 
-module.exports = {
+export {
   LaunchRefusedError,
   alreadyExistsMessage,
   applyLaunch,

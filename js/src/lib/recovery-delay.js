@@ -138,7 +138,7 @@ function waitForRecoveryDelay(params) {
   return shouldCancel();
 }
 
-module.exports = {
+export {
   CANCEL_CHECK_INTERVAL_MS,
   formatRecoveryDelay,
   formatRecoveryDelayRange,

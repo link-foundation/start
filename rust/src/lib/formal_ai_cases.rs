@@ -93,7 +93,7 @@ enum Reply {
     Status(u16, String),
 }
 
-/// Same replies as js/test/fixtures/formal-ai/replay.cjs; `offered` is the
+/// Same replies as js/test/fixtures/formal-ai/replay.js; `offered` is the
 /// comma-joined names of the tools the request offered.
 fn reply(messages: &[Value], offered: &str) -> Reply {
     let request = messages

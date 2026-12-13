@@ -10,9 +10,9 @@
  * endpoint is available the task is still recorded so usage data accumulates.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { randomUUID } = require('crypto');
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 const { AbortController, setTimeout, clearTimeout } = globalThis;
 
@@ -334,7 +334,7 @@ async function runShadowMode(options) {
   return { logDir, taskDir, taskName, reused, results };
 }
 
-module.exports = {
+export {
   DEFAULT_CHAT_PATH,
   MIN_SLUG_LENGTH,
   SHORT_NAME_MARKER,

@@ -2,13 +2,13 @@
  * Tests for isolation stacking feature (issue #77)
  */
 
-const { describe, it, expect } = require('bun:test');
-const {
+import { describe, it, expect } from 'bun:test';
+import {
   parseArgs,
   validateOptions,
   hasStackedIsolation,
   MAX_ISOLATION_DEPTH,
-} = require('../src/lib/args-parser');
+} from '../src/lib/args-parser.js';
 
 describe('Isolation Stacking - Args Parser', () => {
   describe('parseArgs with stacked --isolated', () => {

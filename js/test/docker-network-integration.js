@@ -1,11 +1,11 @@
 #!/usr/bin/env bun
 /** Real-daemon integration coverage for Docker network isolation (issues #154, #156, #158, #160). */
 
-const { after, before, describe, it } = require('node:test');
-const assert = require('assert');
-const { spawnSync } = require('child_process');
-const { randomUUID } = require('crypto');
-const { runInDocker } = require('../src/lib/isolation');
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { runInDocker } from '../src/lib/isolation.js';
 
 // Bun's `node:test` shim ignores a `describe`-level timeout, so every `it`
 // declares its own budget explicitly (issue #158).

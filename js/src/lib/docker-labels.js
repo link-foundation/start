@@ -30,4 +30,4 @@ function dockerLabels(options = {}) {
   return labels;
 }
 
-module.exports = { validateLabel, dockerLabels };
+export { validateLabel, dockerLabels };

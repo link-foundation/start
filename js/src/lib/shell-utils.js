@@ -1,6 +1,6 @@
 /** Shell command detection and argument-building utilities for start-command */
 
-const path = require('path');
+import path from 'node:path';
 
 const SHELL_NAMES = ['bash', 'zsh', 'sh', 'fish', 'ksh', 'csh', 'tcsh', 'dash'];
 
@@ -236,7 +236,7 @@ function getCommandName(command) {
   return parts.length > 0 ? parts[0] : '';
 }
 
-module.exports = {
+export {
   SHELL_NAMES,
   defaultShellQuotingStyle,
   quoteShellArg,

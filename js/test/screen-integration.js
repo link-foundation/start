@@ -5,14 +5,14 @@
  * Extracted from isolation.js to keep file sizes under the 1000-line limit.
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { execSync, spawnSync } = require('child_process');
-const crypto = require('crypto');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { isCommandAvailable, runInScreen } = require('../src/lib/isolation');
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { execSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isCommandAvailable, runInScreen } from '../src/lib/isolation.js';
 
 function waitForFileContent(filePath, predicate, timeoutMs = 5000) {
   const start = Date.now();
@@ -67,7 +67,13 @@ describe('Screen Integration Tests', () => {
       const appFolder = fs.mkdtempSync(
         path.join(os.tmpdir(), 'start-command-test-store-')
       );
-      const cliPath = path.join(__dirname, '..', 'src', 'bin', 'cli.js');
+      const cliPath = path.join(
+        import.meta.dirname,
+        '..',
+        'src',
+        'bin',
+        'cli.js'
+      );
       const command =
         'printf "detached-log-test-1\\n"; sleep 0.2; printf "detached-log-test-2\\n"';
 

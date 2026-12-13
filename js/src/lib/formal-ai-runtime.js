@@ -13,12 +13,12 @@
  * mode fails; it never falls back to an LLM, the alias table or a shell.
  */
 
-const fs = require('fs');
-const net = require('net');
-const os = require('os');
-const path = require('path');
-const { spawn, spawnSync } = require('child_process');
-const { EXIT } = require('./formal-ai-policy');
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, spawnSync } from 'node:child_process';
+import { EXIT } from './formal-ai-policy.js';
 
 const { AbortSignal, setTimeout } = globalThis;
 
@@ -292,7 +292,7 @@ async function spawnServer(root, node, identity, env, bounds) {
   return { baseUrl, identity, stop };
 }
 
-module.exports = {
+export {
   API_PREFIX,
   INSTALL_HINT,
   MIN_FORMAL_AI_VERSION,

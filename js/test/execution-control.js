@@ -3,24 +3,23 @@
  * Unit tests for detached execution control helpers.
  */
 
-const { describe, it, beforeEach, afterEach } = require('node:test');
-const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
+import { describe, it, beforeEach, afterEach } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   ControlAction,
   collectProcessIds,
   controlExecution,
   getControlCommand,
   parseScreenPid,
-} = require('../src/lib/execution-control');
-const {
+} from '../src/lib/execution-control.js';
+import {
   ExecutionRecord,
   ExecutionStatus,
   ExecutionStore,
-} = require('../src/lib/execution-store');
+} from '../src/lib/execution-store.js';
 
 const TEST_APP_FOLDER = path.join(
   os.tmpdir(),

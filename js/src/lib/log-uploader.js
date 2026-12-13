@@ -2,11 +2,12 @@
  * Helpers for uploading stored execution logs as bounded, verified parts.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const { SanitizationError, sanitizeLogStream } = require('./log-sanitizer');
-const { publishLogParts } = require('./log-upload-parts');
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { SanitizationError, sanitizeLogStream } from './log-sanitizer.js';
+import { publishLogParts } from './log-upload-parts.js';
+import { buildChain, streamChainLog } from './execution-chain.js';
 
 function isExecutable(filePath) {
   try {
@@ -145,15 +146,11 @@ async function uploadExecutionLog(store, identifier, options = {}) {
   }
 
   // A continuation chain uploads every execution, oldest first (#231).
-  const { buildChain, streamChainLog } = require('./execution-chain');
+
   const chain = buildChain(store.getAll(), record);
   return await (chain.length > 1
     ? uploadSource(streamChainLog(chain), options)
     : uploadLogPath(record.logPath, options));
 }
 
-module.exports = {
-  resolveCommand,
-  uploadExecutionLog,
-  uploadLogPath,
-};
+export { resolveCommand, uploadExecutionLog, uploadLogPath };

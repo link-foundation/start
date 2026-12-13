@@ -9,8 +9,8 @@
  * substitutions, globs, variables) is refused instead of being interpreted.
  */
 
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
 
 /** Exit statuses of the mode; a finished task keeps its last tool's status. */
 const EXIT = Object.freeze({
@@ -490,7 +490,7 @@ function verifyChange(tokens, cwd) {
       };
 }
 
-module.exports = {
+export {
   BOUND_DEFAULTS,
   EFFECT_MODES,
   EXIT,

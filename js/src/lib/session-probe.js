@@ -7,8 +7,8 @@
  * anything, so it is safe to run against every tracked record.
  */
 
-const { runCommand } = require('./execution-control');
-const { getDockerCommand } = require('./docker-cleanup');
+import { runCommand } from './execution-control.js';
+import { getDockerCommand } from './docker-cleanup.js';
 
 /**
  * States a tracked isolation session can be observed in.
@@ -138,7 +138,7 @@ function pausedSessionError(action, uuid, sessionName) {
   };
 }
 
-module.exports = {
+export {
   SessionState,
   mapDockerStatusToState,
   parseScreenSessionState,

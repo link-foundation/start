@@ -8,19 +8,19 @@
  * accidentally type into a long-running agent session.
  */
 
-const { spawnSync } = require('child_process');
-const { escapeForLinksNotation } = require('./output-blocks');
-const { getDockerCommand, getDockerSpawnOptions } = require('./docker-cleanup');
-const { runCommand } = require('./execution-control');
-const {
+import { spawnSync } from 'node:child_process';
+import { escapeForLinksNotation } from './output-blocks.js';
+import { getDockerCommand, getDockerSpawnOptions } from './docker-cleanup.js';
+import { runCommand } from './execution-control.js';
+import {
   hasInteractiveTerminal,
   saveTerminalSettings,
-} = require('./interactive-terminal');
-const {
+} from './interactive-terminal.js';
+import {
   SessionState,
   pausedSessionError,
   probeSession,
-} = require('./session-probe');
+} from './session-probe.js';
 
 /**
  * Run a command with the parent terminal attached (stdin included unless the
@@ -258,7 +258,7 @@ function attachExecution(store, identifier, deps = {}) {
   return { success: true, output };
 }
 
-module.exports = {
+export {
   attachExecution,
   buildAttachPlan,
   formatAttachResultAsLinksNotation,

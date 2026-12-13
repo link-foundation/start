@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 
 import { spawnSync } from 'child_process';
-import { createRequire } from 'module';
 import { existsSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
-const require = createRequire(import.meta.url);
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const manifestPath = join(root, 'docs/examples/tested-examples.json');
 const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
@@ -115,12 +113,12 @@ function runExample(example, implementation) {
   }
 }
 
-function verifyParseOnly(example) {
+async function verifyParseOnly(example) {
   if (!example.parseOnly) {
     return;
   }
 
-  const { parseArgs } = require('../js/src/lib/args-parser');
+  const { parseArgs } = await import('../js/src/lib/args-parser.js');
   const parsed = parseArgs(example.parseOnly.argv);
   const expected = example.parseOnly.expected || {};
 
@@ -143,7 +141,7 @@ for (const example of manifest.examples) {
   for (const reference of example.references || []) {
     assertReferenceExists(reference);
   }
-  verifyParseOnly(example);
+  await verifyParseOnly(example);
   for (const implementation of implementations) {
     runExample(example, implementation);
   }

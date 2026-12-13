@@ -5,9 +5,9 @@
  * fail after the 1s default wait (issue #234). A path set by the caller wins,
  * so experiments can still point the tests at a shared lock.
  */
-const { mkdtempSync } = require('fs');
-const { tmpdir } = require('os');
-const { join } = require('path');
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 if (!process.env.START_SNAPSHOT_LOCK) {
   process.env.START_SNAPSHOT_LOCK = join(

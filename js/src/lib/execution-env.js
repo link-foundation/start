@@ -9,7 +9,7 @@
  * - START_ATTEMPT: 1 for the first run, n for the n-th attempt (`--resume`,
  *   kill recovery or `--append-attempt`), the same number `--status` shows
  */
-const { shellQuote } = require('./isolation-log-utils');
+import { shellQuote } from './isolation-log-utils.js';
 
 const EXECUTION_ID_ENV = 'START_EXECUTION_ID';
 const SESSION_NAME_ENV = 'START_SESSION_NAME';
@@ -106,7 +106,7 @@ function isNestedLaunchOf(executionId, env = process.env) {
   return Boolean(executionId) && env[EXECUTION_ID_ENV] === executionId;
 }
 
-module.exports = {
+export {
   EXECUTION_ID_ENV,
   SESSION_NAME_ENV,
   ATTEMPT_ENV,

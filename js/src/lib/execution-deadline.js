@@ -1,13 +1,14 @@
-const { spawn, spawnSync } = require('node:child_process');
-const { randomUUID } = require('node:crypto');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { setTimeout: delay } = require('node:timers/promises');
-const {
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
   shellQuote,
   createShellLogFooterSnippet,
-} = require('./isolation-log-utils');
+} from './isolation-log-utils.js';
+import { DEFAULT_APP_FOLDER, ExecutionStore } from './execution-store.js';
 
 const units = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 };
 
@@ -84,13 +85,13 @@ function completionCommand({ executionId, attemptNumber = 1 }) {
   if (!executionId) {
     return ':';
   }
-  const { DEFAULT_APP_FOLDER } = require('./execution-store');
+
   const appFolder = path.resolve(
     process.env.START_APP_FOLDER || DEFAULT_APP_FOLDER
   );
   return `START_APP_FOLDER=${shellQuote(appFolder)} START_DISABLE_TRACKING=${shellQuote(process.env.START_DISABLE_TRACKING || '')} ${[
     process.execPath,
-    __filename,
+    import.meta.filename,
     executionId,
     attemptNumber,
   ]
@@ -354,7 +355,7 @@ function finalizeTimedSession(executionId, attemptNumber, code, timedOut) {
   if (!Number.isInteger(exitCode) || exitCode < 0 || exitCode > 255) {
     return;
   }
-  const { ExecutionStore } = require('./execution-store');
+
   const store = new ExecutionStore({ appFolder: process.env.START_APP_FOLDER });
   const record = store.get(executionId);
   if (
@@ -367,11 +368,11 @@ function finalizeTimedSession(executionId, attemptNumber, code, timedOut) {
   store.save(record);
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   finalizeTimedSession(...process.argv.slice(2));
 }
 
-module.exports = {
+export {
   parseDeadline,
   deadlineScript,
   startAttachedDeadline,

@@ -41,7 +41,7 @@ function validateDockerNetworkOptionsRequireDocker(options) {
   }
 }
 
-module.exports = {
-  parse: parseDockerNetworkOption,
-  validateRequireDocker: validateDockerNetworkOptionsRequireDocker,
+export {
+  parseDockerNetworkOption as parse,
+  validateDockerNetworkOptionsRequireDocker as validateRequireDocker,
 };

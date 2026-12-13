@@ -12,31 +12,30 @@
  *   - a child killed by a signal (`code === null`) must never become exit 0.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
-} = require('../src/lib/execution-store');
-const {
+} from '../src/lib/execution-store.js';
+import {
   buildDetachedDockerCompletionScript,
   DOCKER_CONTAINER_CLEANUP_POLICY,
-} = require('../src/lib/docker-cleanup');
-const {
+} from '../src/lib/docker-cleanup.js';
+import {
   LOG_CAPTURE_STOPPED_NOTE,
   STILL_RUNNING_NOTE,
-} = require('../src/lib/docker-post-mortem');
-const {
+} from '../src/lib/docker-post-mortem.js';
+import {
   WATCHER_LOST_CONTAINER,
   finalizeDetachedExecution,
-} = require('../src/lib/detached-finalize');
-const { resolveChildExitCode } = require('../src/lib/exit-reason');
-const { runWithNodeSpawn } = require('../src/lib/spawn-helpers');
+} from '../src/lib/detached-finalize.js';
+import { resolveChildExitCode } from '../src/lib/exit-reason.js';
+import { runWithNodeSpawn } from '../src/lib/spawn-helpers.js';
 
 const tempDirs = [];
 

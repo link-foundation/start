@@ -14,13 +14,12 @@
  *   them to the kill recovery, which notes them in `recoveryHistory`.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {
   OOM_SCOPE,
   buildCgroupMemoryLogSnippet,
   buildCgroupSamplerStartSnippet,
@@ -29,25 +28,25 @@ const {
   formatCgroupMemory,
   formatCgroupMemoryLogLine,
   parseCgroupMemorySample,
-} = require('../src/lib/cgroup-memory');
-const {
+} from '../src/lib/cgroup-memory.js';
+import {
   buildDetachedDockerCompletionScript,
   DOCKER_CONTAINER_CLEANUP_POLICY,
-} = require('../src/lib/docker-cleanup');
-const {
+} from '../src/lib/docker-cleanup.js';
+import {
   buildDetachedFinalizeSnippet,
   finalizeDetachedExecution,
-} = require('../src/lib/detached-finalize');
-const {
+} from '../src/lib/detached-finalize.js';
+import {
   buildRecoverySnippet,
   recoverKilledExecution,
-} = require('../src/lib/execution-recovery');
-const {
+} from '../src/lib/execution-recovery.js';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
-} = require('../src/lib/execution-store');
-const { formatRecordAsText } = require('../src/lib/status-formatter');
+} from '../src/lib/execution-store.js';
+import { formatRecordAsText } from '../src/lib/status-formatter.js';
 
 const tempDirs = [];
 

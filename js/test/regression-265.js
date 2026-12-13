@@ -10,43 +10,43 @@
  * and the stop message says how long the container has before SIGKILL.
  */
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { parseArgs } = require('../src/lib/args-parser');
-const {
+import './setup/private-snapshot-lock.js';
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
+import {
   DOCKER_DEFAULT_STOP_TIMEOUT,
   DOCKER_STOP_TIMEOUT_ENV,
   resolveStopTimeout,
-  validate: validateStopTimeout,
-} = require('../src/lib/docker-stop-timeout');
-const {
+  validate as validateStopTimeout,
+} from '../src/lib/docker-stop-timeout.js';
+import {
   buildDockerRuntimeArgs,
   buildDockerRuntimeStatusLines,
   buildDockerRuntimeMetadata,
-} = require('../src/lib/docker-runtime-args');
-const {
+} from '../src/lib/docker-runtime-args.js';
+import {
   ControlAction,
   controlExecution,
   getControlCommand,
-} = require('../src/lib/execution-control');
-const {
+} from '../src/lib/execution-control.js';
+import {
   ExecutionRecord,
   ExecutionStatus,
   ExecutionStore,
-} = require('../src/lib/execution-store');
-const {
+} from '../src/lib/execution-store.js';
+import {
   buildLaunchOptions,
   buildResumePlan,
-} = require('../src/lib/execution-resume');
-const { SessionState } = require('../src/lib/session-probe');
-const { buildNextLevelCommand } = require('../src/lib/command-builder');
-const { canRunLinuxDockerImages } = require('../src/lib/isolation');
+} from '../src/lib/execution-resume.js';
+import { SessionState } from '../src/lib/session-probe.js';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
+import { canRunLinuxDockerImages } from '../src/lib/isolation.js';
 
-const CLI = path.join(__dirname, '../src/bin/cli.js');
+const CLI = path.join(import.meta.dirname, '../src/bin/cli.js');
 const IMAGE = 'alpine:3.23';
 
 function parse(args, env = {}) {
@@ -742,7 +742,7 @@ describe('terminal and SSH deadlines', () => {
           }
           if (backend === 'ssh') {
             const fixture = path.resolve(
-              __dirname,
+              import.meta.dirname,
               '../../experiments/issue-275/local-ssh.sh'
             );
             fs.copyFileSync(fixture, path.join(root, 'ssh'));

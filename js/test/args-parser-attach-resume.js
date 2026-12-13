@@ -2,9 +2,9 @@
  * Tests for the --attach/--resume/--resume-all/--running options (issue #162)
  */
 
-const { test, describe } = require('node:test');
-const assert = require('node:assert');
-const { parseArgs, validateOptions } = require('../src/lib/args-parser');
+import { test, describe } from 'node:test';
+import assert from 'node:assert';
+import { parseArgs, validateOptions } from '../src/lib/args-parser.js';
 
 function parse(args) {
   const result = parseArgs(args);

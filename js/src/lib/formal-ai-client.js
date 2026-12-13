@@ -10,14 +10,14 @@
  * names its cause (issue #257).
  */
 
-const { EXIT } = require('./formal-ai-policy');
-const { API_PREFIX } = require('./formal-ai-runtime');
-const {
+import { EXIT } from './formal-ai-policy.js';
+import { API_PREFIX } from './formal-ai-runtime.js';
+import {
   FILE_TOOLS,
   describeFileCall,
   echoedByTool,
   normalizeFileArgs,
-} = require('./formal-ai-files');
+} from './formal-ai-files.js';
 
 const { AbortSignal } = globalThis;
 
@@ -379,7 +379,7 @@ function createClient({
   return client;
 }
 
-module.exports = {
+export {
   BASH_TOOL,
   GAP_SCHEMAS,
   ProtocolError,

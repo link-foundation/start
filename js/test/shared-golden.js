@@ -1,24 +1,27 @@
-const { describe, it } = require('node:test');
-const assert = require('node:assert/strict');
-const { mkdtempSync, readFileSync, rmSync } = require('node:fs');
-const { tmpdir } = require('node:os');
-const { join, resolve } = require('node:path');
-const { parseArgs } = require('../src/lib/args-parser');
-const { buildDockerRuntimeArgs } = require('../src/lib/docker-runtime-args');
-const {
-  ExecutionRecord,
-  ExecutionStore,
-} = require('../src/lib/execution-store');
-const pause = require('../src/lib/execution-pause');
-const { runPauseCase } = require('./fixtures/pause-golden.cjs');
-const {
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
+import { buildDockerRuntimeArgs } from '../src/lib/docker-runtime-args.js';
+import { ExecutionRecord, ExecutionStore } from '../src/lib/execution-store.js';
+import * as pause from '../src/lib/execution-pause.js';
+import { runPauseCase } from './fixtures/pause-golden.js';
+import {
   formatRecord,
   enrichDetachedStatus,
-} = require('../src/lib/status-formatter');
-const { executionAliases } = require('../src/lib/execution-identity');
-const { buildChain, identityTextLines } = require('../src/lib/execution-chain');
+} from '../src/lib/status-formatter.js';
+import { executionAliases } from '../src/lib/execution-identity.js';
+import { buildChain, identityTextLines } from '../src/lib/execution-chain.js';
+import { recentDockerOom } from '../src/lib/exit-evidence.js';
+import { resolveResourceOptions } from '../src/lib/docker-resource-options.js';
+import { initialState, observeBase, evaluate } from '../src/lib/cpu-penalty.js';
+
 const fixtures = JSON.parse(
-  readFileSync(resolve(__dirname, '../../parity/fixtures/contracts.json'))
+  readFileSync(
+    resolve(import.meta.dirname, '../../parity/fixtures/contracts.json')
+  )
 );
 
 describe('shared JavaScript and Rust golden contracts', () => {
@@ -35,10 +38,7 @@ describe('shared JavaScript and Rust golden contracts', () => {
   for (const fixture of fixtures['docker-oom-event']) {
     it(`Docker OOM event: ${fixture.name}`, () => {
       assert.equal(
-        require('../src/lib/exit-evidence').recentDockerOom(
-          fixture.events,
-          fixture.finishedAt
-        ),
+        recentDockerOom(fixture.events, fixture.finishedAt),
         fixture.recent
       );
     });
@@ -85,9 +85,6 @@ describe('shared JavaScript and Rust golden contracts', () => {
         assert.deepEqual(parsed.wrapperOptions[key], value, label);
       }
       if (fixture.dockerResourceLimits) {
-        const {
-          resolveResourceOptions,
-        } = require('../src/lib/docker-resource-options');
         assert.deepEqual(
           buildDockerRuntimeArgs(
             resolveResourceOptions(parsed.wrapperOptions)
@@ -186,11 +183,6 @@ describe('shared JavaScript and Rust golden contracts', () => {
   });
   for (const fixture of fixtures['cpu-penalty-state']) {
     it(`CPU state: ${fixture.name}`, () => {
-      const {
-        initialState,
-        observeBase,
-        evaluate,
-      } = require('../src/lib/cpu-penalty');
       let state = initialState(fixture.baseCpus, 0, fixture.saved);
       for (const step of fixture.steps) {
         state = observeBase(state, step.baseCpus, step.now);

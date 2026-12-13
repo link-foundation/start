@@ -2,14 +2,14 @@
  * Tests for session liveness probing (issue #162)
  */
 
-const { test, describe } = require('node:test');
-const assert = require('node:assert');
-const {
+import { test, describe } from 'node:test';
+import assert from 'node:assert';
+import {
   SessionState,
   mapDockerStatusToState,
   parseScreenSessionState,
   probeSession,
-} = require('../src/lib/session-probe');
+} from '../src/lib/session-probe.js';
 
 function makeRecord(options) {
   return { uuid: 'u-1', options: { isolationMode: 'detached', ...options } };

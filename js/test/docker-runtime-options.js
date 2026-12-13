@@ -9,14 +9,14 @@
  * wrapping `docker run` themselves.
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { parseArgs } = require('../src/lib/args-parser');
-const {
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { parseArgs } from '../src/lib/args-parser.js';
+import {
   buildDockerRuntimeArgs,
   buildDockerRuntimeStatusLines,
   buildDockerRuntimeMetadata,
-} = require('../src/lib/isolation');
+} from '../src/lib/isolation.js';
 
 describe('Docker runtime options parsing', () => {
   it('should parse repeatable --volume and -v', () => {

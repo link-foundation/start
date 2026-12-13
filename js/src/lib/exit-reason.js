@@ -17,7 +17,8 @@
  * `exitCode` or `oomKilled`.
  */
 
-const os = require('os');
+import os from 'node:os';
+import { fromLog } from './exit-evidence.js';
 
 /**
  * Reasons carrying this prefix report memory exhaustion, whatever the mechanism
@@ -181,8 +182,7 @@ function resolveMemoryExhaustion(input) {
     return null;
   }
 
-  const evidence =
-    input.exitEvidence || require('./exit-evidence').fromLog(input.logTail);
+  const evidence = input.exitEvidence || fromLog(input.logTail);
   if (evidence.daemonRestart) {
     return null;
   }
@@ -245,8 +245,7 @@ function isOomKillOfCommand(input) {
   if (!input) {
     return false;
   }
-  const evidence =
-    input.exitEvidence || require('./exit-evidence').fromLog(input.logTail);
+  const evidence = input.exitEvidence || fromLog(input.logTail);
   if (!evidence.mainOom || evidence.daemonRestart) {
     return false;
   }
@@ -333,8 +332,7 @@ function resolveExitReason(input) {
     return null;
   }
 
-  const evidence =
-    input.exitEvidence || require('./exit-evidence').fromLog(input.logTail);
+  const evidence = input.exitEvidence || fromLog(input.logTail);
   if (evidence.daemonRestart) {
     return 'killed (docker daemon restart)';
   }
@@ -349,12 +347,12 @@ function resolveExitReason(input) {
   ) {
     return `stopped by request (${signalName})`;
   }
-  const fromLog = detectExitReason(input.logTail);
+  const logReason = detectExitReason(input.logTail);
   if (
-    fromLog &&
-    !(fromLog.includes('kernel-oom-killer') && !evidence.mainOom)
+    logReason &&
+    !(logReason.includes('kernel-oom-killer') && !evidence.mainOom)
   ) {
-    return fromLog;
+    return logReason;
   }
 
   if (isOomKillOfCommand(input)) {
@@ -366,7 +364,7 @@ function resolveExitReason(input) {
     : null;
 }
 
-module.exports = {
+export {
   CGROUP_OOM_EXIT_REASON,
   EXIT_REASON_MARKERS,
   UNKNOWN_EXIT_CODE,

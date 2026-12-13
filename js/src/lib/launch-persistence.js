@@ -1,8 +1,9 @@
 /** Reserve before launch, and identify/stop a launch whose final save failed. */
-const { getDockerCommand } = require('./docker-cleanup');
+import { getDockerCommand } from './docker-cleanup.js';
+import { markLaunch } from './launch-owner.js';
 
 function reserveLaunch(store, record, previous) {
-  require('./launch-owner').markLaunch(record);
+  markLaunch(record);
   if (typeof store.reserveLaunch === 'function') {
     store.reserveLaunch(record, previous);
   } else {
@@ -51,4 +52,4 @@ function failLaunchedPersistence(store, record, runner, error) {
   return JSON.stringify(warning);
 }
 
-module.exports = { reserveLaunch, rollbackLaunch, failLaunchedPersistence };
+export { reserveLaunch, rollbackLaunch, failLaunchedPersistence };

@@ -467,32 +467,25 @@ function formatAsNestedLinksNotation(obj, indent = 2, depth = 0) {
   return lines.join('\n');
 }
 
-module.exports = {
-  // Timeline format API (formerly "status spine")
+export {
   TIMELINE_MARKER,
-  SPINE, // deprecated, use TIMELINE_MARKER
+  SPINE,
   SUCCESS_MARKER,
   FAILURE_MARKER,
   createTimelineLine,
-  createSpineLine, // deprecated, use createTimelineLine
+  createSpineLine,
   createEmptyTimelineLine,
-  createEmptySpineLine, // deprecated, use createEmptyTimelineLine
+  createEmptySpineLine,
   createCommandLine,
   getResultMarker,
   parseIsolationMetadata,
   generateIsolationLines,
-
-  // Virtual command API (for multi-step execution)
   createVirtualCommandBlock,
   createVirtualCommandResult,
   createTimelineSeparator,
-
-  // Main block creation functions
   createStartBlock,
   createFinishBlock,
   formatDuration,
-
-  // Links notation utilities
   escapeForLinksNotation,
   formatAsNestedLinksNotation,
 };

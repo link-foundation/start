@@ -10,18 +10,17 @@
  *         both the watcher (completion time) and the status formatter.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {
   buildDetachedDockerCompletionScript,
   readDockerContainerState,
   recordAttachedDockerPostMortem,
-} = require('../src/lib/docker-cleanup');
-const {
+} from '../src/lib/docker-cleanup.js';
+import {
   DOCKER_STATE_INSPECT_FORMAT,
   buildDockerPostMortemSnippet,
   buildDockerRemovalNoteSnippet,
@@ -31,10 +30,8 @@ const {
   formatContainerRemovalNote,
   formatLifetime,
   normalizeDockerTimestamp,
-} = require('../src/lib/docker-post-mortem');
-const {
-  describeExitCode: reExported,
-} = require('../src/lib/isolation-log-utils');
+} from '../src/lib/docker-post-mortem.js';
+import { describeExitCode as reExported } from '../src/lib/isolation-log-utils.js';
 
 const tempDirs = [];
 

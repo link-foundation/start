@@ -10,7 +10,7 @@
  * same layout.
  */
 
-const { escapeForLinksNotation } = require('./output-blocks');
+import { escapeForLinksNotation } from './output-blocks.js';
 
 function isPresent(value) {
   return value !== null && value !== undefined;
@@ -90,8 +90,4 @@ function formatTextOptionValue(value) {
   return String(value);
 }
 
-module.exports = {
-  appendLinksArray,
-  appendLinksValue,
-  formatTextOptionValue,
-};
+export { appendLinksArray, appendLinksValue, formatTextOptionValue };

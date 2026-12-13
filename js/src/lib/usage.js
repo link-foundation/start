@@ -161,4 +161,4 @@ Examples:
   );
 }
 
-module.exports = { printUsage };
+export { printUsage };

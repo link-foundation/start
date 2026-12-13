@@ -1,11 +1,13 @@
-const { it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawn } = require('child_process');
-const fixtures = require('../../parity/fixtures/contracts.json')['shadow-mode'];
+import { it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
 
-const cli = path.resolve(__dirname, '../src/bin/cli.js');
+const fixtures = contracts['shadow-mode'];
+
+const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function run(root, env, args) {

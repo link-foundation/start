@@ -291,7 +291,7 @@ fn executes_generated_rust_parity_policy() {
 
 /// In-memory docker of the `pause-control` contracts (issue #263); the rules
 /// are spelled out in `pause-control.docker` and mirrored by
-/// `goldenDocker` in js/test/fixtures/pause-golden.cjs.
+/// `goldenDocker` in js/test/fixtures/pause-golden.js.
 struct GoldenDocker {
     name: String,
     state: std::cell::RefCell<String>,

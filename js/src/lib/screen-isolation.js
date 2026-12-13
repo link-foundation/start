@@ -1,20 +1,20 @@
 /** Screen-specific isolation helpers extracted from isolation.js */
 
-const { execSync, spawn, spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const {
+import { execSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   ensureParentDirectory,
   getTempDir,
   wrapCommandWithLogFooter,
-} = require('./isolation-log-utils');
-const { toShellWords } = require('./shell-utils');
-const {
+} from './isolation-log-utils.js';
+import { toShellWords } from './shell-utils.js';
+import {
   hasInteractiveTerminal,
   restoreTerminalFrame,
   saveTerminalSettings,
-} = require('./interactive-terminal');
+} from './interactive-terminal.js';
 
 const setTimeout = globalThis.setTimeout;
 
@@ -608,7 +608,7 @@ function resetScreenVersionCache() {
   screenVersionChecked = false;
 }
 
-module.exports = {
+export {
   SCREEN_UNLISTED_GRACE_POLLS,
   getScreenVersion,
   isScreenRunFinished,

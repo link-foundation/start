@@ -20,13 +20,12 @@
  * Reference: https://github.com/link-foundation/start/issues/164
  */
 
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const os = require('os');
-const path = require('path');
-
-const { parseArgs } = require('../src/lib/args-parser');
-const {
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
+import {
   buildCommandString,
   defaultShellQuotingStyle,
   buildDisplayCommand,
@@ -37,9 +36,9 @@ const {
   quoteShellArg,
   splitShellWords,
   toShellWords,
-} = require('../src/lib/shell-utils');
+} from '../src/lib/shell-utils.js';
 
-const CLI_PATH = path.join(__dirname, '../src/bin/cli.js');
+const CLI_PATH = path.join(import.meta.dirname, '../src/bin/cli.js');
 // PowerShell (the host shell on Windows) escapes a quote by doubling it, so the
 // rebuilt command line differs from the POSIX one (issue #164).
 const IS_POWERSHELL = defaultShellQuotingStyle() === 'powershell';

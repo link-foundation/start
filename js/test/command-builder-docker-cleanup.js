@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { buildNextLevelCommand } = require('../src/lib/command-builder');
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
 
 describe('command-builder docker cleanup forwarding', () => {
   it('forwards cleanup policy flags when a remaining level uses docker', () => {

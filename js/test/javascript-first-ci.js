@@ -1,18 +1,16 @@
-const { describe, it } = require('node:test');
-const assert = require('node:assert/strict');
-const { readdirSync, readFileSync } = require('node:fs');
-const { resolve } = require('node:path');
-const { YAML } = require('bun');
-const { spawnSync } = require('node:child_process');
-const {
-  checkJavaScriptFirst,
-} = require('../../scripts/check-javascript-first.mjs');
-const {
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { YAML } from 'bun';
+import { spawnSync } from 'node:child_process';
+import { checkJavaScriptFirst } from '../../scripts/check-javascript-first.mjs';
+import {
   checkFeatureChanges,
   checkRegressionPairs,
-} = require('../../scripts/check-feature-parity.mjs');
+} from '../../scripts/check-feature-parity.mjs';
 
-const root = resolve(__dirname, '../..');
+const root = resolve(import.meta.dirname, '../..');
 function workflows() {
   return Object.fromEntries(
     readdirSync(resolve(root, '.github/workflows'))

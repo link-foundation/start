@@ -1,17 +1,17 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const {
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
   buildCommandHandoffArgs,
   buildCommandHandoffScript,
   commandHandoffPath,
   writeCommandHandoff,
-} = require('../src/lib/docker-command-handoff');
-const { buildResumePlan, ResumeMode } = require('../src/lib/execution-resume');
-const { SessionState } = require('../src/lib/session-probe');
+} from '../src/lib/docker-command-handoff.js';
+import { buildResumePlan, ResumeMode } from '../src/lib/execution-resume.js';
+import { SessionState } from '../src/lib/session-probe.js';
 
 test('new stopped containers choose a copy-free command handoff', () => {
   const plan = buildResumePlan(

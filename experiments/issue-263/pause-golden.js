@@ -21,7 +21,7 @@ const { ExecutionRecord, ExecutionStore } = require(
   path.join(root, 'js/src/lib/execution-store')
 );
 const pause = require(path.join(root, 'js/src/lib/execution-pause'));
-const golden = require(path.join(root, 'js/test/fixtures/pause-golden.cjs'));
+const golden = require(path.join(root, 'js/test/fixtures/pause-golden.js'));
 
 const contractsPath = path.join(root, 'parity/fixtures/contracts.json');
 const contracts = JSON.parse(fs.readFileSync(contractsPath, 'utf8'));

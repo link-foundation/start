@@ -1,21 +1,21 @@
 /** Issue #185: allocation events and killed processes cannot establish OOM scope. */
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const {
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   buildCgroupMemoryLogSnippet,
   describeCgroupOomScope,
   formatCgroupMemory,
   formatCgroupMemoryLogLine,
   parseCgroupMemorySample,
-} = require('../src/lib/cgroup-memory');
-const {
+} from '../src/lib/cgroup-memory.js';
+import {
   CGROUP_OOM_EXIT_REASON,
   resolveExitReason,
   resolveMemoryExhaustion,
-} = require('../src/lib/exit-reason');
+} from '../src/lib/exit-reason.js';
 
 // Group kills, equal counts, earlier allocation failures, zero and unknown oom.
 const SAMPLES = [

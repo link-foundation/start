@@ -3,9 +3,9 @@
  * Unit tests for shell option in the argument parser
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { parseArgs, VALID_SHELLS } = require('../src/lib/args-parser');
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { parseArgs, VALID_SHELLS } from '../src/lib/args-parser.js';
 
 describe('shell option', () => {
   it('should default shell to auto', () => {

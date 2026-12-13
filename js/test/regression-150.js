@@ -17,17 +17,16 @@
  * Reference: https://github.com/link-foundation/start/issues/150
  */
 
-const { describe, it, expect, beforeEach, afterEach } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const { ExecutionRecord } = require('../src/lib/execution-store');
-const {
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ExecutionRecord } from '../src/lib/execution-store.js';
+import {
   readExitCodeFromLog,
   readLogTail,
   enrichDetachedStatus,
-} = require('../src/lib/status-formatter');
+} from '../src/lib/status-formatter.js';
 
 const SEPARATOR = '='.repeat(50);
 

@@ -1,9 +1,8 @@
-const { describe, it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
+import { describe, it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   slugifyRequest,
   promptFolderName,
   promptMarkdown,
@@ -11,7 +10,7 @@ const {
   runShadowMode,
   MIN_SLUG_LENGTH,
   SHORT_NAME_MARKER,
-} = require('../src/lib/shadow-mode');
+} from '../src/lib/shadow-mode.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'shadow-'));

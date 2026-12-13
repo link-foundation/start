@@ -31,8 +31,10 @@ function collectTests(dir) {
     .flatMap((entry) => {
       const absolute = join(dir, entry.name);
       if (entry.isDirectory()) {
-        // test/setup holds bunfig.toml preloads, not test files.
-        return entry.name === 'setup' ? [] : collectTests(absolute);
+        // Preloads and shared fixtures run through the suites that use them.
+        return ['setup', 'fixtures'].includes(entry.name)
+          ? []
+          : collectTests(absolute);
       }
       if (!entry.isFile() || !/\.(js|mjs)$/.test(entry.name)) {
         return [];

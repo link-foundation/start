@@ -7,41 +7,46 @@
  * - Text: Human-readable text format
  */
 
-const { execSync } = require('child_process');
-const { escapeForLinksNotation } = require('./output-blocks');
-const {
+import { execSync } from 'node:child_process';
+import { escapeForLinksNotation } from './output-blocks.js';
+import {
   appendLinksValue,
   formatTextOptionValue,
-} = require('./status-links-notation');
-const { collectProcessIds } = require('./execution-control');
-const { getDockerCommand } = require('./docker-cleanup');
-const {
+} from './status-links-notation.js';
+import { collectProcessIds } from './execution-control.js';
+import { getDockerCommand } from './docker-cleanup.js';
+import {
   describeExitCode,
   CGROUP_OOM_EXIT_REASON,
   resolveExitReason,
   resolveMemoryExhaustion,
-} = require('./exit-reason');
-const {
-  FATAL_MARKER_TAIL_BYTES,
-  readLogTail,
-} = require('./isolation-log-utils');
-const { END_TIME_SOURCE } = require('./detached-finalize');
-const { formatCgroupMemory } = require('./cgroup-memory');
-const { addLostWatcherEvidence } = require('./exit-evidence');
-const {
+} from './exit-reason.js';
+import { FATAL_MARKER_TAIL_BYTES, readLogTail } from './isolation-log-utils.js';
+import { END_TIME_SOURCE } from './detached-finalize.js';
+import { formatCgroupMemory } from './cgroup-memory.js';
+import { addLostWatcherEvidence } from './exit-evidence.js';
+import {
   attachContainerRemoval,
   persistContainerRemoval,
-} = require('./container-removal');
-const { withDockerInspectBatch } = require('./docker-inspect-batch');
-const pause = require('./execution-pause');
-const {
+} from './container-removal.js';
+import { withDockerInspectBatch } from './docker-inspect-batch.js';
+import * as pause from './execution-pause.js';
+import {
   backendExitCode,
   dockerProbeSpawnOptions,
   inspectDockerState,
   isDetachedDockerRecord,
   readDockerState,
   resolveOomObservation,
-} = require('./status-probe');
+} from './status-probe.js';
+import { hasActiveLaunch } from './launch-owner.js';
+import { readState } from './cpu-penalty-monitor.js';
+import {
+  readAttemptActivity,
+  readAttemptLogTail,
+  enrichAttemptHistory,
+} from './execution-attempt.js';
+import { identityTextLines, attachIdentity } from './execution-chain.js';
 
 /** How the status probes run docker. */
 function dockerProbe() {
@@ -239,7 +244,7 @@ function applyEndTime(enriched, dockerState, footerFinishedAt) {
 }
 
 function resolveDetachedStatus(record, logTail, probe = null) {
-  if (require('./launch-owner').hasActiveLaunch(record)) {
+  if (hasActiveLaunch(record)) {
     return record;
   }
   const footer = parseFooterFromTail(logTail);
@@ -454,7 +459,7 @@ function enrichDetachedStatus(record) {
   if (!record) {
     return record;
   }
-  const cpuPenalty = require('./cpu-penalty-monitor').readState(record);
+  const cpuPenalty = readState(record);
   if (cpuPenalty) {
     record = Object.assign(
       Object.create(Object.getPrototypeOf(record)),
@@ -462,10 +467,7 @@ function enrichDetachedStatus(record) {
     );
     record.cpuPenalty = cpuPenalty;
   }
-  const {
-    readAttemptActivity,
-    readAttemptLogTail,
-  } = require('./execution-attempt');
+
   const logTail = record
     ? readAttemptLogTail(record, FATAL_MARKER_TAIL_BYTES)
     : null;
@@ -486,7 +488,7 @@ function enrichDetachedStatus(record) {
     enriched
   );
   if (record.attemptHistory) {
-    copy.attemptHistory = require('./execution-attempt').enrichAttemptHistory(
+    copy.attemptHistory = enrichAttemptHistory(
       record,
       (attempt, tail) =>
         attachMemoryExhaustion(attachExitReason(attempt, tail), tail),
@@ -635,7 +637,7 @@ function formatRecordAsText(record) {
     `UUID:              ${obj.uuid}`,
     `Status:            ${obj.status}`,
     `Command:           ${obj.command}`,
-    ...require('./execution-chain').identityTextLines(obj),
+    ...identityTextLines(obj),
     `Exit Code:         ${obj.exitCode !== null ? describeExitCode(obj.exitCode).text : 'N/A'}`,
     ...(obj.oomKilled !== undefined
       ? [`OOM Killed:        ${obj.oomKilled}`]
@@ -840,7 +842,7 @@ function queryStatus(store, identifier, outputFormat) {
       }
     );
     // Attach currentTime so callers can see how long an executing command has been running
-    const withCurrentTime = require('./execution-chain').attachIdentity(
+    const withCurrentTime = attachIdentity(
       attachCurrentTime(withProcessIds),
       store
     );
@@ -894,7 +896,7 @@ function listExecutions(store, outputFormat, options = {}) {
   }
 }
 
-module.exports = {
+export {
   formatRecordAsLinksNotation,
   formatRecordAsText,
   formatRecord,

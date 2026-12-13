@@ -11,13 +11,19 @@
  * The Rust suite mirrors these checks in `rust/tests/ci_workflow_invariants.rs`.
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { readdirSync, readFileSync } = require('fs');
-const { join, resolve } = require('path');
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
-const workflowDir = resolve(__dirname, '..', '..', '.github', 'workflows');
-const repoRoot = resolve(__dirname, '..', '..');
+const workflowDir = resolve(
+  import.meta.dirname,
+  '..',
+  '..',
+  '.github',
+  'workflows'
+);
+const repoRoot = resolve(import.meta.dirname, '..', '..');
 
 // Jobs that push commits, tags, releases or packages. They must share one
 // repository-wide concurrency group so two writers never run at once.

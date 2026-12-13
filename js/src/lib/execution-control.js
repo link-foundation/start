@@ -5,14 +5,15 @@
  * controls so `--stop` and `--terminate` can target the stored session name.
  */
 
-const { spawnSync } = require('child_process');
-const {
+import { spawnSync } from 'node:child_process';
+import {
   escapeForLinksNotation,
   formatAsNestedLinksNotation,
-} = require('./output-blocks');
-const { getDockerCommand, getDockerSpawnOptions } = require('./docker-cleanup');
-const { prefetchedInspect } = require('./docker-inspect-batch');
-const { resolveStopTimeout } = require('./docker-stop-timeout');
+} from './output-blocks.js';
+import { getDockerCommand, getDockerSpawnOptions } from './docker-cleanup.js';
+import { prefetchedInspect } from './docker-inspect-batch.js';
+import { resolveStopTimeout } from './docker-stop-timeout.js';
+import { clearPauseAfterControl } from './execution-pause.js';
 
 const ControlAction = {
   STOP: 'stop',
@@ -456,7 +457,7 @@ function controlExecution(
   }
 
   // Stopping a paused container ends its pause (issue #263).
-  require('./execution-pause').clearPauseAfterControl(store, record, action);
+  clearPauseAfterControl(store, record, action);
   const output = formatControlResultAsLinksNotation({
     action,
     identifier,
@@ -473,7 +474,7 @@ function controlExecution(
   return { success: true, output };
 }
 
-module.exports = {
+export {
   ControlAction,
   collectDescendantPids,
   collectProcessIds,

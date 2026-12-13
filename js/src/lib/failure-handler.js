@@ -4,13 +4,13 @@
  * Handles command failures - detects repository, uploads logs, creates issues
  */
 
-const { execFileSync } = require('child_process');
-const os = require('os');
-const fs = require('fs');
-const path = require('path');
-const { getTimestamp } = require('./isolation');
-const { sanitizeText } = require('./log-sanitizer');
-const { uploadLogPath } = require('./log-uploader');
+import { execFileSync } from 'node:child_process';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getTimestamp } from './isolation.js';
+import { sanitizeText } from './log-sanitizer.js';
+import { uploadLogPath } from './log-uploader.js';
 
 /**
  * Handle command failure - detect repository, upload log, create issue
@@ -365,7 +365,7 @@ function createIssue(repoInfo, fullCommand, exitCode, logUrl) {
   }
 }
 
-module.exports = {
+export {
   handleFailure,
   detectRepository,
   parseGitUrl,

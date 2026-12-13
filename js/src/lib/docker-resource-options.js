@@ -1,6 +1,7 @@
 /** Launch and recovery resource specifications, resolved against the daemon. */
-const { getDockerCommand } = require('./docker-cleanup');
-const { normalizeResourceLimits } = require('./docker-resource-limits');
+import { getDockerCommand } from './docker-cleanup.js';
+import { normalizeResourceLimits } from './docker-resource-limits.js';
+
 const FIELDS = {
   '--memory': 'memory',
   '--memory-swap': 'memorySwap',
@@ -189,7 +190,7 @@ function limitsLogLine(options) {
     : null;
 }
 
-module.exports = {
+export {
   parse,
   validate,
   parseResourceSpec,

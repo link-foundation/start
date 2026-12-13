@@ -7,8 +7,8 @@
  * privileged groups.
  */
 
-const { execSync, spawnSync } = require('child_process');
-const { randomInt } = require('crypto');
+import { execSync, spawnSync } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 
 // Debug mode from environment
 const DEBUG =
@@ -431,7 +431,7 @@ function hasSudoAccess() {
   }
 }
 
-module.exports = {
+export {
   getCurrentUser,
   getCurrentUserGroups,
   userExists,

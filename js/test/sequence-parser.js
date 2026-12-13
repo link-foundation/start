@@ -3,8 +3,8 @@
  * Isolation stacking feature for issue #77
  */
 
-const { describe, it, expect } = require('bun:test');
-const {
+import { describe, it, expect } from 'bun:test';
+import {
   parseSequence,
   formatSequence,
   shiftSequence,
@@ -13,7 +13,7 @@ const {
   getValueAtLevel,
   formatIsolationChain,
   buildNextLevelOptions,
-} = require('../src/lib/sequence-parser');
+} from '../src/lib/sequence-parser.js';
 
 describe('Sequence Parser', () => {
   describe('parseSequence', () => {

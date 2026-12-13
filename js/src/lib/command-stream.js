@@ -1,8 +1,7 @@
 /**
  * Command-Stream Wrapper for start-command
  *
- * This module provides a bridge to the command-stream library, which uses ESM,
- * from the CommonJS-based start-command codebase.
+ * This module adapts command-stream to the CLI’s execution and output APIs.
  *
  * The command-stream library provides:
  * - Shell command execution with streaming support
@@ -11,7 +10,7 @@
  * - Real-time output capture
  */
 
-const { resolveChildExitCode } = require('./exit-reason');
+import { resolveChildExitCode } from './exit-reason.js';
 
 // Debug mode from environment
 const DEBUG =
@@ -261,7 +260,7 @@ async function runWithHandlers(command, handlers = {}, options = {}) {
   return await runner;
 }
 
-module.exports = {
+export {
   getCommandStream,
   outputText,
   execCommand,

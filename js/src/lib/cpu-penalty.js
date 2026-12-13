@@ -198,7 +198,7 @@ function evaluate(
   }
   return { state: s, action };
 }
-module.exports = {
+export {
   DEFAULTS,
   parse,
   validate,

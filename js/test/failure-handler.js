@@ -4,13 +4,13 @@
  * Tests pure functions: parseGitUrl and handleFailure early-exit behavior
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execFileSync } = require('child_process');
-const { parseGitUrl, handleFailure } = require('../src/lib/failure-handler');
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { parseGitUrl, handleFailure } from '../src/lib/failure-handler.js';
 
 /**
  * Run `createIssue` in a child process whose PATH starts with a fake `gh`
@@ -34,9 +34,10 @@ function createIssueWithFakeGh(fullCommand) {
     );
     fs.chmodSync(ghPath, 0o755);
 
-    const modulePath = require.resolve('../src/lib/failure-handler');
+    const modulePath = new URL('../src/lib/failure-handler.js', import.meta.url)
+      .href;
     const script = `
-      const { createIssue } = require(${JSON.stringify(modulePath)});
+      const { createIssue } = (await import(${JSON.stringify(modulePath)}));
       const repo = { owner: 'owner', repo: 'repo', url: 'https://github.com/owner/repo' };
       process.stdout.write(
         String(createIssue(repo, ${JSON.stringify(fullCommand)}, 1, null))

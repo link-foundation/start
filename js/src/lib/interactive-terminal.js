@@ -1,10 +1,15 @@
 /** A foreground PTY with the caller's dimensions and a shadow screen for scrollback. */
-const { spawnSync } = require('child_process');
-const { EventEmitter } = require('events');
-const fs = require('fs');
-const { performance } = require('node:perf_hooks');
-const { clearTimeout, setTimeout } = require('timers');
-const { setTimeout: delay } = require('node:timers/promises');
+import { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import { performance } from 'node:perf_hooks';
+import { clearTimeout, setTimeout } from 'node:timers';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+// This path synchronously returns a PTY to callers that need its PID.
+const loadTerminalModule = createRequire(import.meta.url);
 
 const ALTERNATE_MODES = [47, 1047, 1049];
 const LEAVE_ALTERNATE_SCREEN = '\x1b[?47;1047;1049l';
@@ -74,7 +79,7 @@ function spawnPty(file, args, options, onData, onExit) {
       close: () => proc.terminal.close(),
     };
   }
-  const proc = require('node-pty').spawn(file, args, options);
+  const proc = loadTerminalModule('node-pty').spawn(file, args, options);
   proc.onData(onData);
   proc.onExit(({ exitCode, signal }) =>
     onExit(signal ? 128 + signal : exitCode)
@@ -83,7 +88,11 @@ function spawnPty(file, args, options, onData, onExit) {
 }
 
 function captureScreen(cols, rows) {
-  const { TerminalBuffer } = require('command-stream');
+  // Resolve the ESM entry while keeping renderer loading on the PTY path.
+  const { TerminalBuffer } = loadTerminalModule(
+    fileURLToPath(import.meta.resolve('command-stream'))
+  );
+
   // The actual terminal answers application queries. The shadow screen only
   // interprets output for the final frame and never writes replies to the PTY.
   const screen = new TerminalBuffer({ cols, rows, scrollback: 0 });
@@ -299,7 +308,7 @@ function spawnInteractiveTerminal(
   return child;
 }
 
-module.exports = {
+export {
   hasInteractiveTerminal,
   restoreTerminalFrame,
   saveTerminalSettings,

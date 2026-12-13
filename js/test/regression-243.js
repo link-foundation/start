@@ -9,30 +9,29 @@
  * the same as before.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   DECODED_COPY_FILE,
   ExecutionRecord,
   ExecutionStatus,
   ExecutionStore,
-} = require('../src/lib/execution-store');
-const { listExecutions, queryStatus } = require('../src/lib/status-formatter');
-const {
+} from '../src/lib/execution-store.js';
+import { listExecutions, queryStatus } from '../src/lib/status-formatter.js';
+import {
   BATCH_FORMAT,
   parseBatchInspect,
   prefetchedInspect,
   withDockerInspectBatch,
-} = require('../src/lib/docker-inspect-batch');
-const {
+} from '../src/lib/docker-inspect-batch.js';
+import {
   DECODED_COPY_FORMAT,
   decodeCount,
   decodeStoreContent,
   forgetDecodedStore,
-} = require('../src/lib/store-decode-cache');
+} from '../src/lib/store-decode-cache.js';
 
 const posix = process.platform === 'win32' ? describe.skip : describe;
 // The fake docker is a shell script, which Windows cannot spawn.

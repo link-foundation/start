@@ -3,33 +3,32 @@
  * readable stream snapshots instead of strings. `--use-command-stream` must
  * still write the command's output to its log file.
  */
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { pathToFileURL } = require('url');
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const CLI = path.join(__dirname, '../src/bin/cli.js');
+const CLI = path.join(import.meta.dirname, '../src/bin/cli.js');
 
 describe('--use-command-stream log (#253)', () => {
   it('loads execution without compatibility and terminal modules', () => {
     const wrapper = pathToFileURL(
-      path.join(__dirname, '../src/lib/command-stream.js')
+      path.join(import.meta.dirname, '../src/lib/command-stream.js')
     ).href;
     const result = spawnSync(
-      'node',
+      process.execPath,
       [
-        '--input-type=module',
         '-e',
-        `import { registerHooks } from 'node:module';
+        `import { plugin } from 'bun';
          import assert from 'node:assert/strict';
          const extras = [];
-         registerHooks({ load(url, context, next) {
-           if (/command-stream\\/src\\/(shelljs|terminal|rust-repl)/.test(url)) extras.push(url);
-           return next(url, context);
+         const filter = /command-stream[/\\\\]src[/\\\\](shelljs|terminal|rust-repl)/;
+         plugin({ name: 'observe execution imports', setup(builder) {
+           builder.onLoad({ filter }, ({ path }) => { extras.push(path); });
          }});
-         const { default: wrapper } = await import(${JSON.stringify(wrapper)});
+         const wrapper = await import(${JSON.stringify(wrapper)});
          const core = await wrapper.getCommandStream();
          assert.equal(typeof core.$, 'function');
          assert.equal(typeof core.ProcessRunner, 'function');

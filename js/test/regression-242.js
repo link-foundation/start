@@ -10,19 +10,19 @@
  * The per-round counts are covered by regression-238 (shared fixture).
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
   CGROUP_SAMPLING_OFF_REASON,
   CGROUP_STREAM_NAME,
   buildCgroupStreamScript,
   buildCgroupSamplerStartSnippet,
   buildCgroupSamplerStopSnippet,
   buildCgroupMemoryLogSnippet,
-} = require('../src/lib/cgroup-memory');
+} from '../src/lib/cgroup-memory.js';
 
 const posix = process.platform === 'win32' ? describe.skip : describe;
 const tempDirs = [];
@@ -121,7 +121,7 @@ posix('issue #242: the long-lived sampler exec', () => {
   it('matches the Rust snippet byte for byte', () => {
     const golden = fs.readFileSync(
       path.resolve(
-        __dirname,
+        import.meta.dirname,
         '../../parity/fixtures/cgroup-sampler-start-242.sh'
       ),
       'utf8'

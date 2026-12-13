@@ -19,20 +19,23 @@
  * - options: Execution options (isolation mode, etc.)
  */
 
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-const { execFileSync, spawnSync } = require('child_process');
-const crypto = require('crypto');
-const { atomicWrite } = require('./atomic-write');
-const { decodeStoreContent } = require('./store-decode-cache');
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { execFileSync, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import { atomicWrite } from './atomic-write.js';
+import { decodeStoreContent } from './store-decode-cache.js';
+import { LockManager } from './store-lock.js';
+import * as codec from 'lino-objects-codec';
+import { envNames } from './docker-runtime-args.js';
+import { hasActiveLaunch } from './launch-owner.js';
+import { findRecord } from './execution-identity.js';
+import { isConfirmedPaused } from './execution-pause.js';
 
 // Synchronous wrapper using Bun's native ESM support
-// This works because Bun handles ESM/CJS interop
 function encodeSync(data) {
-  // Use synchronous require with Bun's ESM support
   try {
-    const codec = require('lino-objects-codec');
     return codec.encode({ obj: data });
   } catch {
     return JSON.stringify(data);
@@ -47,7 +50,6 @@ const DECODE_LOG = {
 
 function decodeSync(notation) {
   try {
-    const codec = require('lino-objects-codec');
     return codec.decode({ notation });
   } catch {
     return JSON.parse(notation);
@@ -61,7 +63,7 @@ function recordedOptions(options = {}) {
   if (!Array.isArray(options?.env)) {
     return options || {};
   }
-  const { envNames } = require('./docker-runtime-args');
+
   return {
     ...options,
     env: envNames(options.env.filter((entry) => typeof entry === 'string')),
@@ -72,7 +74,6 @@ const LINKS_DB_FILE = 'executions.links';
 const LOCK_FILE = 'executions.lock';
 // Decoded records as JSON, for the next process (issue #243)
 const DECODED_COPY_FILE = 'executions.decoded.js.json';
-const { LockManager } = require('./store-lock');
 
 /**
  * Execution status enumeration
@@ -501,7 +502,7 @@ class ExecutionStore {
         const current = records[existingIndex];
         if (
           !current ||
-          require('./launch-owner').hasActiveLaunch(current) ||
+          hasActiveLaunch(current) ||
           (current.attempt?.number || 0) !== (previous.attempt?.number || 0)
         ) {
           throw new Error('A different resume already reserved this execution');
@@ -604,10 +605,7 @@ class ExecutionStore {
    */
   get(identifier) {
     // Names, display names and aliases resolve too (issues #162, #231).
-    return require('./execution-identity').findRecord(
-      this.readLinoRecords(),
-      identifier
-    );
+    return findRecord(this.readLinoRecords(), identifier);
   }
 
   /**
@@ -679,10 +677,7 @@ class ExecutionStore {
     const staleRecords = [];
 
     for (const record of executingRecords) {
-      if (
-        require('./launch-owner').hasActiveLaunch(record) ||
-        require('./execution-pause').isConfirmedPaused(record)
-      ) {
+      if (hasActiveLaunch(record) || isConfirmedPaused(record)) {
         // A paused container is alive, just frozen (issue #263).
         continue;
       }
@@ -961,7 +956,7 @@ class ExecutionStore {
 }
 
 // Export everything
-module.exports = {
+export {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,

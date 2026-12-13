@@ -139,4 +139,4 @@ function runPauseCase({ ExecutionRecord, pause }, store, section, fixture) {
   });
 }
 
-module.exports = { normalize, goldenDocker, runPauseCase };
+export { normalize, goldenDocker, runPauseCase };

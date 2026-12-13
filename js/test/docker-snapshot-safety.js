@@ -1,16 +1,16 @@
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const {
+import './setup/private-snapshot-lock.js';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
   preflightSnapshot,
   acquireSnapshotLock,
   containerdRoot,
-} = require('../src/lib/docker-snapshot-safety');
+} from '../src/lib/docker-snapshot-safety.js';
 
 const GiB = 1024 ** 3;
 function runner(size, containerd = false) {
@@ -85,7 +85,7 @@ test('snapshot lock is separate from store locks and excludes concurrent process
         '-e',
         `
       try {
-        require(${JSON.stringify(require.resolve('../src/lib/docker-snapshot-safety'))}).acquireSnapshotLock();
+        (await import(${JSON.stringify(new URL('../src/lib/docker-snapshot-safety.js', import.meta.url).href)})).acquireSnapshotLock();
         process.exitCode = 3;
       } catch (error) {
         console.log(error.message);
@@ -127,10 +127,10 @@ test('tests never share the host-wide snapshot lock (issue #234)', () => {
   }
 });
 
-test('every snapshot test requires its private lock itself (issue #234)', () => {
+test('every snapshot test imports its private lock itself (issue #234)', () => {
   // `bun test ./js/test/x.js` from the repository root skips js/bunfig.toml,
   // so the preload alone left 18 tests on the host-wide lock.
-  const dir = __dirname;
+  const dir = import.meta.dirname;
   const offenders = fs
     .readdirSync(dir)
     .filter((name) => name.endsWith('.js'))
@@ -138,7 +138,7 @@ test('every snapshot test requires its private lock itself (issue #234)', () => 
       const source = fs.readFileSync(path.join(dir, name), 'utf8');
       return (
         /\b(resumeExecution|acquireSnapshotLock)\(/.test(source) &&
-        !source.includes("require('./setup/private-snapshot-lock')")
+        !source.includes("import './setup/private-snapshot-lock.js'")
       );
     });
   assert.deepEqual(offenders, []);

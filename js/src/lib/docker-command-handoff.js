@@ -1,8 +1,16 @@
 /** Copy only a command script into a stopped container, never its writable layer. */
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { shellQuote } = require('./isolation-log-utils');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { shellQuote } from './isolation-log-utils.js';
+import {
+  isInteractiveShellCommand,
+  isShellInvocationWithArgs,
+  buildShellWithArgsCmdArgs,
+  toShellWords,
+} from './shell-utils.js';
+import { getDockerCommand } from './docker-cleanup.js';
+import { buildExecutionEnvExport } from './execution-env.js';
 
 function commandHandoffPath(sessionName) {
   return `/.start-command-resume-${String(sessionName).replace(/[^A-Za-z0-9_.-]/g, '_')}`;
@@ -22,12 +30,6 @@ function buildCommandHandoffArgs(mainArgs, markerPath) {
 }
 
 function buildCommandHandoffScript(command, options = {}) {
-  const {
-    isInteractiveShellCommand,
-    isShellInvocationWithArgs,
-    buildShellWithArgsCmdArgs,
-    toShellWords,
-  } = require('./shell-utils');
   if (
     !options.keepAlive &&
     (isInteractiveShellCommand(command) || isShellInvocationWithArgs(command))
@@ -57,7 +59,7 @@ function copyIntoContainer(containerName, target, content, runner) {
   try {
     fs.writeFileSync(file, content, { mode: 0o644 });
     fs.chmodSync(file, 0o644);
-    return runner(require('./docker-cleanup').getDockerCommand(), [
+    return runner(getDockerCommand(), [
       'cp',
       file,
       `${containerName}:${target}`,
@@ -85,7 +87,7 @@ function writeCommandHandoff(containerName, command, runner, options = {}) {
  * @returns {object} Runner result
  */
 function writeExecutionEnvHandoff(containerName, env, runner) {
-  const statement = require('./execution-env').buildExecutionEnvExport(env);
+  const statement = buildExecutionEnvExport(env);
   return copyIntoContainer(
     containerName,
     `${commandHandoffPath(containerName)}.env`,
@@ -94,7 +96,7 @@ function writeExecutionEnvHandoff(containerName, env, runner) {
   );
 }
 
-module.exports = {
+export {
   commandHandoffPath,
   buildCommandHandoffArgs,
   buildCommandHandoffScript,

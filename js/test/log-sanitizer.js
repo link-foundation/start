@@ -1,17 +1,19 @@
 #!/usr/bin/env bun
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execFileSync } = require('child_process');
-const { createHash } = require('node:crypto');
-const {
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import {
   SanitizationError,
   resolveSanitizerCommand,
   sanitizeLogToTemp,
   sanitizeText,
-} = require('../src/lib/log-sanitizer');
+} from '../src/lib/log-sanitizer.js';
+import packageJson from '../package.json' with { type: 'json' };
+import { fileURLToPath } from 'node:url';
 
 const GH_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'sanitize-gh-'));
 
@@ -91,11 +93,9 @@ describe('log sanitization', () => {
     // An older CLI rejects --allow-binary (ERR_ARGUMENT), so the bundled
     // dependency and the Rust installer and version check agree.
     const range =
-      require('../package.json').dependencies[
-        '@link-foundation/sensitive-data-sanitizer'
-      ];
+      packageJson.dependencies['@link-foundation/sensitive-data-sanitizer'];
     const rust = fs.readFileSync(
-      path.join(__dirname, '../../rust/src/lib/log_sanitizer.rs'),
+      path.join(import.meta.dirname, '../../rust/src/lib/log_sanitizer.rs'),
       'utf8'
     );
     const [, major, minor, patch] = range.match(/^\^(\d+)\.(\d+)\.(\d+)$/);
@@ -485,7 +485,7 @@ describe('log sanitization', () => {
         { mode: 0o755 }
       );
       const fixture = path.resolve(
-        __dirname,
+        import.meta.dirname,
         '../../experiments/issue-269/fake-gh.cjs'
       );
       fs.writeFileSync(
@@ -514,10 +514,10 @@ describe('log sanitization', () => {
         UPLOAD_TEST_MODE: 'automatic',
         UPLOAD_CAPTURE: dir,
       });
-      const explicit = `const { ExecutionStore, ExecutionRecord } = require(${JSON.stringify(require.resolve('../src/lib/execution-store'))}); const store = new ExecutionStore({ appFolder: process.env.UPLOAD_CAPTURE }); store.save(new ExecutionRecord({ uuid: '27000000-0000-4000-8000-000000000271', logPath: process.env.SOURCE_LOG }));`;
+      const explicit = `const { ExecutionStore, ExecutionRecord } = (await import(${JSON.stringify(new URL('../src/lib/execution-store.js', import.meta.url).href)})); const store = new ExecutionStore({ appFolder: process.env.UPLOAD_CAPTURE }); store.save(new ExecutionRecord({ uuid: '27000000-0000-4000-8000-000000000271', logPath: process.env.SOURCE_LOG }));`;
       execFileSync(process.execPath, ['-e', explicit], { env, stdio: 'pipe' });
-      const failure = `require(${JSON.stringify(require.resolve('../src/lib/failure-handler'))}).handleFailure({}, 'fail', 'fail', 1, process.env.SOURCE_LOG)`;
-      const cli = require.resolve('../src/bin/cli.js');
+      const failure = `(await import(${JSON.stringify(new URL('../src/lib/failure-handler.js', import.meta.url).href)})).handleFailure({}, 'fail', 'fail', 1, process.env.SOURCE_LOG)`;
+      const cli = fileURLToPath(new URL('../src/bin/cli.js', import.meta.url));
       for (const argv of [
         [cli, '--upload-log', '27000000-0000-4000-8000-000000000271'],
         ['-e', failure],

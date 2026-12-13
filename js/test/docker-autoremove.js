@@ -3,20 +3,23 @@
  * Tests for Docker container cleanup behavior
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { isCommandAvailable } = require('../src/lib/isolation');
-const { runInDocker } = require('../src/lib/isolation');
-const { execSync } = require('child_process');
-const {
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  isCommandAvailable,
+  runInDocker,
+  canRunLinuxDockerImages,
+} from '../src/lib/isolation.js';
+import { execSync } from 'node:child_process';
+import {
   DOCKER_CONTAINER_CLEANUP_POLICY,
   buildDetachedDockerCompletionScript,
   getDockerContainerCleanupPolicy,
   shouldCleanupDockerContainer,
-} = require('../src/lib/docker-cleanup');
+} from '../src/lib/docker-cleanup.js';
 
 // Helper to wait for a condition with timeout
 async function waitFor(conditionFn, timeout = 5000, interval = 100) {
@@ -32,7 +35,7 @@ async function waitFor(conditionFn, timeout = 5000, interval = 100) {
 
 // Use the canRunLinuxDockerImages function from isolation module
 // to properly detect if Linux containers can run (handles Windows containers mode)
-const { canRunLinuxDockerImages } = require('../src/lib/isolation');
+
 const DOCKER_TEST_TIMEOUT = 20000;
 
 describe('Docker Container Cleanup Policy', () => {

@@ -4,9 +4,9 @@
  * Tests wrapper options parsing, validation, and command extraction
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const {
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import {
   parseArgs,
   validateOptions,
   generateSessionName,
@@ -14,7 +14,7 @@ const {
   getEffectiveMode,
   VALID_BACKENDS,
   VALID_OUTPUT_FORMATS,
-} = require('../src/lib/args-parser');
+} from '../src/lib/args-parser.js';
 
 describe('parseArgs', () => {
   describe('basic command parsing', () => {

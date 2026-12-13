@@ -1,6 +1,8 @@
 /** Attempt-scoped evidence, independent of Docker's sticky OOMKilled flag. */
-const { spawnSync } = require('child_process');
-const { shellQuote } = require('./isolation-log-utils');
+import { spawnSync } from 'node:child_process';
+import { shellQuote } from './isolation-log-utils.js';
+import { getDockerCommand } from './docker-cleanup.js';
+
 const MAIN_OOM = 'Exit evidence: main-oom (recent cgroup oom_kill delta)';
 const DOCKER_OOM = 'Exit evidence: main-oom (recent Docker oom event)';
 const DAEMON_RESTART =
@@ -123,7 +125,7 @@ function collectExitEvidence(
     containerName &&
     Number.isFinite(Date.parse(finishedAt))
   ) {
-    const docker = require('./docker-cleanup').getDockerCommand();
+    const docker = getDockerCommand();
     const id = run(docker, ['inspect', '-f', '{{.Id}}', containerName]);
     if (id.success && /^[a-f0-9]{64}$/.test(id.stdout.trim())) {
       const end = Date.parse(finishedAt);
@@ -269,10 +271,10 @@ function addLostWatcherEvidence(enriched, record, state, logTail) {
 
 function buildExitEvidenceSnippet(containerName, quotedLogPath) {
   const stderr = process.env.START_DEBUG === '1' ? '2>&1' : '2>/dev/null';
-  return `${shellQuote(process.execPath)} ${shellQuote(__filename)} ${shellQuote(containerName)} "$__start_command_cgroup" "$__start_command_finished" "$__start_command_exit" "$__start_command_oom" >> ${quotedLogPath} ${stderr}`;
+  return `${shellQuote(process.execPath)} ${shellQuote(import.meta.filename)} ${shellQuote(containerName)} "$__start_command_cgroup" "$__start_command_finished" "$__start_command_exit" "$__start_command_oom" >> ${quotedLogPath} ${stderr}`;
 }
 
-module.exports = {
+export {
   MAIN_OOM,
   DOCKER_OOM,
   DAEMON_RESTART,
@@ -288,7 +290,7 @@ module.exports = {
   addLostWatcherEvidence,
   buildExitEvidenceSnippet,
 };
-if (require.main === module) {
+if (import.meta.main) {
   const [containerName, sample, finishedAt, exitCode, oomKilled] =
     process.argv.slice(2);
   console.log(

@@ -1,18 +1,16 @@
 #!/usr/bin/env bun
 
-const process = require('process');
-const os = require('os');
-const path = require('path');
-
-// Import modules
-const { processCommand } = require('../lib/substitution');
-const {
+import process from 'node:process';
+import os from 'node:os';
+import path from 'node:path';
+import { processCommand } from '../lib/substitution.js';
+import {
   parseArgs,
   hasIsolation,
   getEffectiveMode,
   generateUUID,
-} = require('../lib/args-parser');
-const {
+} from '../lib/args-parser.js';
+import {
   runIsolated,
   runAsIsolatedUser,
   getTimestamp,
@@ -23,26 +21,35 @@ const {
   getDefaultDockerImage,
   buildDockerRuntimeStatusLines,
   buildDockerRuntimeMetadata,
-} = require('../lib/isolation');
-const {
+} from '../lib/isolation.js';
+import {
   createIsolatedUser,
   deleteUser,
   hasSudoAccess,
   getCurrentUserGroups,
-} = require('../lib/user-manager');
-const { handleFailure } = require('../lib/failure-handler');
-const { ExecutionStore, ExecutionRecord } = require('../lib/execution-store');
-const { reconcileFinalizedRecord } = require('../lib/detached-finalize');
-const { dispatchQueryCommand, hasQueryMode } = require('../lib/query-commands');
-const { handleVersionGate } = require('../lib/version-gate');
-const { maybeRunShadowMode } = require('../lib/shadow-cli');
-const { createStartBlock, createFinishBlock } = require('../lib/output-blocks');
-const { runWithBunSpawn, runWithNodeSpawn } = require('../lib/spawn-helpers');
-const { hasInteractiveTerminal } = require('../lib/interactive-terminal');
-const { resolveChildExitCode } = require('../lib/exit-reason');
-const { printUsage } = require('../lib/usage');
-const { buildDisplayCommand, getCommandName } = require('../lib/shell-utils');
-const launchIdentity = require('../lib/launch-identity');
+} from '../lib/user-manager.js';
+import { handleFailure } from '../lib/failure-handler.js';
+import { ExecutionStore, ExecutionRecord } from '../lib/execution-store.js';
+import { reconcileFinalizedRecord } from '../lib/detached-finalize.js';
+import { dispatchQueryCommand, hasQueryMode } from '../lib/query-commands.js';
+import { handleVersionGate } from '../lib/version-gate.js';
+import { maybeRunShadowMode } from '../lib/shadow-cli.js';
+import { createStartBlock, createFinishBlock } from '../lib/output-blocks.js';
+import { runWithBunSpawn, runWithNodeSpawn } from '../lib/spawn-helpers.js';
+import { hasInteractiveTerminal } from '../lib/interactive-terminal.js';
+import { resolveChildExitCode } from '../lib/exit-reason.js';
+import { printUsage } from '../lib/usage.js';
+import { buildDisplayCommand, getCommandName } from '../lib/shell-utils.js';
+import * as launchIdentity from '../lib/launch-identity.js';
+import { requestText, runFormalAiCli } from '../lib/formal-ai-cli.js';
+import { resolveResourceOptions } from '../lib/docker-resource-options.js';
+import { runCommand } from '../lib/execution-control.js';
+import { markLaunch } from '../lib/launch-owner.js';
+import { markContainerRemoved } from '../lib/container-removal.js';
+import { failLaunchedPersistence } from '../lib/launch-persistence.js';
+import { getCommandStream, outputText } from '../lib/command-stream.js';
+
+// Import modules
 
 // A closed stdout/stderr pipe (`$ --version | head -1`) must neither crash
 // start nor replace the command's exit code: drop the failed output and keep
@@ -271,7 +278,6 @@ async function finishCommand(exitCode) {
     });
   }
   if (useFormalAi) {
-    const { requestText, runFormalAiCli } = require('../lib/formal-ai-cli');
     const request = requestText(parsedArgs.rawCommand);
     const store = getExecutionStore();
     return finishCommand(
@@ -280,15 +286,9 @@ async function finishCommand(exitCode) {
   }
 
   if (wrapperOptions.isolated === 'docker') {
-    const {
-      resolveResourceOptions,
-    } = require('../lib/docker-resource-options');
     Object.assign(
       wrapperOptions,
-      resolveResourceOptions(
-        wrapperOptions,
-        require('../lib/execution-control').runCommand
-      )
+      resolveResourceOptions(wrapperOptions, runCommand)
     );
   }
   if (hasIsolation(wrapperOptions) || wrapperOptions.user) {
@@ -471,7 +471,7 @@ async function runWithIsolation(
   // Save initial execution record and set global reference for signal cleanup
   if (executionRecord && store) {
     currentExecutionRecord = executionRecord;
-    require('../lib/launch-owner').markLaunch(executionRecord);
+    markLaunch(executionRecord);
     try {
       launchIdentity.claimLaunch(store, executionRecord, launch);
     } catch (err) {
@@ -590,7 +590,7 @@ async function runWithIsolation(
     }
     if (result.containerRemoved) {
       // The cleanup policy removed the container (issue #225).
-      require('../lib/container-removal').markContainerRemoved(executionRecord);
+      markContainerRemoved(executionRecord);
     }
     try {
       store.save(
@@ -601,12 +601,7 @@ async function runWithIsolation(
     } catch (err) {
       if (environment === 'docker' && mode === 'detached' && result.success) {
         console.error(
-          require('../lib/launch-persistence').failLaunchedPersistence(
-            store,
-            executionRecord,
-            require('../lib/execution-control').runCommand,
-            err
-          )
+          failLaunchedPersistence(store, executionRecord, runCommand, err)
         );
         currentExecutionRecord = null;
         return finishCommand(1);
@@ -822,7 +817,7 @@ async function runDirectWithCommandStream(
   sessionId
 ) {
   // Lazy load command-stream
-  const { getCommandStream, outputText } = require('../lib/command-stream');
+
   const { $, raw } = await getCommandStream();
 
   // Get the command name (first word of the actual command to execute)

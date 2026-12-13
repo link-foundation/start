@@ -4,14 +4,14 @@
  * Tests for issue #22: --version issues
  */
 
-const { describe, it } = require('node:test');
-const assert = require('node:assert');
-const { execSync, spawnSync } = require('child_process');
-const path = require('path');
-const os = require('os');
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { execSync, spawnSync } from 'node:child_process';
+import path from 'node:path';
+import os from 'node:os';
 
 // Path to the CLI
-const cliPath = path.resolve(__dirname, '../src/bin/cli.js');
+const cliPath = path.resolve(import.meta.dirname, '../src/bin/cli.js');
 
 /**
  * Helper to run the CLI command

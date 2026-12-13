@@ -3,13 +3,21 @@
  * Everything here works without a network or a real Formal AI checkout.
  */
 
-const crypto = require('crypto');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const FAKE_SERVER = path.join(__dirname, 'fake-server.cjs');
-const CLI = path.join(__dirname, '..', '..', '..', 'src', 'bin', 'cli.js');
+const FAKE_SERVER = path.join(import.meta.dirname, 'fake-server.js');
+const CLI = path.join(
+  import.meta.dirname,
+  '..',
+  '..',
+  '..',
+  'src',
+  'bin',
+  'cli.js'
+);
 
 /** Temporary directory removed by the returned cleanup list owner. */
 function tempDir(prefix) {
@@ -171,7 +179,7 @@ function cleanup(...dirs) {
   }
 }
 
-module.exports = {
+export {
   CLI,
   RECEIPT_FIXTURE,
   cleanup,

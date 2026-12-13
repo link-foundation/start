@@ -218,7 +218,7 @@ function formatIsolationChain(stack, options = {}) {
     .join(' → ');
 }
 
-module.exports = {
+export {
   parseSequence,
   formatSequence,
   shiftSequence,

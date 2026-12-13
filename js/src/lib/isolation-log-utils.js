@@ -1,14 +1,14 @@
 /** Log utility functions for isolation runners */
 
-const { spawn } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { describeExitCode, resolveChildExitCode } = require('./exit-reason');
-const {
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describeExitCode, resolveChildExitCode } from './exit-reason.js';
+import {
   hasInteractiveTerminal,
   spawnInteractiveTerminal,
-} = require('./interactive-terminal');
+} from './interactive-terminal.js';
 
 function getTempRoot() {
   return process.env.START_TEMP_ROOT || path.join(os.tmpdir(), 'start-command');
@@ -283,9 +283,7 @@ function readLogTail(
   }
 }
 
-module.exports = {
-  // Re-exported so the log writers and the status formatter share one decoder
-  // for the `128 + n` signal convention (issue #171.4).
+export {
   describeExitCode,
   LOG_TAIL_BYTES,
   FATAL_MARKER_TAIL_BYTES,

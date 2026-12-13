@@ -4,17 +4,16 @@
  * links it would not create), and the failures were only logged. These tests
  * pin the query shape and, where clink is installed, run it for real.
  */
-const { describe, it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
+import { describe, it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   ExecutionStore,
   ExecutionRecord,
   isClinkInstalled,
   clinkReference,
-} = require('../src/lib/execution-store');
+} from '../src/lib/execution-store.js';
 
 const UUID = '4df9d19e-da50-4a7b-9e97-2c4f15b35a88';
 

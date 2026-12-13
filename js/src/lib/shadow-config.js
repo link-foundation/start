@@ -11,11 +11,11 @@
  * the built-in defaults.
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { stripComments } = require('links-notation');
-const { decode } = require('lino-objects-codec');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { stripComments } from 'links-notation';
+import { decode } from 'lino-objects-codec';
 
 const KNOWN_TARGETS = Object.freeze(['formal-ai', 'qwen']);
 const DEFAULT_TARGETS = Object.freeze(['formal-ai', 'qwen']);
@@ -150,7 +150,7 @@ function loadShadowConfig(env = process.env, report) {
   };
 }
 
-module.exports = {
+export {
   KNOWN_TARGETS,
   DEFAULT_TARGETS,
   configDirectory,

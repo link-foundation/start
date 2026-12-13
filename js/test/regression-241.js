@@ -8,13 +8,14 @@
  * `State.FinishedAt` / `State.StartedAt` of the other containers do.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const evidence = require('../src/lib/exit-evidence');
-const { resolveExitReason } = require('../src/lib/exit-reason');
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as evidence from '../src/lib/exit-evidence.js';
+import { resolveExitReason } from '../src/lib/exit-reason.js';
+import { ExecutionStore, ExecutionRecord } from '../src/lib/execution-store.js';
+import { queryStatus } from '../src/lib/status-formatter.js';
 
 const TASK = 'a'.repeat(64);
 const PEER = 'b'.repeat(64);
@@ -214,11 +215,6 @@ describe('issue #241: --status collects evidence the lost watcher never wrote', 
     process.env.PATH = `${dir}${path.delimiter}${process.env.PATH}`;
     delete process.env.DOCKER_HOST;
     try {
-      const {
-        ExecutionStore,
-        ExecutionRecord,
-      } = require('../src/lib/execution-store');
-      const { queryStatus } = require('../src/lib/status-formatter');
       const store = new ExecutionStore({ appFolder: dir, useLinks: false });
       const record = new ExecutionRecord({
         command: 'sleep 600',

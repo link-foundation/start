@@ -2,8 +2,9 @@
  * Version and tool information utilities
  */
 
-const os = require('os');
-const { execSync, spawnSync } = require('child_process');
+import os from 'node:os';
+import { execSync, spawnSync } from 'node:child_process';
+import packageJson from '../../package.json' with { type: 'json' };
 
 /**
  * Print version information
@@ -11,7 +12,7 @@ const { execSync, spawnSync } = require('child_process');
  */
 function printVersion(verbose = false) {
   // Get package version
-  const packageJson = require('../../package.json');
+
   const startCommandVersion = packageJson.version;
 
   console.log(`start-command version: ${startCommandVersion}`);
@@ -137,7 +138,4 @@ function getToolVersion(toolName, versionFlag, verbose = false) {
   return firstLine || null;
 }
 
-module.exports = {
-  printVersion,
-  getToolVersion,
-};
+export { printVersion, getToolVersion };

@@ -5,10 +5,10 @@
  * Note: Actual isolation execution tests are integration tests that require the tools to be installed
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const path = require('path');
-const {
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import path from 'node:path';
+import {
   isCommandAvailable,
   hasTTY,
   detectShellInEnvironment,
@@ -17,12 +17,23 @@ const {
   resetScreenVersionCache,
   getDefaultDockerImage,
   canRunLinuxDockerImages,
-} = require('../src/lib/isolation');
+  wrapCommandWithUser,
+  runInScreen,
+  runInTmux,
+  runInDocker,
+  runInSsh,
+  runIsolated,
+  isInteractiveShellCommand,
+} from '../src/lib/isolation.js';
+import { isDockerAvailable } from '../src/lib/docker-utils.js';
+import { execSync } from 'node:child_process';
+import {
+  SCREEN_UNLISTED_GRACE_POLLS,
+  isScreenRunFinished,
+} from '../src/lib/screen-isolation.js';
 
 describe('Isolation Module', () => {
   describe('wrapCommandWithUser', () => {
-    const { wrapCommandWithUser } = require('../src/lib/isolation');
-
     it('should return command unchanged when user is null', () => {
       const command = 'echo hello';
       const result = wrapCommandWithUser(command, null);
@@ -211,12 +222,6 @@ describe('Isolation Module', () => {
 describe('Isolation Runner Error Handling', () => {
   // These tests verify error messages when backends are not available
 
-  const {
-    runInScreen,
-    runInTmux,
-    runInDocker,
-  } = require('../src/lib/isolation');
-
   describe('runInScreen', () => {
     it('should return informative error if screen is not installed', async () => {
       // Skip if screen is installed
@@ -278,7 +283,7 @@ describe('Isolation Runner Error Handling', () => {
       // Skip if the daemon is not running - the error will be about the daemon
       // instead of the missing image (Windows CI runners ship the docker CLI
       // without a running daemon).
-      if (!require('../src/lib/docker-utils').isDockerAvailable()) {
+      if (!isDockerAvailable()) {
         console.log('  Skipping: docker daemon not running');
         return;
       }
@@ -295,8 +300,6 @@ describe('Isolation Runner Error Handling', () => {
   });
 
   describe('runInSsh', () => {
-    const { runInSsh } = require('../src/lib/isolation');
-
     it('should return informative error if ssh is not installed', async () => {
       // Skip if ssh is installed
       if (isCommandAvailable('ssh')) {
@@ -332,13 +335,6 @@ describe('Isolation Runner Error Handling', () => {
 describe('Isolation Keep-Alive Behavior', () => {
   // Tests for the --keep-alive option behavior
   // These test the message output and options handling
-
-  const {
-    runInScreen,
-    runInTmux,
-    runInDocker,
-  } = require('../src/lib/isolation');
-  const { execSync } = require('child_process');
 
   describe('runInScreen keep-alive messages', () => {
     it('should include auto-exit message by default in detached mode', async () => {
@@ -459,7 +455,6 @@ describe('Isolation Keep-Alive Behavior', () => {
   describe('runInDocker keep-alive messages', () => {
     // Use the canRunLinuxDockerImages function from isolation module
     // to properly detect if Linux containers can run (handles Windows containers mode)
-    const { canRunLinuxDockerImages } = require('../src/lib/isolation');
 
     it('should include auto-exit message by default in detached mode', async () => {
       if (!canRunLinuxDockerImages()) {
@@ -526,13 +521,6 @@ describe('Isolation Keep-Alive Behavior', () => {
 describe('Isolation Runner with Available Backends', () => {
   // Integration-style tests that run if backends are available
   // These test actual execution in detached mode (quick and non-blocking)
-
-  const {
-    runInScreen,
-    runInTmux,
-    runIsolated,
-  } = require('../src/lib/isolation');
-  const { execSync } = require('child_process');
 
   // Screen integration tests moved to screen-integration.js
   // to keep file under the 1000-line limit.
@@ -700,8 +688,6 @@ describe('Shell option forwarding to isolation runners', () => {
   // These tests verify that the shell option is properly forwarded
   // through the call chain: cli.js -> runIsolated -> runInDocker/runInSsh
 
-  const { runInDocker, runInSsh } = require('../src/lib/isolation');
-
   describe('runInDocker shell option', () => {
     it('should accept shell option in options object', async () => {
       if (!canRunLinuxDockerImages()) {
@@ -758,8 +744,6 @@ describe('Shell option forwarding to isolation runners', () => {
 });
 
 describe('isInteractiveShellCommand (issue #84)', () => {
-  const { isInteractiveShellCommand } = require('../src/lib/isolation');
-
   it('should return true for "bash"', () => {
     assert.strictEqual(isInteractiveShellCommand('bash'), true);
   });
@@ -816,10 +800,6 @@ describe('isInteractiveShellCommand (issue #84)', () => {
 describe('isScreenRunFinished', () => {
   // `screen -dmS` can return before `screen -ls` lists the session; a failed
   // command then read as exit 0 (Rust CI run 39873000384).
-  const {
-    SCREEN_UNLISTED_GRACE_POLLS,
-    isScreenRunFinished,
-  } = require('../src/lib/screen-isolation');
 
   it('waits while the session is listed', () => {
     assert.strictEqual(isScreenRunFinished(true, true, 0), false);

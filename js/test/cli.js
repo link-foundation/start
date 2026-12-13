@@ -4,14 +4,18 @@
  * Tests version flag and basic CLI behavior
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { execSync, spawnSync } = require('child_process');
-const path = require('path');
-const fs = require('fs');
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { execSync, spawnSync } from 'node:child_process';
+import path from 'node:path';
+import fs from 'node:fs';
+import {
+  isCommandAvailable,
+  canRunLinuxDockerImages,
+} from '../src/lib/isolation.js';
 
 // Path to the CLI script
-const CLI_PATH = path.join(__dirname, '../src/bin/cli.js');
+const CLI_PATH = path.join(import.meta.dirname, '../src/bin/cli.js');
 
 // Timeout for CLI operations - longer on Windows due to cold-start latency
 const CLI_TIMEOUT = process.platform === 'win32' ? 30000 : 10000;
@@ -101,7 +105,10 @@ describe('CLI version flag', () => {
     () => {
       const result = runCLI(['--version']);
       const packageJson = JSON.parse(
-        fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')
+        fs.readFileSync(
+          path.join(import.meta.dirname, '../package.json'),
+          'utf8'
+        )
       );
 
       assert.ok(
@@ -133,8 +140,6 @@ describe('CLI basic behavior', () => {
 });
 
 describe('CLI isolation output (issue #67)', () => {
-  const { isCommandAvailable } = require('../src/lib/isolation');
-
   it('should display screen session name when using screen isolation', async () => {
     if (!isCommandAvailable('screen')) {
       console.log('  Skipping: screen not installed');
@@ -189,8 +194,6 @@ describe('CLI isolation output (issue #67)', () => {
     'should display docker container name when using docker isolation',
     { timeout: 70000 },
     () => {
-      const { canRunLinuxDockerImages } = require('../src/lib/isolation');
-
       if (!canRunLinuxDockerImages()) {
         console.log(
           '  Skipping: docker not available or cannot run Linux images'

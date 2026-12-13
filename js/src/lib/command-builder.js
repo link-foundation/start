@@ -5,7 +5,9 @@
  * including the recursive $ invocation for nested levels.
  */
 
-const { formatSequence } = require('./sequence-parser');
+import { formatSequence } from './sequence-parser.js';
+import { quoteShellArg } from './shell-utils.js';
+import { envNames, dockerSettingArgs } from './docker-runtime-args.js';
 
 /**
  * Build command for next isolation level
@@ -65,9 +67,7 @@ function buildNextLevelCommand(options, command) {
       ['onKillResumeMemory', '--on-kill-resume-memory'],
     ]) {
       if (options[key] !== null && options[key] !== undefined) {
-        parts.push(
-          `${flag} ${require('./shell-utils').quoteShellArg(String(options[key]))}`
-        );
+        parts.push(`${flag} ${quoteShellArg(String(options[key]))}`);
       }
     }
     if (options.cpuPenaltyConfig) {
@@ -95,7 +95,7 @@ function buildNextLevelCommand(options, command) {
     }
     if (options.recoveryCommand) {
       parts.push(
-        `--recovery-command ${require('./shell-utils').quoteShellArg(options.recoveryCommand)}`
+        `--recovery-command ${quoteShellArg(options.recoveryCommand)}`
       );
     }
     for (const volume of options.volumes || []) {
@@ -104,8 +104,7 @@ function buildNextLevelCommand(options, command) {
     for (const mount of options.mounts || []) {
       parts.push(`--mount "${mount}"`);
     }
-    const { envNames, dockerSettingArgs } = require('./docker-runtime-args');
-    const { quoteShellArg } = require('./shell-utils');
+
     for (const name of envNames(options.env)) {
       parts.push(`--env ${quoteShellArg(name)}`);
     }
@@ -113,7 +112,7 @@ function buildNextLevelCommand(options, command) {
       parts.push(quoteShellArg(arg));
     }
     for (const label of options.labels || []) {
-      parts.push(`--label ${require('./shell-utils').quoteShellArg(label)}`);
+      parts.push(`--label ${quoteShellArg(label)}`);
     }
     if (options.privileged) {
       parts.push('--privileged');
@@ -211,7 +210,7 @@ function getCurrentValue(stack) {
   return null;
 }
 
-module.exports = {
+export {
   buildNextLevelCommand,
   escapeForShell,
   isLastLevel,

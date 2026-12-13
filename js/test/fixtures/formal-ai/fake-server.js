@@ -4,12 +4,12 @@
  * js/server/main.mjs loads this file, so start spawns it exactly like a real
  * runtime: `<node> main.mjs --agent-mode --host 127.0.0.1 --port N --silent`.
  *
- * Replies come from replay.cjs. Every request body is appended as one JSON
+ * Replies come from replay.js. Every request body is appended as one JSON
  * line to FORMAL_AI_MEMORY_PATH (set through START_FORMAL_AI_MEMORY_PATH), so
  * tests can inspect exactly what start sent.
  */
 
-const { createFakeServer } = require('./replay.cjs');
+import { createFakeServer } from './replay.js';
 
 const args = process.argv.slice(2);
 const port = Number(args[args.indexOf('--port') + 1]);

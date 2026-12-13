@@ -7,33 +7,33 @@
  * `docker inspect`.
  */
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { describe, it, expect, beforeEach, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const { parseArgs } = require('../src/lib/args-parser');
-const {
+import './setup/private-snapshot-lock.js';
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
+import {
   ExecutionRecord,
   ExecutionStatus,
   ExecutionStore,
-} = require('../src/lib/execution-store');
-const pause = require('../src/lib/execution-pause');
-const {
+} from '../src/lib/execution-store.js';
+import * as pause from '../src/lib/execution-pause.js';
+import {
   SessionState,
   mapDockerStatusToState,
   probeSession,
-} = require('../src/lib/session-probe');
-const { attachExecution } = require('../src/lib/execution-attach');
-const { resumeExecution } = require('../src/lib/execution-resume');
-const { resumeAllExecutions } = require('../src/lib/execution-resume-all');
-const { cleanupExecution } = require('../src/lib/execution-cleanup');
-const { controlExecution } = require('../src/lib/execution-control');
-const { recoverKilledExecution } = require('../src/lib/execution-recovery');
-const { queryStatus, listExecutions } = require('../src/lib/status-formatter');
-const { canRunLinuxDockerImages } = require('../src/lib/isolation');
+} from '../src/lib/session-probe.js';
+import { attachExecution } from '../src/lib/execution-attach.js';
+import { resumeExecution } from '../src/lib/execution-resume.js';
+import { resumeAllExecutions } from '../src/lib/execution-resume-all.js';
+import { cleanupExecution } from '../src/lib/execution-cleanup.js';
+import { controlExecution } from '../src/lib/execution-control.js';
+import { recoverKilledExecution } from '../src/lib/execution-recovery.js';
+import { queryStatus, listExecutions } from '../src/lib/status-formatter.js';
+import { canRunLinuxDockerImages } from '../src/lib/isolation.js';
+import { buildDockerWaitForExitSnippet } from '../src/lib/docker-post-mortem.js';
 
 const UUID = '26300000-0000-4000-8000-000000000263';
 const NAME = 'paused-263';
@@ -724,9 +724,6 @@ describe('issue #263: --status, --list and reconciliation', () => {
 
 describe('issue #263: detached watcher', () => {
   it('keeps waiting while the container is paused and stops once it exits', () => {
-    const {
-      buildDockerWaitForExitSnippet,
-    } = require('../src/lib/docker-post-mortem');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'watcher-263-'));
     const stateFile = path.join(dir, 'state');
     // Docker keeps `.State.Running=true` for a paused container.
@@ -784,7 +781,7 @@ describe('issue #263: real docker', () => {
       const cli = (...args) =>
         spawnSync(
           process.execPath,
-          [path.join(__dirname, '../src/bin/cli.js'), ...args],
+          [path.join(import.meta.dirname, '../src/bin/cli.js'), ...args],
           { encoding: 'utf8', timeout: 60000, env }
         );
       const docker = (...args) =>

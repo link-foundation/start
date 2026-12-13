@@ -1,6 +1,6 @@
 /**
  * Replies of the offline Formal AI stand-in (issue #255), shared by the fake
- * runtime process (fake-server.cjs) and in-process tests.
+ * runtime process (fake-server.js) and in-process tests.
  *
  * A request gets its recorded response number k from receipts.json, where k
  * is the number of assistant turns already in the conversation. Unknown
@@ -15,12 +15,12 @@
  * The held-out edits of issue #261 (receipts-261.json) replay the same way.
  */
 
-const fs = require('fs');
-const http = require('http');
-const path = require('path');
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
 
 const load = (name) =>
-  JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf8'));
+  JSON.parse(fs.readFileSync(path.join(import.meta.dirname, name), 'utf8'));
 const { receipts } = load('receipts.json');
 const edits = load('receipts-258.json');
 const heldOut = load('receipts-261.json');
@@ -186,7 +186,7 @@ function createFakeServer(log) {
   });
 }
 
-module.exports = {
+export {
   CAPTURED_500,
   SYNTHETIC,
   createFakeServer,
