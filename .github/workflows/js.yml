@@ -78,6 +78,9 @@ jobs:
       - name: Check JavaScript syntax
         run: bun scripts/check-js-syntax.mjs
 
+      - name: Verify historical test log attribution
+        run: bun test experiments/issue-289/closed-work-audit.test.mjs
+
       - name: Simulate merge with main (PRs only)
         if: github.event_name == 'pull_request'
         env:

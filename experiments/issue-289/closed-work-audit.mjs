@@ -29,7 +29,11 @@ const testPath = /^(js\/test\/|rust\/tests\/|parity\/fixtures\/)/;
 const artifactPath =
   /^(\.github\/|docs\/|examples\/|experiments\/|lib\/)|\.md$/i;
 const testCache = new Map();
-const [ciLog = 'corrected-ci-49094274748.log.gz'] = process.argv.slice(2);
+const [ciLog = 'corrected-ci-49094274748.log.gz', logFile] =
+  process.argv.slice(2);
+if (ciLog === '--log-file' && !logFile) {
+  throw new Error('--log-file requires the path to a downloaded workflow log');
+}
 const observedTests = new Map();
 const namedIssueResults = new Map();
 
@@ -68,7 +72,12 @@ function observe(path, job, step, outcome, line, name) {
 
 function indexResults() {
   const filesByJob = new Map();
-  const lines = readEvidence(ciLog).split('\n');
+  const rustRuns = new Map();
+  const log =
+    ciLog === '--log-file'
+      ? readFileSync(logFile, 'utf8')
+      : readEvidence(ciLog);
+  const lines = log.split('\n');
   for (const [index, line] of lines.entries()) {
     const header = line.match(/^([^\t]+)\t([^\t]+)\t\S+ (.*)$/);
     if (!header) {
@@ -96,32 +105,61 @@ function indexResults() {
         );
       }
     } else if (job.startsWith('Rust CI/CD / Test (')) {
+      if (!rustRuns.has(job)) {
+        rustRuns.set(job, { executables: [], batches: [] });
+      }
+      const { executables, batches } = rustRuns.get(job);
       const executable = output.match(
         /Running[^`]*`[^` ]*[/\\]([\w-]+)-[0-9a-f]{16}(?:\.exe)?`$/
       )?.[1];
-      if (executable) {
-        filesByJob.set(job, executable);
+      if (executable || /\bDoc-tests\b/.test(output)) {
+        executables.push(executable ?? null);
       }
+      const running = output.match(/^running (\d+) tests?$/);
+      if (running) {
+        batches.push({ expected: Number(running[1]), tests: [] });
+      }
+      const batch = batches.at(-1);
       const test = output.match(/^test ([^ ]+) \.\.\. (ok|ignored|FAILED)\b/);
-      if (!test || !filesByJob.has(job)) {
-        continue;
+      if (batch && test) {
+        batch.tests.push({ name: test[1], outcome: test[2], step, index });
       }
-      const executableName = filesByJob.get(job);
-      let path = `rust/tests/${executableName}.rs`;
-      if (executableName === 'start_command') {
-        const module = test[1].split('::')[0];
-        path =
-          currentPath(`rust/src/${module}.rs`) ?? `rust/src/${module}/mod.rs`;
-      }
-      if (existsSync(new URL(path, root))) {
-        observe(
-          path,
-          job,
-          step,
-          { ok: 'passed', ignored: 'skipped', FAILED: 'failed' }[test[2]],
-          index + 1,
-          test[1]
+    }
+  }
+
+  for (const [job, { executables, batches }] of rustRuns) {
+    // Cargo's executable headers arrive on stderr. Pair their order with the
+    // test harness's stdout batches even when the streams arrive interleaved.
+    if (executables.length !== batches.length) {
+      throw new Error(`Incomplete Rust test batches in ${job}`);
+    }
+    for (const [index, executable] of executables.entries()) {
+      if (!executable) continue; // Doctest names include paths and line numbers.
+      const { expected, tests } = batches[index];
+      if (tests.length !== expected) {
+        throw new Error(
+          `Incomplete Rust test batch for ${executable} in ${job}`
         );
+      }
+      for (const test of tests) {
+        let path = `rust/tests/${executable}.rs`;
+        if (executable === 'start_command') {
+          const [module] = test.name.split('::');
+          path =
+            currentPath(`rust/src/${module}.rs`) ?? `rust/src/${module}/mod.rs`;
+        }
+        if (existsSync(new URL(path, root))) {
+          observe(
+            path,
+            job,
+            test.step,
+            { ok: 'passed', ignored: 'skipped', FAILED: 'failed' }[
+              test.outcome
+            ],
+            test.index + 1,
+            test.name
+          );
+        }
       }
     }
   }
