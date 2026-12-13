@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [0.42.0] - 2026-12-13
+
+Keep the creation environment on in-place Docker resume and support explicit `--force-snapshot`. Report requested stops consistently across status and kept-container logs. Relay interactive Unix terminals at the caller's size and retain their final alternate-screen frame.
+
+Persist the first Docker container removal observation reported by `--list` so later listings keep the same timestamp.
+
 ## [0.41.0] - 2026-12-03
 
 Manual minor release.
