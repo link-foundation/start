@@ -78,6 +78,12 @@ are renders of the recorded terminal, so the start block may be above the
 visible scrollback. OpenCode's tips and the multiplexers' terminfo capabilities
 account for minor content and color differences between recordings.
 
+The Rust binary also ran OpenCode 1.19.5 through the same recorder on Linux.
+Each session resized to 137×42 and retained the final frame above the finish
+block. [Direct](rust-direct.cast.gz) [Screen](rust-screen.cast.gz)
+[tmux](rust-tmux.cast.gz) [Docker](rust-docker.cast.gz)
+[GNU Screen 4.00.03](rust-screen-4.00.03.cast.gz)
+
 ## Causes and fixes
 
 | Requirement                                           | Cause and implementation                                                                                                                                                                                                                                                                                                                  | Verification                                                                                                                                                              |
@@ -118,6 +124,8 @@ python3 -B experiments/issue-280/tmux_startup_race.py --exercise-stock
 ```
 
 Replace `screen` with `direct`, `tmux` or `docker` for the other recordings.
+Pass the absolute path to the compiled `start` binary in place of `bun` to
+record the Rust launcher.
 The real OpenCode captures are from Linux, including the upstream build of
 Screen 4.00.03. The original Apple-provided binary requires a macOS host.
 The Rust relay uses Unix PTYs. Windows Rust continues to use its existing
