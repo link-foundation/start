@@ -115,27 +115,27 @@ describe('natural-language-console rendering', () => {
     [
       'single-line result',
       toolResultLines({ ok: true, output: 'first' }),
-      ['first', '✓'],
+      ['', 'first', '', '✓', '│'],
     ],
     [
       'multi-line result blank-lined around its output',
       toolResultLines({ ok: true, output: 'first\nsecond' }),
-      ['', 'first', 'second', '', '✓'],
+      ['', 'first', 'second', '', '✓', '│'],
     ],
     [
       'failed result',
       toolResultLines({ ok: false, output: 'ENOENT: absent.txt' }),
-      ['ENOENT: absent.txt', '✗'],
+      ['', 'ENOENT: absent.txt', '', '✗', '│'],
     ],
     [
       'failed result exit code, receipt stripped',
       toolResultLines({ ok: false, output: '{"exit_code":3}' }),
-      ['✗ exit 3'],
+      ['', '', '✗ exit 3', '│'],
     ],
     [
       'empty success receipt stripped',
       toolResultLines({ ok: true, output: '{"exit_code":0}' }),
-      ['✓'],
+      ['', '', '✓', '│'],
     ],
     [
       'embedded JSON keeps the raw receipt',
@@ -143,12 +143,12 @@ describe('natural-language-console rendering', () => {
         { ok: false, output: '{"exit_code":3}' },
         { embedJson: true }
       ),
-      ['{"exit_code":3}', '✗ exit 3'],
+      ['', '{"exit_code":3}', '', '✗ exit 3', '│'],
     ],
     [
       'failed round',
       roundFailureLines(1, 'connection refused'),
-      ['✗', 'round 1 failed — connection refused'],
+      ['✗', 'round 1 failed — connection refused', '│'],
     ],
     [
       'summary block',
@@ -210,10 +210,10 @@ describe('natural-language-console rendering', () => {
     expect(long).toHaveLength(201);
     expect(long.endsWith('…')).toBe(true);
     const longResult = toolResultLines({ ok: true, output: 'y'.repeat(500) });
-    // One long line stays a single truncated line, tight under its command,
-    // with the closing marker after it.
-    expect(longResult[0].length).toBeLessThanOrEqual(201);
-    expect(longResult[0]).toContain('…');
+    // The long output stays a single truncated line between the empty lines,
+    // with the closing marker and spine line after it.
+    expect(longResult[1].length).toBeLessThanOrEqual(201);
+    expect(longResult[1]).toContain('…');
   });
 });
 
@@ -224,8 +224,11 @@ describe('natural-language-console nested timeline style', () => {
       '├─ $ run_shell_command ls'
     );
     expect(r.result({ ok: true, output: 'out' })).toEqual([
+      '│    ',
       '│    out',
-      '│ └─ ✓',
+      '│    ',
+      '│    ✓',
+      '│ └─ │',
     ]);
     expect(r.footer('qwen', true, 'settled')).toEqual([
       '└─ ✓ agent     qwen',
@@ -257,12 +260,15 @@ describe('natural-language-mode console narration', () => {
     `│ endpoint  ${url}`,
     '│',
     `$ write ${short}.txt`,
+    '',
     `${short}.txt (1 bytes written)`,
+    '',
     '✓',
+    '│',
     `${short} done`,
     '✓',
     `│ agent     ${target}`,
-    `│ verdict   succeeded — settled after 2 round(s)`,
+    '│ verdict   succeeded — settled after 2 round(s)',
   ];
   const noConsecutiveDuplicates = (notes) =>
     notes.every((line, i) => i === 0 || line !== notes[i - 1]);
@@ -425,33 +431,40 @@ describe('natural-language-console issue-96 timeline spacing', () => {
       note: (m) => notes.push(m),
     });
     // The documented shape, block by block: header metadata lines, an empty
-    // bar line, the dollar-prefixed command, its output lines, then the
-    // closing marker; the footer metadata lines and the session separator
-    // follow (asserted by the narration tests above).
-    expect(notes.slice(0, 6)).toEqual([
+    // bar line, the dollar-prefixed command, one empty line, its output, one
+    // empty line, the closing marker, then the bar spine line; the footer
+    // metadata lines and the session separator follow (asserted by the
+    // narration tests above).
+    expect(notes.slice(0, 9)).toEqual([
       '│ agent     formal-ai',
       '│ endpoint  http://formal-ai.test/v1',
       '│',
       '$ run_shell_command echo a.lino',
+      '',
       'a.lino',
+      '',
       '✓',
+      '│',
     ]);
     globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
 
-  it('keeps a single-line result tight and blank-lines multi-line output', () => {
+  it('blank-lines output before and after and ends the block with a spine', () => {
     expect(sessionSeparator()).toBe('│');
     expect(toolResultLines({ ok: true, output: 'first' })).toEqual([
+      '',
       'first',
+      '',
       '✓',
+      '│',
     ]);
     expect(
       toolResultLines({
         ok: true,
         output: JSON.stringify({ stdout: 'l1\nl2\nl3' }),
       })
-    ).toEqual(['', 'l1', 'l2', 'l3', '', '✓']);
+    ).toEqual(['', 'l1', 'l2', 'l3', '', '✓', '│']);
   });
 });

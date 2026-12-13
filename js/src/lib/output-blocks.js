@@ -2,7 +2,19 @@
  * Output formatting utilities for nicely rendered command blocks
  *
  * Provides "timeline" format: a width-independent, lossless output format
- * that works in TTY, tmux, SSH, CI, and logs.
+ * that works in TTY, tmux, SSH, CI, and logs. The full rules for this
+ * format are documented in docs/output-guidelines.md; the ordering rules
+ * for a command block are also stated here:
+ *
+ * 1. A metadata line carries the bar marker (`│`) and a 10-char padded label.
+ * 2. A command line carries the dollar prefix (`$ `) and nothing else.
+ * 3. One truly empty line is drawn before and after the command output.
+ * 4. The result marker (`✓` / `✗`) is drawn after the output on its own
+ *    line — never on the command line and never immediately after it.
+ * 5. A bar spine line (`│`) is drawn after every marker, so the timeline
+ *    never jumps from a marker straight into the next command line.
+ * 6. A failed result may carry an exit note on its marker line (e.g.
+ *    `✗ exit 3`), drawn via createResultMarkerLine.
  *
  * Core concepts:
  * - `│` prefix → tool metadata (timeline marker)
@@ -73,6 +85,46 @@ function createCommandLine(command) {
  */
 function getResultMarker(exitCode) {
   return exitCode === 0 ? SUCCESS_MARKER : FAILURE_MARKER;
+}
+
+/**
+ * Build the result marker line for a command block, with the optional exit
+ * note appended after the marker (e.g. `✗ exit 3`). The marker stands alone
+ * on its own line — never on the command line and never immediately after
+ * it (docs/output-guidelines.md, rule 4).
+ * @param {number} exitCode - Exit code (0 = success)
+ * @param {string} [exitNote] - Optional note appended after the marker,
+ *   e.g. `exit 3`
+ * @returns {string} The marker line (with the note when given)
+ */
+function createResultMarkerLine(exitCode, exitNote) {
+  const marker = getResultMarker(exitCode);
+  const note =
+    exitNote === undefined || exitNote === null ? '' : String(exitNote);
+  return note.trim() === '' ? marker : `${marker} ${note}`;
+}
+
+/**
+ * Build the canonical command-block closing sequence that follows the
+ * dollar-prefixed command line: one empty line, the output lines, one empty
+ * line, the result marker on its own line (with the optional exit note),
+ * then one bar spine line so the timeline never jumps from a marker into the
+ * next command (docs/output-guidelines.md, rules 3-5). When the result has
+ * no output the sequence is: empty line, marker line, bar spine line.
+ * @param {string[]} outputLines - The output lines (may be empty)
+ * @param {number} exitCode - Exit code (0 = success)
+ * @param {string} [exitNote] - Optional note appended to the marker line,
+ *   e.g. `exit 3`
+ * @returns {string[]} The closing sequence lines
+ */
+function createCommandBlockClosing(outputLines, exitCode, exitNote) {
+  const lines = [
+    '',
+    ...outputLines,
+    '',
+    createResultMarkerLine(exitCode, exitNote),
+  ];
+  return [...lines, createEmptyTimelineLine()];
 }
 
 /**
@@ -479,6 +531,8 @@ module.exports = {
   createEmptySpineLine, // deprecated, use createEmptyTimelineLine
   createCommandLine,
   getResultMarker,
+  createResultMarkerLine,
+  createCommandBlockClosing,
   parseIsolationMetadata,
   generateIsolationLines,
 

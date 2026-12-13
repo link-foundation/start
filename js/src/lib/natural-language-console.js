@@ -20,11 +20,14 @@
  *     and the session closes with an elbow footer (`└─ ✓ …`) carrying the
  *     verdict.
  *
- * Spacing follows the issue-96 timeline example: an empty bar line separates
- * the session header metadata from the first command line, the command line is
- * followed by its output lines, then the check/cross marker, then the bar
- * metadata lines, and an empty bar line separates sessions. Blank bar lines
- * appear around multi-line output exactly like the example.
+ * Spacing follows the issue-96 timeline example and the full rules in
+ * docs/output-guidelines.md: an empty bar line separates the session header
+ * metadata from the first command line. A command block is the dollar command
+ * line, one empty line, the output lines, one empty line, the check/cross
+ * marker on its own line, then one bar spine line — the marker never sits on
+ * the command line nor immediately follows it, and the spine keeps the
+ * timeline from jumping from a marker to the next command. Empty bar lines
+ * separate sessions.
  *
  * Embedded JSON (`embedJson`, default false): when false, call and result
  * lines are human-readable with no raw JSON — shell calls show only the
@@ -45,6 +48,8 @@ const {
   createTimelineLine,
   createEmptyTimelineLine,
   createCommandLine,
+  createCommandBlockClosing,
+  createResultMarkerLine,
   getResultMarker,
 } = require('./output-blocks');
 
@@ -292,18 +297,18 @@ function toolCallLine(name, args, options = {}) {
  */
 function toolResultLines(result, options = {}) {
   const exitCode = result?.ok ? 0 : (exitCodeOf(result?.output) ?? 1);
-  const marker = getResultMarker(exitCode);
-  const note =
+  const exitNote =
     !result?.ok && exitCodeOf(result?.output) !== null
       ? `exit ${exitCodeOf(result?.output)}`
       : null;
-  const markerLine = note ? `${marker} ${note}` : marker;
-  // The documented issue-96 shape: the output lines first, then the
-  // check/cross marker that closes the call, then the metadata lines.
-  return [
-    ...outputLines(result?.output, options.embedJson === true),
-    markerLine,
-  ];
+  // The canonical issue-96 shape lives in output-blocks.js: empty line, the
+  // output lines, empty line, the marker on its own line, then one bar spine
+  // line so a marker is never directly followed by the next command line.
+  return createCommandBlockClosing(
+    outputLines(result?.output, options.embedJson === true),
+    exitCode,
+    exitNote
+  );
 }
 
 // Bounded number of narration lines drawn for one result: enough to read a
@@ -380,16 +385,7 @@ function splitNarration(text) {
  * @returns {string[]} The result text lines, blank-lined when multi-line
  */
 function outputLines(output, embedJson) {
-  const lines = narrationLines(output, embedJson);
-  if (lines.length === 0) {
-    return [];
-  }
-  // A single-line result sits tight under its command; multi-line output is
-  // surrounded by empty bar lines so the block reads as its own output.
-  if (lines.length === 1) {
-    return [truncateText(lines[0])];
-  }
-  return ['', ...lines.map((line) => truncateText(line)), ''];
+  return narrationLines(output, embedJson).map((line) => truncateText(line));
 }
 
 /**
@@ -401,8 +397,9 @@ function outputLines(output, embedJson) {
  */
 function roundFailureLines(round, error) {
   return [
-    getResultMarker(1),
+    createResultMarkerLine(1),
     truncateText(`round ${round} failed — ${error || 'no error text'}`),
+    createEmptyTimelineLine(),
   ];
 }
 

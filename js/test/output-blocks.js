@@ -23,6 +23,8 @@ const {
   FAILURE_MARKER,
   createCommandLine,
   getResultMarker,
+  createResultMarkerLine,
+  createCommandBlockClosing,
   parseIsolationMetadata,
   generateIsolationLines,
 
@@ -106,6 +108,57 @@ describe('output-blocks module', () => {
       expect(getResultMarker(1)).toBe('✗');
       expect(getResultMarker(127)).toBe('✗');
       expect(getResultMarker(-1)).toBe('✗');
+    });
+  });
+
+  describe('createResultMarkerLine', () => {
+    it('should build a bare marker line with no exit note', () => {
+      expect(createResultMarkerLine(0)).toBe('✓');
+      expect(createResultMarkerLine(1)).toBe('✗');
+      expect(createResultMarkerLine(1, null)).toBe('✗');
+      expect(createResultMarkerLine(1, '')).toBe('✗');
+    });
+
+    it('should append the exit note after the marker', () => {
+      expect(createResultMarkerLine(3, 'exit 3')).toBe('✗ exit 3');
+      expect(createResultMarkerLine(1, 'exit 1')).toBe('✗ exit 1');
+    });
+  });
+
+  describe('createCommandBlockClosing', () => {
+    it('should build empty line, output, empty line, marker, spine', () => {
+      expect(createCommandBlockClosing(['out'], 0)).toEqual([
+        '',
+        'out',
+        '',
+        '✓',
+        '│',
+      ]);
+      expect(createCommandBlockClosing(['l1', 'l2'], 3, 'exit 3')).toEqual([
+        '',
+        'l1',
+        'l2',
+        '',
+        '✗ exit 3',
+        '│',
+      ]);
+    });
+
+    it('should render command, empty line, marker, spine for no output', () => {
+      expect(createCommandBlockClosing([], 0)).toEqual(['', '', '✓', '│']);
+    });
+
+    it('should keep the marker off the command line and follow with the spine', () => {
+      const block = [
+        createCommandLine('echo hi'),
+        ...createCommandBlockClosing(['hi'], 0),
+      ];
+      expect(block[0]).toBe('$ echo hi');
+      expect(block[1]).toBe('');
+      expect(block[2]).toBe('hi');
+      expect(block[3]).toBe('');
+      expect(block[4]).toBe('✓');
+      expect(block[5]).toBe('│');
     });
   });
 
