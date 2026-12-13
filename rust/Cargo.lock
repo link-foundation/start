@@ -1061,7 +1061,7 @@ dependencies = [
 
 [[package]]
 name = "start-command"
-version = "0.45.0"
+version = "1.0.0"
 dependencies = [
  "base64",
  "chrono",
