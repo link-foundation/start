@@ -17,19 +17,50 @@ const merged = new Map(pulls.map((pull) => [pull.number, pull]));
 const deliveries = new Map();
 const history = new Map();
 const testPath = /^(js\/test\/|rust\/tests\/|parity\/fixtures\/)/;
+const artifactPath =
+  /^(\.github\/|docs\/|examples\/|experiments\/|lib\/)|\.md$/i;
+const testCache = new Map();
+
+function includesTests(path) {
+  if (!testCache.has(path)) {
+    testCache.set(
+      path,
+      testPath.test(path) ||
+        (/^rust\/src\/.*\.rs$/.test(path) &&
+          /^\s*#\[test\]/m.test(readFileSync(new URL(path, root), 'utf8')))
+    );
+  }
+  return testCache.get(path);
+}
+
+function currentPath(path) {
+  if (existsSync(new URL(path, root))) {
+    return path;
+  }
+  const renamed = path
+    .replace(/^(js\/test\/.*)\.test\.js$/, '$1.js')
+    .replace(/^(rust\/tests\/.*)_test\.rs$/, '$1.rs');
+  return renamed !== path && existsSync(new URL(renamed, root))
+    ? renamed
+    : null;
+}
 
 for (const pull of pulls) {
   const sha = pull.mergeCommit.oid;
-  const paths = git('diff', '--name-only', `${sha}^1`, sha).split('\n');
+  const paths = git('diff', '--name-only', `${sha}^1`, sha)
+    .split('\n')
+    .filter(Boolean);
+  const survivingPaths = [...new Set(paths.map(currentPath).filter(Boolean))];
   history.set(pull.number, {
     sha,
-    changedPaths: paths.filter(Boolean),
-    currentTests: paths.filter(
-      (path) => testPath.test(path) && existsSync(new URL(path, root))
-    ),
+    changedPaths: paths,
+    currentTests: survivingPaths.filter(includesTests),
+    currentArtifacts: survivingPaths.filter((path) => artifactPath.test(path)),
   });
   for (const issue of pull.closingIssuesReferences.nodes) {
-    if (!issue.url.startsWith('https://github.com/link-foundation/start/issues/')) {
+    if (
+      !issue.url.startsWith('https://github.com/link-foundation/start/issues/')
+    ) {
       continue;
     }
     const numbers = deliveries.get(issue.number) || [];
@@ -43,26 +74,43 @@ for (const issue of items) {
   const mentions = Bun.spawnSync({
     cwd: root.pathname,
     cmd: [
-      'git', 'grep', '-l', '-E', `#${issue.number}([^0-9]|$)`,
-      '--', 'js/test', 'rust/tests',
+      'git',
+      'grep',
+      '-l',
+      '-E',
+      `#${issue.number}([^0-9]|$)`,
+      '--',
+      'js/test',
+      'rust/tests',
+      'rust/src',
     ],
   });
   if (mentions.exitCode > 1) {
     throw new Error(new TextDecoder().decode(mentions.stderr));
   }
   const referencedTests = new TextDecoder()
-    .decode(mentions.stdout).trim().split('\n').filter(Boolean);
+    .decode(mentions.stdout)
+    .trim()
+    .split('\n')
+    .filter(Boolean);
   const pullNumbers = issue.pull_request
-    ? merged.has(issue.number) ? [issue.number] : []
+    ? merged.has(issue.number)
+      ? [issue.number]
+      : []
     : deliveries.get(issue.number) || [];
-  console.log(JSON.stringify({
-    number: issue.number,
-    type: issue.pull_request ? 'pull request' : 'issue',
-    title: issue.title,
-    url: issue.html_url,
-    closedAt: issue.closed_at,
-    stateReason: issue.state_reason,
-    deliveries: pullNumbers.map((number) => ({ number, ...history.get(number) })),
-    referencedTests,
-  }));
+  console.log(
+    JSON.stringify({
+      number: issue.number,
+      type: issue.pull_request ? 'pull request' : 'issue',
+      title: issue.title,
+      url: issue.html_url,
+      closedAt: issue.closed_at,
+      stateReason: issue.state_reason,
+      deliveries: pullNumbers.map((number) => ({
+        number,
+        ...history.get(number),
+      })),
+      referencedTests,
+    })
+  );
 }
