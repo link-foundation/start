@@ -621,6 +621,21 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       }
       messages.push(toolMessage);
     }
+    if (roundNumber < MAX_AGENT_ROUNDS) {
+      // The planner settles on the first settled tool result and answers from
+      // it even when the task has several steps (it runs `pwd`/`ls`, then
+      // reports that instead of doing the work). Restate the task and keep it
+      // planning until the whole task is actually done; when it is, the target
+      // still stops planning and gives the final answer.
+      messages.push({
+        role: 'user',
+        content:
+          `The task is not complete yet. The task is: "${request}". ` +
+          'Continue executing it with the tools until every part of the task ' +
+          'has actually been done. When the whole task is finished, give the ' +
+          'final answer.',
+      });
+    }
   }
   return { receipt, rounds, executed };
 }

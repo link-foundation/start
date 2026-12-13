@@ -464,10 +464,16 @@ describe('natural-language-mode runAgentTarget', () => {
     );
     expect(payloads[0].tools).toEqual(AGENT_TOOLS);
     expect(payloads[0].tool_choice).toBe('auto');
-    // The second request carries the assistant tool-call message and the tool result.
+    // The second request carries the assistant tool-call message, the tool
+    // result, and the continuation nudge that keeps the target planning instead
+    // of answering from the first settled result.
     const roles = payloads[1].messages.map((message) => message.role);
-    expect(roles).toEqual(['user', 'assistant', 'tool']);
+    expect(roles).toEqual(['user', 'assistant', 'tool', 'user']);
     expect(payloads[1].messages[2].tool_call_id).toBe('call-1');
+    expect(payloads[1].messages[3].content).toContain(
+      'The task is not complete yet'
+    );
+    expect(payloads[1].messages[3].content).toContain('create proof.txt');
     expect(agent.rounds).toHaveLength(3);
     expect(agent.executed).toHaveLength(2);
     expect(agent.executed.every((entry) => entry.ok)).toBe(true);
