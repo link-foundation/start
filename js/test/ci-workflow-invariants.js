@@ -555,6 +555,8 @@ describe('CI workflow invariants', () => {
     );
     assert.ok(coverage, 'rust.yml has no coverage job');
     assert.match(coverage.body, /set -o pipefail/);
+    assert.match(coverage.body, /cargo tarpaulin --engine llvm/);
+    assert.match(coverage.body, /--objects "\$PWD\/target\/debug\/start"/);
     assert.match(coverage.body, /scripts\/check-rust-coverage\.mjs/);
     assert.doesNotMatch(
       coverage.body,

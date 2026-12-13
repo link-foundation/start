@@ -479,13 +479,14 @@ jobs:
       - name: Run coverage
         id: coverage
         working-directory: rust
-        # `set -o pipefail` makes a failing test fail this step instead of
-        # surfacing later as "Coverage % is below the 50% threshold" (issue #234).
+        # LLVM profiles include CLI subprocesses launched by the integration
+        # tests. Supply the executable so Tarpaulin can map those profiles.
         run: |
           set -o pipefail
-          # tarpaulin.toml excludes src/bin/main.rs (CLI entry point, not library logic)
           mkdir -p coverage
-          cargo tarpaulin --all-features --timeout 120 --out Xml --output-dir coverage/ 2>&1 | tee coverage/tarpaulin.log
+          cargo tarpaulin --engine llvm --all-features --timeout 120 \
+            --out Xml --output-dir coverage/ --objects "$PWD/target/debug/start" \
+            2>&1 | tee coverage/tarpaulin.log
 
       - name: Enforce coverage threshold
         # Runs even when tests failed above, so the log is still explained.
