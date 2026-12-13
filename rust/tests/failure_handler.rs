@@ -32,9 +32,21 @@ mod bun_global_shim {
             .prefix("bun global ")
             .tempdir()
             .unwrap();
+        // macOS temporary directories can be reached through /var, an alias
+        // for /private/var. Exercise that path shape on every Unix runner.
+        #[cfg(unix)]
+        let install_dir = {
+            let actual = temp.path().join("workspace/install");
+            let alias = temp.path().join("install");
+            std::fs::create_dir_all(&actual).unwrap();
+            std::os::unix::fs::symlink(actual, &alias).unwrap();
+            alias
+        };
+        #[cfg(not(unix))]
+        let install_dir = temp.path();
         let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../js/test/fixtures/bun-global-package.mjs");
-        let setup = match Command::new("bun").arg(fixture).arg(temp.path()).output() {
+        let setup = match Command::new("bun").arg(fixture).arg(install_dir).output() {
             Ok(output) => output,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 eprintln!("Bun is required to install the global shim fixture");

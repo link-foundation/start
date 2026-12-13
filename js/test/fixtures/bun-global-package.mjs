@@ -55,7 +55,7 @@ export function installGlobalPackage(directory) {
     // sidecar reader locally. Windows uses the files installed by Bun above.
     const alias = path.join(binDir, 'start-package-probe.exe');
     const command = path.relative(
-      bunDir,
+      fs.realpathSync(bunDir),
       fs.realpathSync(path.join(binDir, 'start-package-probe'))
     );
     fs.writeFileSync(alias, '', { mode: 0o700 });
