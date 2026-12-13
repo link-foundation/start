@@ -20,6 +20,7 @@ const {
   sessionFooterLines,
   sessionHeaderLines,
   sessionSeparator,
+  spacedSpeechLines,
   summaryLines,
   toolCallLine,
   toolResultLines,
@@ -157,12 +158,16 @@ describe('natural-language-console rendering', () => {
         total: 3,
         ok: 2,
         failed: 1,
+        logged: 'formal-ai, qwen',
+        authority: 'qwen (succeeded)',
         logDir: '/tmp/logs',
       }),
       [
         '│',
         '│ verdict   succeeded',
         '│ calls     3 (2 ok, 1 failed)',
+        '│ logged    formal-ai, qwen',
+        '│ authority qwen (succeeded)',
         '│ logs      /tmp/logs',
       ],
     ],
@@ -175,6 +180,28 @@ describe('natural-language-console rendering', () => {
 
   it('separates sessions with an empty bar line', () =>
     expect(sessionSeparator()).toBe('│'));
+
+  it('surrounds every non-empty speech block with one empty line', () => {
+    expect(spacedSpeechLines('done')).toEqual(['', 'done', '']);
+    expect(spacedSpeechLines('first\nsecond')).toEqual([
+      '',
+      'first',
+      'second',
+      '',
+    ]);
+    expect(spacedSpeechLines('  ')).toEqual([]);
+    expect(spacedSpeechLines('')).toEqual([]);
+    expect(spacedSpeechLines(null)).toEqual([]);
+    // The renderer set exposes it for both timeline styles: nested keeps the
+    // indented speech lines inside the same empty-line wrapper.
+    expect(createRenderers({}).spacedSpeech('done')).toEqual(['', 'done', '']);
+    expect(
+      createRenderers({ timelineStyle: 'nested' }).spacedSpeech('done')
+    ).toEqual(['', '  done', '']);
+    expect(
+      createRenderers({ timelineStyle: 'nested' }).spacedSpeech('')
+    ).toEqual([]);
+  });
 
   it('strips raw JSON by default, keeps it when embedJson is true', () => {
     expect(toolCallLine('run_shell_command', '{"command":"git status"}')).toBe(
@@ -265,7 +292,9 @@ describe('natural-language-mode console narration', () => {
     '',
     '✓',
     '│',
+    '',
     `${short} done`,
+    '',
     '✓',
     `│ agent     ${target}`,
     '│ verdict   succeeded — settled after 2 round(s)',
@@ -293,6 +322,7 @@ describe('natural-language-mode console narration', () => {
       '│',
       '│ verdict   succeeded',
       '│ calls     0 (0 ok, 0 failed)',
+      '│ logged    formal-ai, qwen',
       `│ logs      ${logDir}`,
     ]);
     // One empty bar line inside each failed session block (header metadata to
@@ -331,9 +361,9 @@ describe('natural-language-mode console narration', () => {
       '│',
       '│ verdict   succeeded',
       '│ calls     2 (2 ok, 0 failed)',
+      '│ logged    formal-ai, qwen',
+      '│ authority qwen (succeeded)',
       `│ logs      ${logDir}`,
-      '│',
-      'qwen done',
     ]);
     expect(noConsecutiveDuplicates(notes)).toBe(true);
     globalThis.fetch = realFetch;

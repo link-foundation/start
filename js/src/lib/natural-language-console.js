@@ -5,8 +5,7 @@
  *
  * * The byte-exact agentic transcript for a target's log file
  *   (renderAgentTranscript) — unchanged output, extracted for size.
- * * The console narration, in two selectable timeline styles:
- *
+ * * The console narration, in two selectable timeline styles: *
  *   - single (default): the one-layer timeline the main start command draws
  *     via output-blocks.js. A bar (`│`) prefixes metadata lines with
  *     10-char padded labels, a dollar (`$`) prefixes tool command lines, and
@@ -22,12 +21,18 @@
  *
  * Spacing follows the issue-96 timeline example and the full rules in
  * docs/output-guidelines.md: an empty bar line separates the session header
- * metadata from the first command line. A command block is the dollar command
+ * metadata from the first command line, and every non-empty speech block is
+ * surrounded by one truly empty line before and after (spacedSpeechLines) —
+ * speech never sits jammed against a spine or command line. A command block is the dollar command
  * line, one empty line, the output lines, one empty line, the check/cross
  * marker on its own line, then one bar spine line — the marker never sits on
  * the command line nor immediately follows it, and the spine keeps the
  * timeline from jumping from a marker to the next command. Empty bar lines
  * separate sessions.
+ *
+ * The summary block also carries the logged-targets and final-authority
+ * bar metadata lines (summaryLines). The mode is the single source of
+ * console rendering — the CLI never re-prints what it already streamed.
  *
  * Embedded JSON (`embedJson`, default false): when false, call and result
  * lines are human-readable with no raw JSON — shell calls show only the
@@ -272,6 +277,20 @@ function speechLines(text) {
 }
 
 /**
+ * The agent's speech as a spaced block: one truly empty line before and
+ * after, exactly like command output, so the timeline reads spine, empty,
+ * speech, empty, next command — speech is never jammed against the
+ * surrounding lines. Empty speech renders as nothing.
+ * @param {string} text - The agent's speech (multi-line answers allowed)
+ * @returns {string[]} The speech lines wrapped in one empty line each side,
+ *   or an empty array when the speech is empty
+ */
+function spacedSpeechLines(text) {
+  const lines = speechLines(text);
+  return lines.length === 0 ? [] : ['', ...lines, ''];
+}
+
+/**
  * Narrate one planned tool call as a dollar-prefixed command line: the tool
  * name plus either its raw (truncated) arguments JSON (embedJson true) or —
  * the default — its most meaningful argument value with no raw JSON, bounded
@@ -425,17 +444,31 @@ function sessionSeparator() {
 /**
  * Build the final summary block drawn after all sessions: bar-prefixed
  * metadata lines for the final verdict, total tool calls with ok and failed
- * counts, and the log directory path. No agent name is repeated here.
- * @param {object} summary - {verdict, total, ok, failed, logDir}
+ * counts, the logged-targets and final-authority lines (folded in from the
+ * CLI so nothing is re-printed — the mode is the single source of console
+ * rendering), and the log directory path. No agent name is repeated as a
+ * session header; the authority line carries the final authority target and
+ * its verdict.
+ * @param {object} summary - {verdict, total, ok, failed, logged, authority}
+ *   where `logged` names the logged targets and `authority` carries the
+ *   final authority target with its verdict (null when no agent ran)
  * @returns {string[]} The rendered summary lines
  */
-function summaryLines({ verdict, total, ok, failed, logDir }) {
-  return [
+function summaryLines(summary) {
+  const { verdict, total, ok, failed, logged, authority, logDir } = summary;
+  const lines = [
     createEmptyTimelineLine(),
     createTimelineLine('verdict', verdict),
     createTimelineLine('calls', `${total} (${ok} ok, ${failed} failed)`),
-    createTimelineLine('logs', logDir),
   ];
+  if (logged) {
+    lines.push(createTimelineLine('logged', logged));
+  }
+  if (authority) {
+    lines.push(createTimelineLine('authority', authority));
+  }
+  lines.push(createTimelineLine('logs', logDir));
+  return lines;
 }
 
 /**
@@ -529,6 +562,12 @@ function createRenderers(config = {}) {
     noteLine: sessionNoteLine,
     summary: summaryLines,
     speech: nested ? nestedSpeechLines : speechLines,
+    spacedSpeech: nested
+      ? (text) =>
+          spacedSpeechLines(text).map((line) =>
+            line === '' ? line : `  ${line}`
+          )
+      : spacedSpeechLines,
     call: (name, args) =>
       nested
         ? nestedToolCallLine(name, args, { embedJson })
@@ -596,6 +635,7 @@ function renderAgentTranscript(agent) {
 
 module.exports = {
   createRenderers,
+  spacedSpeechLines,
   TOOL_LABELS,
   nestedRoundFailureLines,
   nestedSessionFooterLines,

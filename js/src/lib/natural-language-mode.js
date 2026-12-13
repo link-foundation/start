@@ -10,6 +10,11 @@
  * completions endpoint when one is configured; when no endpoint is available the
  * task is still recorded so usage data accumulates.
  *
+ * The mode is the single source of console rendering: it streams every
+ * session, the summary block (verdict, calls, logged targets, final
+ * authority) and the final authority answer itself, and the CLI never
+ * re-prints what the mode already streamed.
+ *
  * Execution: configured agent targets receive the task with the agentic tool
  * set advertised, so their agentic path plans tool calls instead of only
  * answering. Each planned call is executed here in the working directory
@@ -518,9 +523,10 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       content: speech,
       tool_calls: calls,
     });
-    // Intermediate assistant speech between rounds is shown as plain
-    // un-prefixed lines as it happens (rendering only).
-    for (const line of renderer.speech(speech)) {
+    // Intermediate assistant speech between rounds is shown as a spaced
+    // block — one truly empty line before and after — as it happens
+    // (rendering only).
+    for (const line of renderer.spacedSpeech(speech)) {
       note(line);
     }
     for (const call of calls) {
@@ -697,7 +703,12 @@ async function runNaturalLanguageMode(options) {
           if (receipt?.error) {
             closeSession(target, false, `receipt error: ${receipt.error}`);
           } else {
-            for (const line of renderer.speech(responseText(receipt?.body))) {
+            // The agent's final speech is always drawn between the header
+            // spine and the footer marker: a settled session with no tool
+            // calls still prints its speech here, so it is never dropped.
+            for (const line of renderer.spacedSpeech(
+              responseText(receipt?.body)
+            )) {
               note(line);
             }
             const detail =
@@ -719,10 +730,10 @@ async function runNaturalLanguageMode(options) {
       traceMessage: previousAgentTrace,
       env: targetEnvFor(target, config),
     });
-    // The session closes with the answer as plain lines and the verdict
-    // footer, even when the request threw.
+    // The session closes with the answer as a spaced speech block and the
+    // verdict footer, even when the request threw.
     try {
-      for (const line of renderer.speech(responseText(receipt.body))) {
+      for (const line of renderer.spacedSpeech(responseText(receipt.body))) {
         note(line);
       }
       const detail = receipt.error
@@ -837,25 +848,33 @@ async function runNaturalLanguageMode(options) {
 
   // Console rendering: a final summary block closes the timeline after all
   // sessions — bar-prefixed metadata lines for the final verdict, total tool
-  // calls with ok and failed counts, and the log directory path. Rendering
-  // only — receipts and log files are untouched.
+  // calls with ok and failed counts, the logged targets and the final
+  // authority with its verdict (folded in from the CLI so nothing is
+  // re-printed: the mode is the single source of console rendering), and the
+  // log directory path. Rendering only — receipts and log files are untouched.
   const okCalls = executed.filter((entry) => entry.ok).length;
+  const authorityVerdict = succeeded ? 'succeeded' : 'failed';
   for (const line of renderer.summary({
     verdict: succeeded ? 'succeeded' : 'failed',
     total: executed.length,
     ok: okCalls,
     failed: executed.length - okCalls,
+    logged: results.map((result) => result.target).join(', '),
+    authority: authority ? `${authority.target} (${authorityVerdict})` : null,
     logDir,
   })) {
     note(line);
   }
 
   // End-of-output self-sufficiency: the final authority answer is the very
-  // last plain block, so reading only the end gives the complete answer.
+  // last spaced speech block, so reading only the end gives the complete
+  // answer. It is drawn only when the session has not already streamed it
+  // (a non-agent or missing authority) — otherwise the block would appear
+  // twice, once in the session and once at the end.
   const finalAnswer = authority?.text ? authority.text.trim() : '';
-  if (finalAnswer) {
+  if (finalAnswer && !authority?.ranAsAgent) {
     note(renderer.separator());
-    for (const line of renderer.speech(finalAnswer)) {
+    for (const line of renderer.spacedSpeech(finalAnswer)) {
       note(line);
     }
   }

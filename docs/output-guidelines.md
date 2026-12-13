@@ -32,12 +32,23 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
 6. **Plain agent speech lines.** The agent's speech is printed as plain,
    un-prefixed lines: no bar, no dollar, no indentation (single style).
 
-7. **Bar separators between sessions.** An empty bar line (`│`) separates
+7. **One empty line before and after every speech block.** A non-empty
+   speech block is surrounded by one truly empty line before and after,
+   exactly like command output: the timeline reads spine, empty, speech,
+   empty, next command — speech is never jammed against a spine or command
+   line. Empty speech renders as nothing.
+
+8. **Bar separators between sessions.** An empty bar line (`│`) separates
    one session block from the next.
 
-8. **`embedJson` keeps raw JSON rendering.** By default narration is
+9. **`embedJson` keeps raw JSON rendering.** By default narration is
    human-readable and raw JSON is stripped; when `embedJson` is true, the raw
    JSON rendering is kept instead.
+
+10. **The mode is the single source of console rendering.** The
+    natural-language mode streams every session, the summary block and the
+    final authority answer itself; the CLI never re-prints what the mode
+    already streamed — no duplicate answer or calls summary lines.
 
 ## Canonical command-block shape
 
