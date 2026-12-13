@@ -94,16 +94,21 @@ function createNaturalLanguageRunner(wrapperOptions, request) {
         report(
           `[natural-language] logged ${summary.results.length} target(s) into ${summary.taskDir}`
         );
-        const executed = summary.results.flatMap(
-          (result) => result.executed ?? []
-        );
-        // Target-level errors (including an unconfigured endpoint) are logged
-        // receipts, not command failures — the established contract. What
-        // fails the command is a rejected target or a tool call that did not
-        // succeed, because that work was actually attempted.
-        const allOk =
-          summary.failures === 0 && executed.every((entry) => entry.ok);
-        return summary.results.length > 0 && allOk ? 0 : 1;
+        // Corrector semantics: the last agent target that ran is the final
+        // authority — it corrects or completes the work the earlier targets
+        // attempted, so its verdict decides the command's success. Earlier
+        // targets' failures are logged receipts (the dataset backlog), not
+        // command failures. With no agent authority the established contract
+        // holds: target-level errors (including an unconfigured endpoint) are
+        // logged receipts, and only rejected targets or failed tool calls fail
+        // the command, because that work was actually attempted.
+        if (summary.authority) {
+          report(
+            `[natural-language] final authority: ${summary.authority} ` +
+              `(${summary.succeeded ? 'succeeded' : 'failed'})`
+          );
+        }
+        return summary.results.length > 0 && summary.succeeded ? 0 : 1;
       } catch (error) {
         note(`[natural-language] could not save logs: ${error.message}`);
         return 1;

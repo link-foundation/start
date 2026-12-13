@@ -534,6 +534,39 @@ describe('natural-language-mode agent target integration', () => {
     globalThis.fetch = realFetch;
   });
 
+  const jsonOk = (body) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  const toolCallRound = (id, name, args) =>
+    jsonOk({
+      choices: [
+        {
+          message: {
+            role: 'assistant',
+            content: '',
+            tool_calls: [
+              {
+                id,
+                type: 'function',
+                function: { name, arguments: JSON.stringify(args) },
+              },
+            ],
+          },
+          finish_reason: 'tool_calls',
+        },
+      ],
+    });
+
+  const stopRound = (content) =>
+    jsonOk({
+      choices: [
+        { message: { role: 'assistant', content }, finish_reason: 'stop' },
+      ],
+    });
+
   it('runs agent targets through the loop and logs the transcript', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
@@ -603,6 +636,120 @@ describe('natural-language-mode agent target integration', () => {
     expect(log).toContain('Agentic execution transcript');
     expect(log).toContain('write_file');
     fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(logDir, { recursive: true, force: true });
+  });
+
+  it('the final agent authority decides success when an earlier target failed a tool call', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    // Formal AI attempts a read that fails; Qwen (the corrector, last in the
+    // configured order) writes the file successfully. The command succeeds
+    // because the final authority did the work — Formal AI's failure is a
+    // logged receipt (the dataset backlog), not a command failure.
+    globalThis.fetch = async (url, init) => {
+      const payload = JSON.parse(init.body);
+      const firstRound = payload.messages.length === 1;
+      if (url.startsWith('http://formal-ai.test')) {
+        return firstRound
+          ? toolCallRound('f1', 'read_file', { path: 'absent.txt' })
+          : stopRound('formal-ai could not read absent.txt');
+      }
+      return firstRound
+        ? toolCallRound('q1', 'write_file', {
+            path: 'note.txt',
+            content: 'ran',
+          })
+        : stopRound('wrote note.txt');
+    };
+    const config = {
+      enabled: true,
+      targets: ['formal-ai', 'qwen'],
+      agentTargets: ['formal-ai', 'qwen'],
+      logDir,
+      formalAiBaseUrl: 'http://formal-ai.test/v1',
+      qwenBaseUrl: 'http://qwen.test/v1',
+      timeoutMs: 5000,
+    };
+    const summary = await runNaturalLanguageMode({
+      request: 'write note.txt',
+      config,
+      cwd: tmp,
+    });
+    expect(summary.authority).toBe('qwen');
+    expect(summary.succeeded).toBe(true);
+    const formalAi = summary.results.find(
+      (result) => result.target === 'formal-ai'
+    );
+    expect(formalAi.executed.some((entry) => !entry.ok)).toBe(true);
+    const qwen = summary.results.find((result) => result.target === 'qwen');
+    expect(qwen.executed.every((entry) => entry.ok)).toBe(true);
+    expect(fs.readFileSync(path.join(tmp, 'note.txt'), 'utf8')).toBe('ran');
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(logDir, { recursive: true, force: true });
+  });
+
+  it('the final agent authority failing fails the command', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    // Formal AI writes the file, but Qwen (the corrector) attempts a read that
+    // fails. The final authority did not succeed, so the command fails even
+    // though an earlier target completed its work.
+    globalThis.fetch = async (url, init) => {
+      const payload = JSON.parse(init.body);
+      const firstRound = payload.messages.length === 1;
+      if (url.startsWith('http://formal-ai.test')) {
+        return firstRound
+          ? toolCallRound('f1', 'write_file', {
+              path: 'note.txt',
+              content: 'ran',
+            })
+          : stopRound('wrote note.txt');
+      }
+      return firstRound
+        ? toolCallRound('q1', 'read_file', { path: 'absent.txt' })
+        : stopRound('qwen could not read absent.txt');
+    };
+    const config = {
+      enabled: true,
+      targets: ['formal-ai', 'qwen'],
+      agentTargets: ['formal-ai', 'qwen'],
+      logDir,
+      formalAiBaseUrl: 'http://formal-ai.test/v1',
+      qwenBaseUrl: 'http://qwen.test/v1',
+      timeoutMs: 5000,
+    };
+    const summary = await runNaturalLanguageMode({
+      request: 'write note.txt',
+      config,
+      cwd: tmp,
+    });
+    expect(summary.authority).toBe('qwen');
+    expect(summary.succeeded).toBe(false);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(logDir, { recursive: true, force: true });
+  });
+
+  it('falls back to the established contract when no agent target ran', async () => {
+    const logDir = tempDir();
+    // No agent target ran (endpoints unconfigured): there is no corrector
+    // verdict, so the established contract holds — target-level errors are
+    // logged receipts and the command still succeeds.
+    const config = {
+      enabled: true,
+      targets: ['formal-ai', 'qwen'],
+      agentTargets: [],
+      logDir,
+      formalAiBaseUrl: null,
+      qwenBaseUrl: null,
+      timeoutMs: 5000,
+    };
+    const summary = await runNaturalLanguageMode({
+      request: 'list me files',
+      config,
+    });
+    expect(summary.authority).toBeNull();
+    expect(summary.succeeded).toBe(true);
+    expect(summary.results).toHaveLength(2);
     fs.rmSync(logDir, { recursive: true, force: true });
   });
 

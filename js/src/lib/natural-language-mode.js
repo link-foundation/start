@@ -779,7 +779,9 @@ function renderAgentTranscript(agent) {
  * @param {string} [options.cwd] - Working directory
  * @param {Promise<void>} [options.waitForCommand] - Signals command completion
  * @param {Function} [options.note] - Progress note sink (stderr)
- * @returns {Promise<object>} Summary {logDir, taskDir, taskName, reused, results}
+ * @returns {Promise<object>} Summary {logDir, taskDir, taskName, reused,
+ *   results, failures, authority, succeeded} — `authority` is the last agent
+ *   target that ran (the corrector) and `succeeded` is its verdict.
  */
 async function runNaturalLanguageMode(options) {
   const {
@@ -888,6 +890,7 @@ async function runNaturalLanguageMode(options) {
         status: receipt.status ?? null,
         error: receipt.error,
         text: responseText(receipt.body),
+        ranAsAgent: Boolean(receipt.agent),
         executed: receipt.agent?.executed ?? [],
       });
     } catch (error) {
@@ -895,7 +898,32 @@ async function runNaturalLanguageMode(options) {
     }
   }
 
-  return { logDir, taskDir, taskName, reused, results, failures };
+  // Corrector semantics: targets run in configured order (Formal AI first,
+  // then Qwen), and the last target that ran as an agent is the final
+  // authority — it sees the workspace the earlier targets left and corrects or
+  // completes the work. The command succeeds when the final authority
+  // succeeded: its receipt is ok and every tool call it executed succeeded.
+  // Earlier targets' failures are logged receipts — the dataset backlog — not
+  // command failures, because the corrector exists precisely for them. When
+  // no agent target ran (endpoints unconfigured, or plain targets only), the
+  // established contract holds: target-level errors are logged receipts, and
+  // only rejected targets or failed tool calls fail the command.
+  const authority = [...results].reverse().find((result) => result.ranAsAgent);
+  const executed = results.flatMap((result) => result.executed ?? []);
+  const succeeded = authority
+    ? authority.ok && (authority.executed ?? []).every((entry) => entry.ok)
+    : failures === 0 && executed.every((entry) => entry.ok);
+
+  return {
+    logDir,
+    taskDir,
+    taskName,
+    reused,
+    results,
+    failures,
+    authority: authority?.target ?? null,
+    succeeded,
+  };
 }
 
 module.exports = {
