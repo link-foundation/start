@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 
 const root = new URL('..', import.meta.url);
 const scan = (pattern) =>
-  new Glob(pattern).scanSync({ cwd: fileURLToPath(root) });
+  Array.from(new Glob(pattern).scanSync({ cwd: fileURLToPath(root) }), (path) =>
+    path.replaceAll('\\', '/')
+  );
 const examplesAndProbes = new Set(scan('examples/**/*.{js,mjs,cjs}'));
 for (const workflow of scan('.github/workflows/*.{yml,yaml}')) {
   const { jobs } = YAML.parse(await Bun.file(new URL(workflow, root)).text());
@@ -25,7 +27,7 @@ const files = [
     'scripts/**/*.{js,mjs,cjs}',
     'js/src/**/*.{js,mjs,cjs}',
     'js/test/**/*.{js,mjs,cjs}',
-  ].flatMap((pattern) => Array.from(scan(pattern))),
+  ].flatMap(scan),
   ...examplesAndProbes,
 ].sort();
 const parser = new Transpiler({ loader: 'js', target: 'bun' });
