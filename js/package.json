@@ -8,7 +8,9 @@
     "./execution-store": "./src/lib/execution-store.js"
   },
   "bin": {
-    "$": "./src/bin/cli.js"
+    "$": "./src/bin/cli.js",
+    "s": "./src/bin/cli.js",
+    "start": "./src/bin/cli.js"
   },
   "scripts": {
     "test": "bun ../scripts/run-js-tests.mjs",
