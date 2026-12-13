@@ -200,9 +200,10 @@ echo "analyze this" | $ agent --verbose --format json
 
 ### Problem: Quotes inside quotes
 
-**Symptom:** `$ 'echo "hello 'world'"'` causes errors.
+`$ 'echo "hello 'world'"'` prints `hello world`. The outer shell treats the
+single quotes as delimiters and removes them before Start receives the command.
 
-**Solutions:**
+Keep the apostrophes by using either of these forms.
 
 ```bash
 # Use double quotes with escaping

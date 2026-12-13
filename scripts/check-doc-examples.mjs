@@ -27,7 +27,10 @@ import {
   waitForOutput,
   withAttachedTerminal,
 } from './doc-example-terminal.mjs';
-import { verifyArgumentExamples } from './doc-example-arguments.mjs';
+import {
+  verifyArgumentExamples,
+  verifyPipeExamples,
+} from './doc-example-arguments.mjs';
 import { verifyWorkspaceExamples } from './doc-example-workspace.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -205,16 +208,6 @@ function verifyExecutionList(argv, run) {
   assert.ok(status.split('\n').includes(`  uuid ${uuid}`));
   assert.match(status, /^ {2}command "echo doc-list-fixture"$/m);
   assert.match(status, /^ {2}status executed$/m);
-}
-
-function verifyPipeExamples(run) {
-  const file = 'docs/EXAMPLES.md';
-  const pipeline = 'printf "%s\\n" "quoted pipeline" | cat';
-  assertReferenceExists({ file, text: "printf 'from stdin\\n' | $ cat" });
-  assertReferenceExists({ file, text: `$ '${pipeline}'` });
-  assertReferenceExists({ file: 'docs/USAGE.md', text: `$ '${pipeline}'` });
-  assert.match(run(['cat'], 'from stdin\n'), /^from stdin\r?$/m);
-  assert.match(run([pipeline]), /^quoted pipeline\r?$/m);
 }
 
 function withExampleTools(context) {
@@ -868,12 +861,15 @@ for (const implementation of implementations) {
         assertReference: assertReferenceExists,
         verifyMultiplexers: args.includes('--isolation-lifecycle'),
       });
-      verifyPipeExamples(run);
+      verifyPipeExamples({
+        context,
+        cli: commandForImplementation(implementation),
+        assertReferenceExists,
+      });
       verifyArgumentExamples({
         implementation,
         context,
-        runCommand: (argv, scoped, stdin) =>
-          runCommand(implementation, argv, scoped, stdin),
+        runCommand: (argv, scoped) => runCommand(implementation, argv, scoped),
         assertReferenceExists,
       });
       const toolsContext = withExampleTools(context);
