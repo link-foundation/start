@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Dependency freshness gate (issue #253).
  *
@@ -10,7 +10,7 @@
  *   `overrides` in js/package.json, and the versions both lockfiles resolve;
  * - crates in every dependency table of rust/Cargo.toml, and Cargo.lock;
  * - GitHub Actions (`uses:` tags and commit pins with a `# vX.Y.Z` comment);
- * - CI tools with explicit versions (`npx -p`, `pip ==`, `tool:`,
+ * - CI tools with explicit versions (`bunx`, `npx -p`, `pip ==`, `tool:`,
  *   `cargo install --version`, the actionlint release in a script);
  * - runtimes and runner images (`node-version`, `bun-version`,
  *   `dotnet-version`, `runs-on`);
@@ -29,7 +29,7 @@
  * `cargo update --dry-run` in the Rust lint job (rust.yml), because cargo
  * belongs to the Rust stage only (scripts/check-javascript-first.mjs).
  *
- * Usage: node scripts/check-dependency-freshness.mjs [--report] [--lockfiles]
+ * Usage: bun scripts/check-dependency-freshness.mjs [--report] [--lockfiles]
  *
  * By default stale or unverifiable dependencies fail the run. `--report`
  * prints them as warnings and exits 0; CI uses it outside pull requests so a
@@ -330,6 +330,10 @@ export function lineDependencies(row, file, line, env = {}) {
   }
   for (const npx of code.matchAll(/(?:^|\s)-p\s+(@?[\w./-]+)@(\d[\w.-]*)/g)) {
     deps.push(at({ kind: 'npm', name: npx[1], declared: npx[2] }));
+  }
+  const bunx = /\bbunx\s+(?:--[\w-]+\s+)*(@?[\w./-]+)@(\d[\w.-]*)/.exec(code);
+  if (bunx) {
+    deps.push(at({ kind: 'npm', name: bunx[1], declared: bunx[2] }));
   }
   for (const pip of code.matchAll(/\bpip install\b.*?\s([\w.-]+)==([\w.]+)/g)) {
     deps.push(at({ kind: 'pypi', name: pip[1], declared: pip[2] }));
@@ -817,6 +821,7 @@ export function checkJsLockfiles(root = repoRoot) {
       'npm',
       [
         'update',
+        '--allow-remote=all',
         '--package-lock-only',
         '--ignore-scripts',
         '--no-audit',
@@ -864,7 +869,7 @@ async function main(args) {
       result.failures.push(
         ...changes.map(
           (change) =>
-            `${change} (run: cd js && npm update --package-lock-only && bun update --lockfile-only)`
+            `${change} (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)`
         )
       );
     } catch (error) {

@@ -6,8 +6,8 @@
  * here so cli.js only delegates.
  */
 
-const { loadShadowConfig } = require('./shadow-config');
-const { runShadowMode } = require('./shadow-mode');
+import { loadShadowConfig } from './shadow-config.js';
+import { runShadowMode } from './shadow-mode.js';
 
 /**
  * Mirror the task through the configured shadow targets when shadow mode is
@@ -17,6 +17,7 @@ const { runShadowMode } = require('./shadow-mode');
  * @param {object} options.wrapperOptions - Parsed wrapper options (shadow flag)
  * @param {string} options.request - Raw task text
  * @param {Promise<void>} options.waitForCommand - Signals command completion
+ * @param {boolean} [options.verbose] - Report configuration failures
  * @param {Function} [options.note] - Progress note sink (stderr)
  * @param {Function} [options.report] - Summary sink (stdout)
  * @returns {Promise<boolean>} true when a shadow mirror was logged
@@ -26,11 +27,12 @@ async function maybeRunShadowMode(options) {
     wrapperOptions,
     request,
     waitForCommand,
+    verbose,
     note = () => {},
     report = () => {},
   } = options;
   try {
-    const config = loadShadowConfig();
+    const config = loadShadowConfig(process.env, verbose ? note : undefined);
     if (!wrapperOptions.shadow && !config.enabled) {
       return false;
     }
@@ -50,4 +52,4 @@ async function maybeRunShadowMode(options) {
   }
 }
 
-module.exports = { maybeRunShadowMode };
+export { maybeRunShadowMode };

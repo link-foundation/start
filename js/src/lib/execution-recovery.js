@@ -20,41 +20,59 @@
  * the watcher on a host whose CLI invocation is long gone, so it never throws.
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   getDockerCommand,
   getDockerContainerCleanupPolicy,
   startDetachedDockerCompletionWatcher,
-} = require('./docker-cleanup');
-const {
+} from './docker-cleanup.js';
+import {
   SHELL_VARS,
   describeExitCode,
   formatContainerPostMortem,
-} = require('./docker-post-mortem');
-const {
+} from './docker-post-mortem.js';
+import {
   buildResourceLimitsStatusLine,
   readDockerResourceLimits,
-} = require('./docker-resource-limits');
-const { shellQuote } = require('./isolation-log-utils');
-const {
+  cpuCount,
+} from './docker-resource-limits.js';
+import { shellQuote } from './isolation-log-utils.js';
+import {
   reserveLaunch,
   rollbackLaunch,
   failLaunchedPersistence,
-} = require('./launch-persistence');
-const {
+} from './launch-persistence.js';
+import {
   CGROUP_SHELL_VARS,
   formatCgroupMemoryLogLine,
   parseCgroupMemorySample,
-} = require('./cgroup-memory');
-const {
+} from './cgroup-memory.js';
+import {
   formatRecoveryDelay,
   getOnKillResumeDelay,
   pickRecoveryDelayMs,
   waitForRecoveryDelay,
-} = require('./recovery-delay');
+} from './recovery-delay.js';
+import { runCommand } from './execution-control.js';
+import { restoreBaseCpu, clampCpuToDaemon } from './resume-resources.js';
+import * as evidence from './exit-evidence.js';
+import {
+  readAttemptLogTail,
+  nextAttemptNumber,
+  appendLifecycle,
+  archiveAttempt,
+  createAttempt,
+  patchAttempt,
+} from './execution-attempt.js';
+import { resolveResourceOptions } from './docker-resource-options.js';
+import {
+  writeCommandHandoff,
+  writeExecutionEnvHandoff,
+} from './docker-command-handoff.js';
+import { buildExecutionEnv } from './execution-env.js';
+import { ExecutionStore } from './execution-store.js';
 
 /** File whose presence makes the selector run the recovery command. */
 const RECOVERY_MARKER_PATH = '/.start-command-recovery';
@@ -133,7 +151,7 @@ function buildRecoverySnippet(executionId) {
   return (
     `{ [ "$${v.exit}" = ${KILLED_EXIT_CODE} ] || ` +
     `{ [ "$${v.oom}" = true ] && ! [ "$${v.exit}" -ge 0 ] 2>/dev/null; }; } && ` +
-    `${shellQuote(process.execPath)} ${shellQuote(__filename)} ` +
+    `${shellQuote(process.execPath)} ${shellQuote(import.meta.filename)} ` +
     `${shellQuote(executionId)} "$${v.exit}" "$${v.oom}" ` +
     `"$${v.started}" "$${v.finished}" "$${v.error}" ` +
     `"$${CGROUP_SHELL_VARS.sample}" >/dev/null 2>&1`
@@ -253,7 +271,7 @@ function recoverKilledExecution(params = {}) {
     return { recovered: false, reason: 'attempts-exhausted' };
   }
 
-  const runner = params.runner || require('./execution-control').runCommand;
+  const runner = params.runner || runCommand;
   const now = params.now || (() => new Date());
   const attempt = used + 1;
   const delayRange = getOnKillResumeDelay(opts);
@@ -314,25 +332,17 @@ function recoverKilledExecution(params = {}) {
     readDockerResourceLimits(containerName, runner) ||
     opts.resourceLimits ||
     [];
-  resourceLimits = require('./resume-resources').restoreBaseCpu(
-    resourceLimits,
-    opts
-  );
+  resourceLimits = restoreBaseCpu(resourceLimits, opts);
   if (opts.cpuPenaltyConfig) {
     try {
-      resourceLimits = require('./resume-resources').clampCpuToDaemon(
-        resourceLimits,
-        runner
-      );
+      resourceLimits = clampCpuToDaemon(resourceLimits, runner);
     } catch (error) {
       return giveUp(error.message);
     }
   }
-  const evidence = require('./exit-evidence');
+
   const logged = evidence.fromLog(
-    record.logPath
-      ? require('./execution-attempt').readAttemptLogTail(record, 65536)
-      : null
+    record.logPath ? readAttemptLogTail(record, 65536) : null
   );
   const terminalOom =
     !logged.daemonRestart &&
@@ -347,12 +357,11 @@ function recoverKilledExecution(params = {}) {
   let recoveryLimits = null;
   if (opts.onKillResumeMemory && terminalOom) {
     try {
-      recoveryLimits =
-        require('./docker-resource-options').resolveResourceOptions(
-          { memory: opts.onKillResumeMemory, resourceLimits },
-          runner,
-          params.random
-        );
+      recoveryLimits = resolveResourceOptions(
+        { memory: opts.onKillResumeMemory, resourceLimits },
+        runner,
+        params.random
+      );
     } catch (error) {
       return giveUp(`recovery limit failed: ${error.message}`);
     }
@@ -371,7 +380,7 @@ function recoverKilledExecution(params = {}) {
     let copied;
     try {
       copied = opts.commandHandoff
-        ? require('./docker-command-handoff').writeCommandHandoff(
+        ? writeCommandHandoff(
             containerName,
             `export ${RECOVERY_ATTEMPT_ENV}=${attempt}; ${opts.recoveryCommand}`,
             runner,
@@ -389,12 +398,12 @@ function recoverKilledExecution(params = {}) {
   if (opts.commandHandoff && record.uuid) {
     // `docker start` keeps the creation env; refresh START_ATTEMPT (#230).
     try {
-      require('./docker-command-handoff').writeExecutionEnvHandoff(
+      writeExecutionEnvHandoff(
         containerName,
-        require('./execution-env').buildExecutionEnv({
+        buildExecutionEnv({
           executionId: record.uuid,
           sessionName: containerName,
-          attempt: require('./execution-attempt').nextAttemptNumber(record),
+          attempt: nextAttemptNumber(record),
         }),
         runner
       );
@@ -404,12 +413,7 @@ function recoverKilledExecution(params = {}) {
   }
 
   const since = now().toISOString();
-  const {
-    appendLifecycle,
-    archiveAttempt,
-    createAttempt,
-    patchAttempt,
-  } = require('./execution-attempt');
+
   const nextAttempt = record.attempt
     ? createAttempt(record, {
         mode: 'automatic-recovery',
@@ -524,7 +528,7 @@ function recoverKilledExecution(params = {}) {
   if (opts.cpuPenaltyConfig) {
     record.options.resolvedLimits = {
       ...record.options.resolvedLimits,
-      cpus: require('./docker-resource-limits').cpuCount(resourceLimits),
+      cpus: cpuCount(resourceLimits),
     };
   }
   record.options.launchPending = false;
@@ -616,7 +620,6 @@ function main(argv) {
     return 1;
   }
   try {
-    const { ExecutionStore } = require('./execution-store');
     const store = new ExecutionStore(
       process.env.START_APP_FOLDER
         ? { appFolder: path.resolve(process.env.START_APP_FOLDER) }
@@ -643,7 +646,7 @@ function main(argv) {
   }
 }
 
-module.exports = {
+export {
   KILLED_EXIT_CODE,
   RECOVERY_ATTEMPT_ENV,
   RECOVERY_MARKER_PATH,
@@ -656,9 +659,7 @@ module.exports = {
   recoverKilledExecution,
 };
 
-// After `module.exports`: run as the watcher's entry point, recovery starts the
-// next watcher through `docker-cleanup.js`, which requires this module back
-// and needs its exports complete.
-if (require.main === module) {
+// The Docker watcher can invoke this module as a standalone entry point.
+if (import.meta.main) {
   process.exitCode = main(process.argv.slice(2));
 }

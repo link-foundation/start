@@ -1,5 +1,61 @@
 {
   "schemaVersion": 1,
+  "isolation-output": {
+    "diagnostics": [
+      "[Isolation] Environment: screen, Mode: attached",
+      "[Isolation] Session: start-screen-1",
+      "[Isolation] User: start-screen-1 (isolated)"
+    ],
+    "timeline": [
+      "│ isolation screen",
+      "│ mode      attached",
+      "│ screen    start-screen-1",
+      "│ user      start-screen-1"
+    ]
+  },
+  "command-stream": {
+    "cases": [
+      { "options": ["--use-command-stream"], "environment": "0" },
+      { "options": [], "environment": "1" }
+    ],
+    "command": ["--", "sh", "-c", "cat; echo err-253 >&2; exit 7"],
+    "stdin": "input-253\n",
+    "stderr": "err-253\n",
+    "exitCode": 7,
+    "executionMode": "command-stream",
+    "multiplexers": {
+      "backends": ["screen", "tmux"],
+      "diagnosticPrefix": "[command-stream] Launching ",
+      "cases": [
+        { "options": [], "environment": "0", "selected": false },
+        {
+          "options": ["--use-command-stream"],
+          "environment": "0",
+          "selected": true
+        },
+        { "options": [], "environment": "1", "selected": true }
+      ],
+      "script": "test -t 1 || exit 13; printf '%s\\n' \"headless 'child' & kept\"; exit 7",
+      "output": "headless 'child' & kept",
+      "exitCode": 7
+    },
+    "ssh": {
+      "command": [
+        "printf",
+        "[%s]\\n",
+        "$START_SSH_LITERAL",
+        "a b",
+        ""
+      ],
+      "output": "[$START_SSH_LITERAL]\n[a b]\n[]\n",
+      "attachedInput": "fixture SSH stdin\n",
+      "attachedStderr": "fixture SSH stderr\n",
+      "attachedExitCode": 7,
+      "detachedExitCode": 0,
+      "connectionFailureExitCode": 255,
+      "diagnostic": "[command-stream] Launching ssh"
+    }
+  },
   "shadow-mode": {
     "argv": [
       "cat fixture.txt; cat fixture.txt > observed.txt"
@@ -24,55 +80,138 @@
     "cases": [
       {
         "name": "environment disables an enabled file",
-        "enabled": true,
+        "config": "shadow:\n  # Shadow settings\n  enabled true\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "mode": "0",
         "expectedTargets": [],
         "expectedRoot": "pr"
       },
       {
         "name": "environment enables Formal AI and overrides the file targets",
-        "enabled": false,
+        "config": "shadow:\n  # Shadow settings\n  enabled false\n  targets:\n    \"qwen\"\n  logDir \"receipts\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "mode": " yes ",
-        "targets": [
-          "qwen"
-        ],
         "envTargets": " unknown, Formal-AI ",
-        "logDir": "receipts",
-        "expectedTargets": [
-          "formal-ai"
-        ],
+        "expectedTargets": ["formal-ai"],
         "expectedRoot": "pr/receipts"
       },
       {
         "name": "CLI override enables Qwen only",
-        "enabled": true,
+        "config": "shadow:\n  # Shadow settings\n  enabled true\n  targets:\n    \"QWEN\"\n    \"qwen\"\n    \"unknown\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "mode": "no",
         "flag": true,
-        "targets": [
-          "QWEN",
-          "qwen",
-          "unknown"
-        ],
-        "expectedTargets": [
-          "qwen"
-        ],
+        "expectedTargets": ["qwen"],
         "expectedRoot": "pr"
       },
       {
         "name": "enabled file defaults to both and uses a standalone log directory",
-        "enabled": true,
+        "config": "shadow:\n  # Shadow settings\n  enabled true\n  logDir \"receipts\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "envTargets": "unknown",
-        "standalone": true,
-        "logDir": "receipts",
-        "expectedTargets": [
-          "formal-ai",
-          "qwen"
-        ],
+        "expectedTargets": ["formal-ai", "qwen"],
         "expectedRoot": "receipts"
+      },
+      {
+        "name": "legacy JSON configuration is ignored",
+        "config": "",
+        "expectedTargets": [],
+        "expectedRoot": ".start-shadow"
+      },
+      {
+        "name": "a malformed Links Notation file falls back to defaults",
+        "config": "shadow:\n  enabled true extra\n",
+        "verbose": true,
+        "expectedDiagnostic": "[shadow] invalid shadow.lino; expected a shadow: definition",
+        "expectedTargets": [],
+        "expectedRoot": ".start-shadow"
+      },
+      {
+        "name": "invalid UTF-8 cannot enable shadow mode",
+        "config": "shadow:\n  enabled true\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n  # comment: ",
+        "trailingBytes": [255],
+        "verbose": true,
+        "expectedDiagnostic": "[shadow] could not read shadow.lino",
+        "expectedTargets": [],
+        "expectedRoot": ".start-shadow"
+      },
+      {
+        "name": "duplicate keys cannot enable shadow mode",
+        "config": "shadow:\n  enabled false\n  enabled true\n",
+        "expectedTargets": [],
+        "expectedRoot": ".start-shadow"
       }
     ]
   },
+  "substitutions": [
+    {
+      "name": "indented aliases preserve punctuation and shell quoting",
+      "config": "# User rules\nrule:\n  \"show (#fixture): $name\"\n  'printf \"%s\\n\" \"$name # kept\"' # explanation\n",
+      "input": "show (#fixture): sample",
+      "expected": "printf \"%s\\n\" \"sample # kept\""
+    },
+    {
+      "name": "unquoted legacy rules are not aliases",
+      "config": "(\n  show $name\n  echo $name\n)\n",
+      "input": "show sample",
+      "expected": "show sample"
+    },
+    {
+      "name": "invalid UTF-8 cannot activate aliases",
+      "config": "rule:\n  \"show sample\"\n  \"printf changed\"\n# comment: ",
+      "trailingBytes": [255],
+      "input": "show sample",
+      "expected": "show sample"
+    }
+  ],
   "cli-parsing": [
+    {
+      "name": "Links Notation Docker backend and image",
+      "argv": [
+        "--isolated",
+        "(docker)",
+        "--image=(\"registry.example:5000/image:tag\")",
+        "--session=(box-run)",
+        "--init",
+        "--keep-container-on-fail",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "command": "echo hello",
+      "rawCommand": ["echo", "hello"],
+      "options": {
+        "session": "box-run",
+        "isolated": "docker",
+        "image": "registry.example:5000/image:tag",
+        "init": true,
+        "keepContainerOnFail": true
+      }
+    },
+    {
+      "name": "Links Notation SSH backend and endpoint",
+      "argv": [
+        "--isolation=(ssh)",
+        "--endpoint",
+        "(\"user@[2001:db8::1]:2222\")",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "command": "echo hello",
+      "rawCommand": ["echo", "hello"],
+      "options": {
+        "isolated": "ssh",
+        "image": null,
+        "endpoint": "user@[2001:db8::1]:2222"
+      }
+    },
+    {
+      "name": "Links Notation backend placeholder is rejected",
+      "argv": ["--isolated", "(_)", "--", "echo", "hello"],
+      "error": "Links Notation isolation sequences require a backend at every level"
+    },
+    {
+      "name": "malformed Links Notation option is rejected",
+      "argv": ["--isolation", "(screen (docker))", "--", "echo", "hello"],
+      "error": "Expected a non-empty, flat Links Notation sequence"
+    },
     {
       "name": "shadow wrapper flag",
       "argv": [
@@ -120,6 +259,26 @@
         "isolated": null,
         "detached": false,
         "status": null
+      }
+    },
+    {
+      "name": "implicit command boundary preserves child options and separator",
+      "argv": ["-i", "(screen)", "echo", "--detached", "--", "a b", ""],
+      "command": "echo --detached -- 'a b' ''",
+      "rawCommand": ["echo", "--detached", "--", "a b", ""],
+      "options": {
+        "isolated": "screen",
+        "detached": false
+      }
+    },
+    {
+      "name": "explicit command boundary preserves the child's separator",
+      "argv": ["-i", "(screen)", "--", "echo", "--detached", "--", "a b", ""],
+      "command": "echo --detached -- 'a b' ''",
+      "rawCommand": ["echo", "--detached", "--", "a b", ""],
+      "options": {
+        "isolated": "screen",
+        "detached": false
       }
     },
     {
@@ -605,6 +764,183 @@
         "id"
       ],
       "error": "Invalid --timeout duration"
+    }
+  ],
+  "isolation-stacks": [
+    {
+      "name": "mixed backends retain position and defer script evaluation",
+      "options": [
+        "--isolated",
+        "(screen ssh tmux ssh docker)",
+        "--endpoint",
+        "(_ \"user@[2001:db8::1]:2222\" _ user@host _)",
+        "--image",
+        "(_ _ _ _ \"example.test:5000/image:tag\")",
+        "--session=(_ first _ second inner)",
+        "--env",
+        "AUDIT_SECRET=synthetic-secret"
+      ],
+      "command": "printf '%s\\n' \"$START_SESSION_NAME\" | cat; exit 7",
+      "levels": [
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@[2001:db8::1]:2222",
+          "session": "first"
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@host",
+          "session": "second"
+        },
+        {
+          "isolated": "docker",
+          "image": "example.test:5000/image:tag",
+          "endpoint": null,
+          "session": "inner"
+        }
+      ]
+    },
+    {
+      "name": "bare image applies to all Docker layers",
+      "options": [
+        "--isolated",
+        "screen docker docker",
+        "--image",
+        "alpine:3",
+        "--session",
+        "outer session"
+      ],
+      "command": "echo nested",
+      "levels": [
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "outer session"
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": null
+        }
+      ]
+    },
+    {
+      "name": "nine stages retain their options and explicitly stay attached",
+      "options": [
+        "--isolated",
+        "(screen ssh tmux docker ssh screen tmux screen docker)",
+        "--endpoint",
+        "_\tuser@first\t_\t_\tuser@second\t_\t_\t_\t_",
+        "--image",
+        "(_ _ _ \"alpine:3\" _ _ _ _ \"alpine:latest\")",
+        "--session",
+        "(one two three four five six seven eight nine)",
+        "--attached",
+        "--init",
+        "--keep-container-on-fail"
+      ],
+      "attached": true,
+      "dockerFlags": ["--init", "--keep-container-on-fail"],
+      "command": "printf '%s\\n' \"$START_SESSION_NAME\"; exit 7",
+      "levels": [
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "one"
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@first",
+          "session": "two"
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": "three"
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": "four"
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@second",
+          "session": "five"
+        },
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "six"
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": "seven"
+        },
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "eight"
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:latest",
+          "endpoint": null,
+          "session": "nine"
+        }
+      ]
+    },
+    {
+      "name": "Docker flags stop before a final terminal layer",
+      "options": [
+        "--isolated",
+        "(docker tmux)",
+        "--image",
+        "alpine:3",
+        "--init",
+        "--keep-container-on-fail"
+      ],
+      "command": "echo nested",
+      "levels": [
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": null
+        },
+        { "isolated": "tmux", "image": null, "endpoint": null, "session": null }
+      ]
     }
   ],
   "isolation-arguments": [

@@ -17,20 +17,20 @@
  * - Docker isolation: attached + detached
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { execSync, spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const {
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { execSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
   isCommandAvailable,
   canRunLinuxDockerImages,
   hasTTY,
-} = require('../src/lib/isolation');
-const { toShellWords } = require('../src/lib/shell-utils');
+} from '../src/lib/isolation.js';
+import { toShellWords } from '../src/lib/shell-utils.js';
 
 // Path to the CLI
-const CLI_PATH = path.join(__dirname, '..', 'src', 'bin', 'cli.js');
+const CLI_PATH = path.join(import.meta.dirname, '..', 'src', 'bin', 'cli.js');
 
 // Helper function to run the CLI and capture output.
 // The arguments are split here instead of being handed to a host shell, so the

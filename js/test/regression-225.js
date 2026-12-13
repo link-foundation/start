@@ -8,30 +8,29 @@
  * that cannot be reached at all.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   ExecutionRecord,
   ExecutionStatus,
   ExecutionStore,
-} = require('../src/lib/execution-store');
-const { listExecutions, queryStatus } = require('../src/lib/status-formatter');
-const {
+} from '../src/lib/execution-store.js';
+import { listExecutions, queryStatus } from '../src/lib/status-formatter.js';
+import {
   DOCKER_CONTAINER_CLEANUP_POLICY,
   buildDetachedDockerCompletionScript,
-} = require('../src/lib/docker-cleanup');
-const { finalizeDetachedExecution } = require('../src/lib/detached-finalize');
-const {
+} from '../src/lib/docker-cleanup.js';
+import { finalizeDetachedExecution } from '../src/lib/detached-finalize.js';
+import {
   CONTAINER_STATE_REMOVED,
   isDockerNotFound,
-} = require('../src/lib/container-removal');
-const {
-  'list-container-removal': listRemovalContract,
-} = require('../../parity/fixtures/contracts.json');
+} from '../src/lib/container-removal.js';
+import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
+
+const listRemovalContract = contracts['list-container-removal'];
 
 const tempDirs = [];
 

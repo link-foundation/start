@@ -11,9 +11,10 @@
  * the built-in defaults.
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Parser } from 'links-notation';
 
 const KNOWN_TARGETS = Object.freeze(['formal-ai', 'qwen']);
 const DEFAULT_TARGETS = Object.freeze(['formal-ai', 'qwen']);
@@ -37,7 +38,7 @@ function configDirectory(env) {
  * @returns {string}
  */
 function configFilePath(env) {
-  return path.join(configDirectory(env), 'shadow.json');
+  return path.join(configDirectory(env), 'shadow.lino');
 }
 
 /**
@@ -84,45 +85,75 @@ function parseTargets(value, fallback) {
 }
 
 /**
- * Read the optional JSON config file, tolerating a missing or malformed file.
- * @param {string} file - Config file path
- * @returns {object} Parsed config, or an empty object
+ * Read the optional shadow definition. Keep diagnostics free of
+ * raw file content, which can include private paths and endpoint credentials.
  */
-function readFileConfig(file) {
+function readFileConfig(file, report) {
+  let notation;
   try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      !Array.isArray(parsed)
-    ) {
-      return parsed;
+    notation = new globalThis.TextDecoder('utf-8', {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(fs.readFileSync(file));
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      report?.('[shadow] could not read shadow.lino');
+    }
+    return new Map();
+  }
+
+  try {
+    const [root, ...extra] = new Parser({ maxDepth: 8 }).parse(notation);
+    if (root?.id === 'shadow' && extra.length === 0) {
+      const settings = new Map();
+      const isReference = (link) =>
+        link.id !== null && link.values.length === 0;
+      for (const { id, values } of root.values) {
+        let key;
+        let value;
+        if (id === 'targets' && values.every(isReference)) {
+          key = id;
+          value = values.map((target) => target.id);
+        } else if (
+          id === null &&
+          values.length === 2 &&
+          values.every(isReference)
+        ) {
+          [key, value] = values.map((reference) => reference.id);
+        } else {
+          throw new Error('Expected a key and value');
+        }
+        if (settings.has(key)) {
+          throw new Error('Duplicate setting');
+        }
+        settings.set(key, value);
+      }
+      return settings;
     }
   } catch {
-    // A missing or malformed config file simply contributes no overrides.
+    // Report the kind of failure without printing parser data.
   }
-  return {};
+  report?.('[shadow] invalid shadow.lino; expected a shadow: definition');
+  return new Map();
 }
 
 /**
  * Load the effective shadow-mode configuration.
  * @param {object} [env] - Environment (process.env)
+ * @param {Function} [report] - Optional configuration diagnostic sink
  * @returns {{enabled: boolean, targets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null}}
  */
-function loadShadowConfig(env = process.env) {
-  const fileConfig = readFileConfig(configFilePath(env));
-  const setting = (key, fileKey) =>
-    env[key] ||
-    (typeof fileConfig[fileKey] === 'string' && fileConfig[fileKey]) ||
-    null;
+function loadShadowConfig(env = process.env, report) {
+  const fileConfig = readFileConfig(configFilePath(env), report);
+  const setting = (key, fileKey) => env[key] || fileConfig.get(fileKey) || null;
   return {
     enabled: parseEnabled(
       env.START_SHADOW_MODE,
-      parseEnabled(fileConfig.enabled, false)
+      parseEnabled(fileConfig.get('enabled'), false)
     ),
     targets: parseTargets(
       env.START_SHADOW_TARGETS,
-      parseTargets(fileConfig.targets, DEFAULT_TARGETS)
+      parseTargets(fileConfig.get('targets'), DEFAULT_TARGETS)
     ),
     logDir: setting('START_SHADOW_LOG_DIR', 'logDir'),
     prDir: setting('START_SHADOW_PR_DIR', 'prDir'),
@@ -134,7 +165,7 @@ function loadShadowConfig(env = process.env) {
   };
 }
 
-module.exports = {
+export {
   KNOWN_TARGETS,
   DEFAULT_TARGETS,
   configDirectory,

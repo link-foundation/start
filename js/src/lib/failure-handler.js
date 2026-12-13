@@ -4,13 +4,14 @@
  * Handles command failures - detects repository, uploads logs, creates issues
  */
 
-const { execFileSync } = require('child_process');
-const os = require('os');
-const fs = require('fs');
-const path = require('path');
-const { getTimestamp } = require('./isolation');
-const { sanitizeText } = require('./log-sanitizer');
-const { uploadLogPath } = require('./log-uploader');
+import { execFileSync } from 'node:child_process';
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
+import { TextDecoder } from 'node:util';
+import { getTimestamp } from './isolation.js';
+import { sanitizeText } from './log-sanitizer.js';
+import { uploadLogPath } from './log-uploader.js';
 
 /**
  * Handle command failure - detect repository, upload log, create issue
@@ -82,134 +83,159 @@ async function handleFailure(config, cmdName, fullCommand, exitCode, logPath) {
   }
 }
 
-/**
- * Detect repository URL for a command (currently supports NPM global packages)
- * @param {string} cmdName - Name of the command
- * @returns {object|null} Repository info or null
- */
-function detectRepository(cmdName) {
-  const isWindows = process.platform === 'win32';
-
+function toolOutput(command, args) {
   try {
-    // Find command location
-    const whichCmd = isWindows ? 'where' : 'which';
-    let cmdPath;
+    return execFileSync(command, args, {
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    }).trim();
+  } catch {
+    return '';
+  }
+}
 
-    try {
-      cmdPath = execFileSync(whichCmd, [cmdName], {
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'pipe'],
-      }).trim();
-    } catch {
-      return null;
-    }
+function packagePathMatch(value) {
+  return Array.from(
+    value.matchAll(
+      /(?:^|[/\\'"\s])node_modules[/\\]((?:@[^/\\'"\s]+[/\\])?[^@/\\'"\s]+)/g
+    )
+  ).at(-1);
+}
 
-    if (!cmdPath) {
-      return null;
-    }
-
-    // Handle Windows where command that returns multiple lines
-    if (isWindows && cmdPath.includes('\n')) {
-      cmdPath = cmdPath.split('\n')[0].trim();
-    }
-
-    // Check if it's in npm global modules
-    let npmGlobalPath;
-    try {
-      npmGlobalPath = execFileSync('npm', ['root', '-g'], {
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'pipe'],
-      }).trim();
-    } catch {
-      return null;
-    }
-
-    // Get the npm bin directory (parent of node_modules)
-    const npmBinPath = `${path.dirname(npmGlobalPath)}/bin`;
-
-    // Check if the command is located in the npm bin directory or node_modules
-    let packageName = null;
-    let isNpmPackage = false;
-
-    try {
-      // Try to resolve the symlink to find the actual path
-      const realPath = fs.realpathSync(cmdPath);
-
-      // Check if the real path is within node_modules
-      if (realPath.includes('node_modules')) {
-        isNpmPackage = true;
-        const npmPathMatch = realPath.match(/node_modules\/([^/]+)/);
-        if (npmPathMatch) {
-          packageName = npmPathMatch[1];
-        }
-      }
-
-      // Also check if the command path itself is in npm's bin directory
-      if (!isNpmPackage && cmdPath.includes(npmBinPath)) {
-        isNpmPackage = true;
-      }
-
-      // Try to read the bin script to extract package info
-      if (!packageName) {
-        const binContent = fs.readFileSync(cmdPath, 'utf8');
-
-        // Check if this is a Node.js script
-        if (
-          binContent.startsWith('#!/usr/bin/env node') ||
-          binContent.includes('node_modules')
-        ) {
-          isNpmPackage = true;
-
-          // Look for package path in the script
-          const packagePathMatch = binContent.match(/node_modules\/([^/'"]+)/);
-          if (packagePathMatch) {
-            packageName = packagePathMatch[1];
-          }
-        }
-      }
-    } catch {
-      // Could not read/resolve command - not an npm package
-      return null;
-    }
-
-    // If we couldn't confirm this is an npm package, don't proceed
-    if (!isNpmPackage) {
-      return null;
-    }
-
-    // If we couldn't find the package name from the path, use the command name
-    if (!packageName) {
-      packageName = cmdName;
-    }
-
-    // Try the repository URL, then the bugs URL, from the npm registry.
-    // execFileSync, not execSync: packageName comes from a path or from the
-    // failing command's own name, and a shell would run anything it carries
-    // (CodeQL js/shell-command-injection-from-environment).
-    for (const field of ['repository.url', 'bugs.url']) {
-      let url;
-      try {
-        url = execFileSync('npm', ['view', packageName, field], {
-          encoding: 'utf8',
-          stdio: ['pipe', 'pipe', 'ignore'],
-        }).trim();
-      } catch {
-        // npm view failed: package might not exist or have no such field.
-        continue;
-      }
-
-      // parseGitUrl anchors on the github.com host itself, so no separate
-      // (and substring-only) host check is needed here.
-      const parsed = parseGitUrl(url);
-      if (parsed) {
-        return parsed;
-      }
-    }
-
-    return null;
+function installedRepository(packageDir) {
+  try {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(packageDir, 'package.json'), 'utf8')
+    );
+    const { repository, bugs } = manifest;
+    return (
+      parseGitUrl(repository?.url ?? repository) ??
+      parseGitUrl(bugs?.url ?? bugs)
+    );
   } catch {
     return null;
   }
+}
+
+function registryRepository(packageName) {
+  for (const manager of ['bun', 'npm']) {
+    for (const field of ['repository.url', 'bugs.url']) {
+      const bun = manager === 'bun';
+      const args = bun
+        ? ['info', packageName, field, '--json']
+        : ['view', packageName, field];
+      let url = toolOutput(manager, args);
+      if (bun) {
+        try {
+          url = JSON.parse(url);
+        } catch {
+          continue;
+        }
+      }
+      const repo = parseGitUrl(url);
+      if (repo) {
+        return repo;
+      }
+    }
+  }
+  return null;
+}
+
+function bunShimTarget(commandPath) {
+  const extension = path.extname(commandPath);
+  if (extension.toLowerCase() !== '.exe') {
+    return null;
+  }
+  try {
+    const sidecar = fs.openSync(
+      `${commandPath.slice(0, -extension.length)}.bunx`,
+      'r'
+    );
+    let data;
+    try {
+      // Bun's Windows bin linker limits its sidecar to 32,768 UTF-16 units.
+      data = Buffer.alloc(65537);
+      data = data.subarray(0, fs.readSync(sidecar, data));
+    } finally {
+      fs.closeSync(sidecar);
+    }
+
+    if (data.length < 8 || data.length % 2 !== 0) {
+      return null;
+    }
+    // Bun's BinLinkingShim v5 stores the quoted UTF-16 path before the
+    // optional shebang data, followed by its format and path flags.
+    const flags = data.readUInt16LE(data.length - 2);
+    if (flags >> 4 !== 2739) {
+      return null;
+    }
+    const hasShebang = (flags & 4) !== 0;
+    if (hasShebang && data.length < 18) {
+      return null;
+    }
+    const length = hasShebang
+      ? data.readUInt32LE(data.length - 10)
+      : data.length - 6;
+    if (
+      length < 2 ||
+      length % 2 !== 0 ||
+      length > data.length - 6 ||
+      data.readUInt32LE(length) !== 0x22
+    ) {
+      return null;
+    }
+    const target = new TextDecoder('utf-16le', { fatal: true }).decode(
+      data.subarray(0, length)
+    );
+    const absolute = (flags & 8) !== 0;
+    if (path.isAbsolute(target) !== absolute) {
+      return null;
+    }
+    return absolute ? target : path.resolve(commandPath, '..', '..', target);
+  } catch {
+    return null;
+  }
+}
+
+/** Detect the repository of an installed JavaScript command. */
+function detectRepository(cmdName) {
+  const tool = process.platform === 'win32' ? 'where' : 'which';
+  const cmdPath = toolOutput(tool, [cmdName]).split(/\r?\n/, 1)[0].trim();
+  if (!cmdPath) {
+    return null;
+  }
+
+  try {
+    const realPath = fs.realpathSync(bunShimTarget(cmdPath) ?? cmdPath);
+    const installed = packagePathMatch(realPath);
+    if (installed) {
+      const packageDir = realPath.slice(
+        0,
+        installed.index + installed[0].length
+      );
+      return (
+        installedRepository(packageDir) ??
+        registryRepository(installed[1].replaceAll('\\', '/'))
+      );
+    }
+
+    const shim = fs.readFileSync(cmdPath, 'utf8');
+    const shimPackage = packagePathMatch(shim);
+    if (shimPackage) {
+      return registryRepository(shimPackage[1].replaceAll('\\', '/'));
+    }
+    if (shim.startsWith('#!/usr/bin/env node')) {
+      return registryRepository(cmdName);
+    }
+    const npmRoot = toolOutput('npm', ['root', '-g']);
+    const npmBin = npmRoot && path.join(path.dirname(npmRoot), 'bin');
+    if (path.dirname(cmdPath) === npmBin) {
+      return registryRepository(cmdName);
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /**
@@ -218,15 +244,21 @@ function detectRepository(cmdName) {
  * @returns {object|null} Parsed URL info or null
  */
 function parseGitUrl(url) {
-  if (!url) {
+  if (typeof url !== 'string' || !url) {
     return null;
   }
 
-  // Handle various git URL formats
-  const match = url.match(/github\.com[/:]([^/]+)\/([^/.]+)/);
+  const match = url
+    .trim()
+    .match(
+      /^(?:(?:git\+)?(?:https?|ssh|git):\/\/(?:git@)?|git@)?(?:www\.)?github\.com[/:]([a-z0-9-]+)\/([a-z0-9._-]+)(?:[/?#]|$)/i
+    );
   if (match) {
     const owner = match[1];
     const repo = match[2].replace(/\.git$/, '');
+    if (repo === '' || repo === '.' || repo === '..') {
+      return null;
+    }
     return {
       owner,
       repo,
@@ -365,7 +397,7 @@ function createIssue(repoInfo, fullCommand, exitCode, logUrl) {
   }
 }
 
-module.exports = {
+export {
   handleFailure,
   detectRepository,
   parseGitUrl,

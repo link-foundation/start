@@ -1,7 +1,7 @@
 /** Stream Docker output without buffering lines; observe only timestamped output. */
-const fs = require('fs');
-const { StringDecoder } = require('string_decoder');
-const { activityPath } = require('./execution-attempt');
+import fs from 'node:fs';
+import { StringDecoder } from 'node:string_decoder';
+import { activityPath } from './execution-attempt.js';
 
 class OutputObserver {
   constructor(logPath, number, since) {
@@ -52,10 +52,10 @@ class OutputObserver {
   }
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   const [logPath, number, since] = process.argv.slice(2);
   const observer = new OutputObserver(logPath, Number(number), since);
   process.stdin.on('data', (chunk) => observer.write(chunk));
 }
 
-module.exports = { OutputObserver };
+export { OutputObserver };

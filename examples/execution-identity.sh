@@ -1,6 +1,6 @@
 #!/bin/sh
 # Demonstrates issues #229, #230 and #231 against one implementation.
-# Usage: experiments/issue-232-identity-demo.sh [js|rust]
+# Usage: sh examples/execution-identity.sh [js|rust]
 set -u
 root=$(cd "$(dirname "$0")/.." && pwd)
 case "${1:-js}" in

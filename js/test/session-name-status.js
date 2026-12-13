@@ -3,24 +3,24 @@
  * Issue #101: --session name not usable with --status, and --detached reports immediate completion
  */
 
-const { describe, it, expect, beforeEach, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const {
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
-} = require('../src/lib/execution-store');
-const {
+} from '../src/lib/execution-store.js';
+import {
   queryStatus,
   listExecutions,
   isDetachedSessionAlive,
   enrichDetachedStatus,
   attachCurrentTime,
-} = require('../src/lib/status-formatter');
+} from '../src/lib/status-formatter.js';
+import { canRunLinuxDockerImages } from '../src/lib/isolation.js';
 
 // Use temp directory for tests
 const TEST_APP_FOLDER = path.join(
@@ -29,7 +29,7 @@ const TEST_APP_FOLDER = path.join(
 );
 
 // Path to CLI
-const CLI_PATH = path.join(__dirname, '../src/bin/cli.js');
+const CLI_PATH = path.join(import.meta.dirname, '../src/bin/cli.js');
 
 // Helper to clean up test directory
 function cleanupTestDir() {
@@ -530,7 +530,7 @@ describe('Issue #136: detached docker session liveness', () => {
   // never starts). In that case `docker inspect` fails and liveness is `null`
   // (unknown) rather than `false`, which would break the stopped-container
   // assertions below.
-  const { canRunLinuxDockerImages } = require('../src/lib/isolation');
+
   const dockerAvailable = canRunLinuxDockerImages();
 
   // Whether the container actually exists (was created) per `docker inspect`.

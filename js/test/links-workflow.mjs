@@ -44,7 +44,7 @@ describe('broken link workflow', () => {
     const recheckStep = getStepBlock('Re-check transient link failures');
 
     expect(recheckStep).toContain('id: recheck');
-    expect(recheckStep).toContain('node scripts/recheck-broken-links.mjs');
+    expect(recheckStep).toContain('bun scripts/recheck-broken-links.mjs');
     expect(recheckStep).toContain('if: steps.lychee.outputs.exit_code != 0');
     expect(recheckStep).toContain('LYCHEE_OUTPUT: lychee/out.md');
     expect(recheckStep).toContain('RECOVERED_OUTPUT: lychee/recovered.txt');

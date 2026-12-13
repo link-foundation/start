@@ -1,14 +1,14 @@
 // Prints the JavaScript sampler start snippet with the placeholders used by
 // rust/src/lib/cgroup_memory.rs, so the Rust raw string can be checked for
-// byte parity (issues #242 and #247): node experiments/issue-242-rust-snippet.js
-const m = require('../js/src/lib/cgroup-memory');
+// byte parity (issues #242 and #247): bun experiments/issue-242-rust-snippet.js
+import * as m from '../js/src/lib/cgroup-memory.js';
 const functions = m.buildCgroupFunctionsSnippet();
 let s = m.buildCgroupSamplerStartSnippet('__SC_NAME__');
 if (!s.startsWith(`${functions}; `)) {
   throw new Error('unexpected prefix');
 }
 s = s.slice(functions.length + 2);
-const { shellQuote } = require('../js/src/lib/isolation-log-utils');
+import { shellQuote } from '../js/src/lib/isolation-log-utils.js';
 const i = m.CGROUP_SAMPLE_INTERVAL_SECONDS;
 const remote = shellQuote(
   `${functions}; __start_command_cgroup_read /sys/fs/cgroup || exit ${m.CGROUP_UNREADABLE_EXIT}`

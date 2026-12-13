@@ -12,27 +12,26 @@
  *   or `OOMKilled=true` with no usable exit code (the watcher's `-1`).
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
-} = require('../src/lib/execution-store');
-const {
+} from '../src/lib/execution-store.js';
+import {
   buildDetachedDockerCompletionScript,
   DOCKER_CONTAINER_CLEANUP_POLICY,
-} = require('../src/lib/docker-cleanup');
-const { SHELL_VARS } = require('../src/lib/docker-post-mortem');
-const {
+} from '../src/lib/docker-cleanup.js';
+import { SHELL_VARS } from '../src/lib/docker-post-mortem.js';
+import {
   buildRecoverySnippet,
   isKilledExit,
   recoverKilledExecution,
-} = require('../src/lib/execution-recovery');
+} from '../src/lib/execution-recovery.js';
 
 const tempDirs = [];
 

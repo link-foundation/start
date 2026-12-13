@@ -1,6 +1,6 @@
 /** Attempt-scoped evidence for logical executions sharing a UUID and log. */
-const fs = require('fs');
-const { appendLogFile, readLogTail } = require('./isolation-log-utils');
+import fs from 'node:fs';
+import { appendLogFile, readLogTail } from './isolation-log-utils.js';
 
 const TERMINAL_FIELDS = [
   'endTimeSource',
@@ -184,7 +184,7 @@ function enrichAttemptHistory(record, enrich, bytes) {
   });
 }
 
-module.exports = {
+export {
   enrichAttemptHistory,
   activityPath,
   appendLifecycle,

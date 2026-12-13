@@ -38,13 +38,12 @@
 //! --resume <uuid-or-session-name>  Restart a stopped detached execution (optionally `-- <command>`)
 //! --resume-all                     Re-attach or reconcile every execution still marked running
 
-use std::env;
-
 use crate::args_parser_queries::{parse_query_option, validate_query_options};
 use crate::docker_recovery_options::{
     parse_docker_recovery_option, validate_docker_recovery_options,
 };
 use crate::isolation::get_default_docker_image;
+use crate::sequence_parser::resolve_isolation_stack;
 
 /// Valid isolation backends
 pub const VALID_BACKENDS: [&str; 4] = ["screen", "tmux", "docker", "ssh"];
@@ -288,80 +287,54 @@ pub struct ParsedArgs {
     pub command: String,
     /// Raw command arguments
     pub raw_command: Vec<String>,
+    /// Wrapper options for the recursive call into the remaining isolation layers.
+    pub next_isolation_args: Vec<String>,
+    /// Docker environment specifications to transport separately from argv.
+    pub nested_docker_env: Vec<String>,
 }
 
 /// Parse command line arguments into wrapper options and command
 pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
     let mut wrapper_options = WrapperOptions::default();
-    let mut command_args: Vec<String> = Vec::new();
-
-    // Find the separator '--' or detect where command starts
-    let separator_index = args.iter().position(|a| a == "--");
-
-    if let Some(sep_idx) = separator_index {
-        // Pattern 1: explicit separator
-        let wrapper_args: Vec<String> = args[..sep_idx].to_vec();
-        command_args = args[sep_idx + 1..].to_vec();
-        parse_wrapper_args(&wrapper_args, &mut wrapper_options)?;
-    } else {
-        // Pattern 2: parse until we hit a non-option argument
-        let mut i = 0;
-        while i < args.len() {
-            let arg = &args[i];
-            if arg.starts_with('-') {
-                match parse_option(args, i, &mut wrapper_options)? {
-                    0 => {
-                        return Err(format!("Unknown wrapper option: {}", arg));
-                    }
-                    consumed => {
-                        i += consumed;
-                    }
-                }
-            } else {
-                // Non-option argument, rest is command
-                command_args = args[i..].to_vec();
-                break;
-            }
+    // Let the separator bound option values. Once a command begins, pass
+    // everything from that command onward to the child.
+    let separator = args.iter().position(|a| a == "--");
+    let wrapper_args = &args[..separator.unwrap_or(args.len())];
+    let mut command_args = separator.map_or(&[][..], |index| &args[index + 1..]);
+    let mut parsed_options = Vec::new();
+    let mut i = 0;
+    while i < wrapper_args.len() {
+        let arg = &wrapper_args[i];
+        if !arg.starts_with('-') {
+            command_args = &args[i..];
+            break;
         }
+        let consumed = parse_option(wrapper_args, i, &mut wrapper_options)?;
+        if consumed == 0 {
+            return Err(format!("Unknown wrapper option: {arg}"));
+        }
+        parsed_options.push(&wrapper_args[i..i + consumed]);
+        i += consumed;
     }
 
-    // Validate options and apply defaults
+    let (next_isolation_args, nested_docker_env) =
+        resolve_isolation_stack(&mut wrapper_options, &parsed_options)?;
     if !wrapper_options.help {
         validate_options(&mut wrapper_options)?;
     }
 
     Ok(ParsedArgs {
         wrapper_options,
-        command: crate::isolation::build_command_string(&command_args),
-        raw_command: command_args,
+        command: crate::isolation::build_command_string(command_args),
+        raw_command: command_args.to_vec(),
+        next_isolation_args,
+        nested_docker_env,
     })
-}
-
-/// Parse wrapper arguments
-fn parse_wrapper_args(args: &[String], options: &mut WrapperOptions) -> Result<(), String> {
-    let mut i = 0;
-    while i < args.len() {
-        match parse_option(args, i, options)? {
-            0 => {
-                if args[i].starts_with('-') {
-                    return Err(format!("Unknown wrapper option: {}", args[i]));
-                }
-                if env::var("START_DEBUG").is_ok_and(|v| v == "1" || v == "true") {
-                    eprintln!("Unknown wrapper option: {}", args[i]);
-                }
-                i += 1;
-            }
-            consumed => {
-                i += consumed;
-            }
-        }
-    }
-    Ok(())
 }
 
 /// Parse a single option from args array
 /// Returns number of arguments consumed (0 if not recognized)
-fn parse_option(
+pub(crate) fn parse_option(
     args: &[String],
     index: usize,
     options: &mut WrapperOptions,
@@ -404,7 +377,7 @@ fn parse_option(
     // --isolated, --isolation, or -i
     if arg == "--isolated" || arg == "--isolation" || arg == "-i" {
         if index + 1 < args.len() && !args[index + 1].starts_with('-') {
-            options.isolated = Some(args[index + 1].to_lowercase());
+            options.isolated = Some(args[index + 1].clone());
             return Ok(2);
         } else {
             return Err(format!(
@@ -415,8 +388,11 @@ fn parse_option(
     }
 
     // --isolated=<value> or --isolation=<value>
-    if arg.starts_with("--isolated=") || arg.starts_with("--isolation=") {
-        options.isolated = Some(arg.split('=').nth(1).unwrap_or("").to_lowercase());
+    if let Some(value) = arg
+        .strip_prefix("--isolated=")
+        .or_else(|| arg.strip_prefix("--isolation="))
+    {
+        options.isolated = Some(value.to_owned());
         return Ok(1);
     }
 
@@ -443,8 +419,8 @@ fn parse_option(
     }
 
     // --session=<value>
-    if arg.starts_with("--session=") {
-        options.session = Some(arg.split('=').nth(1).unwrap_or("").to_string());
+    if let Some(value) = arg.strip_prefix("--session=") {
+        options.session = Some(value.to_owned());
         return Ok(1);
     }
 
@@ -459,8 +435,8 @@ fn parse_option(
     }
 
     // --image=<value>
-    if arg.starts_with("--image=") {
-        options.image = Some(arg.split('=').nth(1).unwrap_or("").to_string());
+    if let Some(value) = arg.strip_prefix("--image=") {
+        options.image = Some(value.to_owned());
         return Ok(1);
     }
 
@@ -576,8 +552,8 @@ fn parse_option(
     }
 
     // --endpoint=<value>
-    if arg.starts_with("--endpoint=") {
-        options.endpoint = Some(arg.split('=').nth(1).unwrap_or("").to_string());
+    if let Some(value) = arg.strip_prefix("--endpoint=") {
+        options.endpoint = Some(value.to_owned());
         return Ok(1);
     }
 
@@ -928,41 +904,18 @@ pub fn validate_options(options: &mut WrapperOptions) -> Result<(), String> {
 
 /// Generate a unique session name
 pub fn generate_session_name(prefix: Option<&str>) -> String {
-    use std::cell::RefCell;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    thread_local! {
-        static STATE: RefCell<u64> = RefCell::new(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos() as u64
-        );
-    }
-
-    fn next_random() -> u64 {
-        STATE.with(|state| {
-            let mut s = state.borrow_mut();
-            *s ^= *s << 13;
-            *s ^= *s >> 7;
-            *s ^= *s << 17;
-            *s
-        })
-    }
-
     let prefix = prefix.unwrap_or("start");
     let timestamp = chrono::Utc::now().timestamp_millis();
-    let random: String = (0..6)
-        .map(|_| {
-            let idx = (next_random() % 36) as u8;
-            if idx < 10 {
-                (b'0' + idx) as char
-            } else {
-                (b'a' + idx - 10) as char
-            }
-        })
-        .collect();
-    format!("{}-{}-{}", prefix, timestamp, random)
+    let alphabet = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    // The first 48 bits of a v4 UUID are random and exclude its version and variant.
+    let mut random = uuid::Uuid::new_v4().as_u128() >> 80;
+    let mut suffix = ['0'; 6];
+    for digit in suffix.iter_mut().rev() {
+        *digit = alphabet[(random % 36) as usize] as char;
+        random /= 36;
+    }
+    let suffix: String = suffix.into_iter().collect();
+    format!("{prefix}-{timestamp}-{suffix}")
 }
 
 /// Check if any isolation options are present

@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Compile the actual directory-constructor block under both cfg branches.
 // This tiny probe needs no Cargo target or cross-platform standard library.
 import assert from 'node:assert/strict';

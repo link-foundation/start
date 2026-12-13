@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Re-check transport failures and transient HTTP 429/5xx responses.

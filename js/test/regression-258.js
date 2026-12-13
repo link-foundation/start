@@ -10,29 +10,29 @@
  *
  * Replies come from receipts captured from the real Formal AI 0.355.29
  * runtime (test/fixtures/formal-ai/receipts-258.json, written by
- * experiments/issue-258/capture-receipts.cjs) for both tool contracts.
+ * experiments/issue-258/capture-receipts.mjs) for both tool contracts.
  */
-const { describe, it, expect, beforeAll, afterAll } = require('bun:test');
-const { spawnSync } = require('child_process');
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-const {
+import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
   EXIT,
   evaluateCommand,
   resolveBounds,
-} = require('../src/lib/formal-ai-policy');
-const {
+} from '../src/lib/formal-ai-policy.js';
+import {
   BASH_TOOL,
   createClient,
   offeredTools,
   parseCompletion,
   recognizeCapabilityGap,
-} = require('../src/lib/formal-ai-client');
-const { runFormalAiTask } = require('../src/lib/formal-ai');
-const { readFrame } = require('../src/lib/formal-ai-files');
-const { createFakeServer, edits } = require('./fixtures/formal-ai/replay.cjs');
-const {
+} from '../src/lib/formal-ai-client.js';
+import { runFormalAiTask } from '../src/lib/formal-ai.js';
+import { readFrame } from '../src/lib/formal-ai-files.js';
+import { createFakeServer, edits } from './fixtures/formal-ai/replay.js';
+import {
   CLI,
   cleanup,
   cliEnv,
@@ -44,7 +44,7 @@ const {
   sink,
   snapshot,
   tempDir,
-} = require('./fixtures/formal-ai/helpers.cjs');
+} from './fixtures/formal-ai/helpers.js';
 
 const posix = process.platform !== 'win32';
 /** The exact gap response of the issue. */

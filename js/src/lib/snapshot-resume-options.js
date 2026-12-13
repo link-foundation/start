@@ -172,7 +172,7 @@ function snapshotResumeSettings(options = {}) {
   };
 }
 
-module.exports = {
+export {
   FIELDS,
   createSnapshotOptionDefaults,
   parse,

@@ -1,20 +1,20 @@
 /** Screen-specific isolation helpers extracted from isolation.js */
 
-const { execSync, spawn, spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const {
+import { execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { launchIsolationClient } from './command-stream.js';
+import {
   ensureParentDirectory,
   getTempDir,
   wrapCommandWithLogFooter,
-} = require('./isolation-log-utils');
-const { toShellWords } = require('./shell-utils');
-const {
+} from './isolation-log-utils.js';
+import { toShellWords } from './shell-utils.js';
+import {
   hasInteractiveTerminal,
   restoreTerminalFrame,
   saveTerminalSettings,
-} = require('./interactive-terminal');
+} from './interactive-terminal.js';
 
 const setTimeout = globalThis.setTimeout;
 
@@ -159,6 +159,7 @@ function isScreenRunFinished(listed, exitCodeReady, unlistedPolls) {
  * @param {string|null} logPath - Log file to append to (optional)
  * @param {object|null} env - Extra environment, e.g. START_* (optional)
  * @param {boolean} managedCompletion - A session deadline controls completion
+ * @param {boolean} useCommandStream - Use command-stream to launch Screen
  * @returns {Promise<{success: boolean, sessionName: string, message: string, output: string, exitCode: number}>}
  */
 function runScreenWithLogCapture(
@@ -170,7 +171,8 @@ function runScreenWithLogCapture(
   isInteractiveShellCommand,
   logPath = null,
   env = null,
-  managedCompletion = false
+  managedCompletion = false,
+  useCommandStream = false
 ) {
   const { shell, shellArg } = shellInfo;
   const interactive = hasInteractiveTerminal();
@@ -366,58 +368,42 @@ function runScreenWithLogCapture(
       const screenEnv = { ...process.env, ...env };
       if (interactive) {
         const restoreSettings = saveTerminalSettings();
-        try {
-          // Screen handles resize directly. Restore the caller's settings
-          // independently of the client's terminal cleanup.
-          const child = spawn('screen', screenArgs, {
-            env: screenEnv,
-            stdio: 'inherit',
-          });
-          process.once('exit', restoreSettings);
-          let launchError;
-          child.once('error', (error) => {
-            launchError = error;
-          });
-          child.once('close', async (clientCode, signal) => {
+        // Screen handles resize directly. Restore the caller's terminal modes
+        // independently of the client's teardown.
+        process.once('exit', restoreSettings);
+        launchIsolationClient('screen', screenArgs, {
+          useCommandStream,
+          env: screenEnv,
+          interactive: true,
+        })
+          .then(async (clientCode) => {
             process.off('exit', restoreSettings);
             restoreSettings();
-            if (!launchError) {
-              await restoreTerminalFrame({
-                path: logFile,
-                start: logStartOffset,
-              });
-            }
-            const signalNumber = os.constants.signals[signal];
-            const exitCode = readExitCode(
-              clientCode ?? (signalNumber ? 128 + signalNumber : 1)
-            );
-            cleanupTempFiles();
-            resolve({
+            await restoreTerminalFrame({
+              path: logFile,
+              start: logStartOffset,
+            });
+            const exitCode = readExitCode(clientCode);
+            return {
               success: exitCode === 0,
               sessionName,
-              message:
-                launchError?.message ||
-                `Screen session "${sessionName}" exited with code ${exitCode}`,
+              message: `Screen session "${sessionName}" exited with code ${exitCode}`,
               exitCode,
-            });
-          });
-        } catch (error) {
-          cleanupTempFiles();
-          throw error;
-        }
+            };
+          })
+          .catch((error) => {
+            process.off('exit', restoreSettings);
+            restoreSettings();
+            return {
+              success: false,
+              sessionName,
+              message: error.message,
+              exitCode: 1,
+            };
+          })
+          .finally(cleanupTempFiles)
+          .then(resolve);
         return;
-      }
-
-      // Each detached GNU Screen server inherits START_* (issue #230).
-      const result = spawnSync('screen', screenArgs, {
-        stdio: 'inherit',
-        env: screenEnv,
-      });
-      if (result.error || result.status !== 0) {
-        cleanupTempFiles();
-        throw (
-          result.error || new Error(`screen exited with code ${result.status}`)
-        );
       }
 
       // Poll for session completion
@@ -484,8 +470,25 @@ function runScreenWithLogCapture(
         setTimeout(checkCompletion, checkInterval);
       };
 
-      // Start checking after a brief delay
-      setTimeout(checkCompletion, checkInterval);
+      // Each detached GNU Screen server inherits START_* (issue #230).
+      launchIsolationClient('screen', screenArgs, {
+        useCommandStream,
+        env: screenEnv,
+      })
+        .then((status) => {
+          if (status !== 0) {
+            throw new Error(`screen exited with code ${status}`);
+          }
+          setTimeout(checkCompletion, checkInterval);
+        })
+        .catch((error) => {
+          cleanupTempFiles();
+          resolve({
+            success: false,
+            sessionName,
+            message: `Failed to run in screen: ${error.message}`,
+          });
+        });
     } catch (err) {
       resolve({
         success: false,
@@ -501,7 +504,7 @@ function runScreenWithLogCapture(
  * The command itself prints the final footer through the terminal so screen writes it
  * after the command output in the same log stream.
  */
-function startDetachedScreenWithLogCapture(
+async function startDetachedScreenWithLogCapture(
   command,
   sessionName,
   shellInfo,
@@ -515,6 +518,7 @@ function startDetachedScreenWithLogCapture(
     wrapCommandWithUser,
     env = null,
     managedCompletion = false,
+    useCommandStream = false,
   } = options;
 
   const screenTempDir = getTempDir('isolation', 'screen');
@@ -564,18 +568,15 @@ function startDetachedScreenWithLogCapture(
   }
 
   try {
-    const result = spawnSync('screen', screenArgs, {
-      stdio: 'inherit',
+    const status = await launchIsolationClient('screen', screenArgs, {
+      useCommandStream,
       env: { ...process.env, ...env },
     });
-    if (result.error) {
-      throw result.error;
-    }
-    if (result.status !== 0) {
+    if (status !== 0) {
       return {
         success: false,
         sessionName,
-        message: `Failed to start screen session (exit code ${result.status})`,
+        message: `Failed to start screen session (exit code ${status})`,
       };
     }
   } catch (err) {
@@ -608,7 +609,7 @@ function resetScreenVersionCache() {
   screenVersionChecked = false;
 }
 
-module.exports = {
+export {
   SCREEN_UNLISTED_GRACE_POLLS,
   getScreenVersion,
   isScreenRunFinished,

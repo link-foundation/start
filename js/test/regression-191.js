@@ -1,16 +1,13 @@
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const {
-  ExecutionStore,
-  ExecutionRecord,
-} = require('../src/lib/execution-store');
-const { resumeExecution } = require('../src/lib/execution-resume');
-const { recoverKilledExecution } = require('../src/lib/execution-recovery');
-const { SessionState } = require('../src/lib/session-probe');
+import './setup/private-snapshot-lock.js';
+import { it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ExecutionStore, ExecutionRecord } from '../src/lib/execution-store.js';
+import { resumeExecution } from '../src/lib/execution-resume.js';
+import { recoverKilledExecution } from '../src/lib/execution-recovery.js';
+import { SessionState } from '../src/lib/session-probe.js';
 
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'memory-191-'));

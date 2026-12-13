@@ -1,23 +1,20 @@
 // Own the snapshot lock when run without the default preloads.
-require('./setup/private-snapshot-lock');
-const { it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { parseArgs } = require('../src/lib/args-parser');
-const {
-  resolveResourceOptions,
-} = require('../src/lib/docker-resource-options');
-const {
+import './setup/private-snapshot-lock.js';
+import { it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
+import { resolveResourceOptions } from '../src/lib/docker-resource-options.js';
+import {
   buildDockerRuntimeArgs,
   buildDockerRuntimeMetadata,
-} = require('../src/lib/docker-runtime-args');
-const {
-  ExecutionRecord,
-  ExecutionStore,
-} = require('../src/lib/execution-store');
-const { formatRecord } = require('../src/lib/status-formatter');
-const { resumeExecution } = require('../src/lib/execution-resume');
+} from '../src/lib/docker-runtime-args.js';
+import { ExecutionRecord, ExecutionStore } from '../src/lib/execution-store.js';
+import { formatRecord } from '../src/lib/status-formatter.js';
+import { resumeExecution } from '../src/lib/execution-resume.js';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
+import { prepareResumeResources } from '../src/lib/resume-resources.js';
 
 it('parses the reported command and forwards both limits to Docker', () => {
   for (const flag of [
@@ -128,9 +125,9 @@ it('forwards reservations through a nested Docker isolation level', () => {
     '--',
     'work',
   ]).wrapperOptions;
-  expect(
-    require('../src/lib/command-builder').buildNextLevelCommand(options, 'work')
-  ).toContain('--memory-reservation 64m');
+  expect(buildNextLevelCommand(options, 'work')).toContain(
+    '--memory-reservation 64m'
+  );
 });
 
 for (const mode of ['start', 'snapshot', 'missing', 'override', 'invalid']) {
@@ -241,7 +238,7 @@ for (const mode of ['start', 'snapshot', 'missing', 'override', 'invalid']) {
 
 it('refuses reservation overrides when resuming a non-Docker execution', () => {
   expect(() =>
-    require('../src/lib/resume-resources').prepareResumeResources(
+    prepareResumeResources(
       { options: { isolated: 'screen' } },
       { state: 'stopped' },
       { memoryReservation: '64m' }

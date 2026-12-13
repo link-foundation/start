@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Preflight credential check for release jobs.
@@ -9,11 +9,11 @@
  * and exits non-zero.
  *
  * Usage:
- *   node scripts/preflight-credentials.mjs --require gh-token
- *   node scripts/preflight-credentials.mjs --require npm-oidc
- *   node scripts/preflight-credentials.mjs --require crates-io
- *   node scripts/preflight-credentials.mjs --require crates-token
- *   node scripts/preflight-credentials.mjs --require gh-token --require npm-oidc
+ *   bun scripts/preflight-credentials.mjs --require gh-token
+ *   bun scripts/preflight-credentials.mjs --require npm-oidc
+ *   bun scripts/preflight-credentials.mjs --require crates-io
+ *   bun scripts/preflight-credentials.mjs --require crates-token
+ *   bun scripts/preflight-credentials.mjs --require gh-token --require npm-oidc
  *
  * Env (optional):
  *   PREFLIGHT_PACKAGE_NAME   Package name used for crates.io reachability test.

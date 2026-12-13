@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Experiment for Issue #96: Use screenrc-based logging instead of -Logfile or tee
  *
@@ -8,10 +8,10 @@
  * - No need for -L -Logfile flags or tee fallback
  */
 
-const { execSync, spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
+import { execSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));

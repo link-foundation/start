@@ -1,11 +1,11 @@
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const {
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import {
   isInteractiveShellCommand,
   isShellInvocationWithArgs,
   buildShellWithArgsCmdArgs,
   buildDisplayCommand,
-} = require('../src/lib/shell-utils');
+} from '../src/lib/shell-utils.js';
 
 describe('shell command semantics (#202)', () => {
   for (const operator of [';', '&&', '||', '|', '&', '>', '<', '\n']) {

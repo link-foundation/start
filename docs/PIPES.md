@@ -86,10 +86,10 @@ Use quotes when:
 
 ### Quote Types
 
-| Quote Type | Behavior           | Example                |
-| ---------- | ------------------ | ---------------------- |
-| `'single'` | Everything literal | `$ 'echo $HOME \| wc'` |
-| `"double"` | Variables expand   | `$ "echo $HOME \| wc"` |
+| Quote Type | When variables expand | Example                |
+| ---------- | --------------------- | ---------------------- |
+| `'single'` | In Start's shell      | `$ 'echo $HOME \| wc'` |
+| `"double"` | In the outer shell    | `$ "echo $HOME \| wc"` |
 
 ## Why This Matters
 
@@ -105,7 +105,7 @@ Without quotes or positioning:
    Command 1    Command 2
    ($ echo "hi")   (agent)
 
-   Result: agent receives $ output, not "hi"
+   Result: agent receives "hi" along with Start's command and status lines.
 ```
 
 The pipe `|` is a shell operator, so the shell splits the command at that point.
@@ -133,6 +133,10 @@ Alternative - Quoting:
 ```
 
 ## Examples
+
+`agent`, `processor`, and the other receiver names stand for commands that read
+stdin. The examples below use `config.json`, `file.txt`, and a Git worktree with
+changes as inputs.
 
 ### Basic Piping
 
@@ -163,7 +167,7 @@ $ 'cat file.txt | grep "error" | wc -l'
 # Variable expands before piping (shell handles it)
 echo "$HOME" | $ agent
 
-# Variable preserved literally (single quotes)
+# Variable expands in Start's shell
 $ 'echo $HOME | wc -c'
 ```
 
@@ -200,31 +204,29 @@ echo "analyze this" | $ agent --verbose --format json
 
 ### Problem: Quotes inside quotes
 
-**Symptom:** `$ 'echo "hello 'world'"'` causes errors.
+`$ 'echo "hello 'world'"'` prints `hello world`. The outer shell treats the
+single quotes as delimiters and removes them before Start receives the command.
 
-**Solutions:**
+Keep the apostrophes by using either of these forms.
 
 ```bash
 # Use double quotes with escaping
 $ "echo \"hello 'world'\""
 
 # Or mix quote styles
-echo "hello 'world'" | $ processor
+echo "hello 'world'" | $ cat
 ```
 
 ### Problem: Variables not expanding
 
-**Symptom:** `$ 'echo $HOME'` prints literal "$HOME".
-
-**Cause:** Single quotes prevent expansion.
-
-**Solutions:**
+Use double quotes around an argument to expand the variable in the outer
+shell. In a single-quoted pipeline passed to Start, Start's shell expands it.
 
 ```bash
-# Use double quotes (escape the pipe)
-$ "echo $HOME | wc -c"
+# Start's shell expands the variable inside the pipeline
+$ 'echo "$HOME" | wc -c'
 
-# Or pipe TO $ (variable expands in source command)
+# The outer shell expands the variable before piping to Start
 echo "$HOME" | $ wc -c
 ```
 

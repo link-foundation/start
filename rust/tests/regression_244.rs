@@ -91,8 +91,7 @@ fn init_is_rejected_without_docker_and_no_init_accepted() {
         let err = parse_args(&args(items)).unwrap_err();
         assert!(
             err.contains("--init option is only valid with --isolated docker"),
-            "{}",
-            err
+            "The error should explain that init requires Docker"
         );
     }
     let options = parse_args(&args(&["--no-init", "--", "ls"]))

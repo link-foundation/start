@@ -8,8 +8,8 @@
  * real one (a signal maps to 128+N like a direct run).
  */
 
-const { spawn } = require('child_process');
-const { resolveChildExitCode } = require('./exit-reason');
+import { spawn } from 'node:child_process';
+import { resolveChildExitCode } from './exit-reason.js';
 
 const { setTimeout, clearTimeout } = globalThis;
 
@@ -179,4 +179,4 @@ function formatRefusal(command, reason, cwd) {
   ].join('\n');
 }
 
-module.exports = { formatRefusal, formatToolResult, runTool };
+export { formatRefusal, formatToolResult, runTool };

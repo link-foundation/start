@@ -5,12 +5,19 @@
  * mounts, networks (issue #150) and resource limits (issue #176).
  */
 
-const { getDockerNetworks } = require('./docker-network-lifecycle');
-const {
+import { getDockerNetworks } from './docker-network-lifecycle.js';
+import {
   buildResourceLimitsStatusLine,
   normalizeResourceLimits,
-} = require('./docker-resource-limits');
-const { getOnKillResumeDelay } = require('./recovery-delay');
+} from './docker-resource-limits.js';
+import { getOnKillResumeDelay } from './recovery-delay.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import os, { tmpdir } from 'node:os';
+import { shellQuote } from './isolation-log-utils.js';
+import * as executionEnv from './execution-env.js';
+import { dockerLabels } from './docker-labels.js';
+import { limitsLogLine } from './docker-resource-options.js';
 
 const VALUE_OPTIONS = {
   '--cap-drop': 'capDrop',
@@ -79,10 +86,6 @@ function relayDockerEnvironment(entries) {
 
 // An existing tmux server does not inherit the invoking client's environment.
 function prepareNestedDockerEnvironment(command, shell, environment) {
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const os = require('node:os');
-  const { shellQuote } = require('./isolation-log-utils');
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'start-env-'));
   const file = path.join(directory, 'vars');
   const cleanup = () => fs.rmSync(directory, { recursive: true, force: true });
@@ -151,11 +154,7 @@ function prepareInlineEnvironment(options) {
     return { options, temporary: false, cleanup() {} };
   }
 
-  const fs = require('node:fs');
-  const path = require('node:path');
-  const directory = fs.mkdtempSync(
-    path.join(require('node:os').tmpdir(), 'start-env-')
-  );
+  const directory = fs.mkdtempSync(path.join(tmpdir(), 'start-env-'));
   const cleanup = () => fs.rmSync(directory, { recursive: true, force: true });
   const file = path.join(directory, 'vars');
   try {
@@ -325,13 +324,13 @@ function buildDockerRuntimeArgs(options = {}) {
     args.push('-e', `START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}`);
   }
   // Execution identity (issue #230); last, so a user `--env` cannot spoof it.
-  const executionEnv = require('./execution-env');
+
   for (const envVar of executionEnv.executionEnvAssignments(
     executionEnv.executionEnvFromOptions(options)
   )) {
     args.push('-e', envVar);
   }
-  for (const label of require('./docker-labels').dockerLabels(options)) {
+  for (const label of dockerLabels(options)) {
     args.push('--label', label);
   }
   for (const volume of options.volumes || []) {
@@ -410,9 +409,7 @@ function buildDockerRuntimeStatusLines(options = {}) {
   if (limitsLine) {
     lines.push(limitsLine);
   }
-  const limitsSummary = require('./docker-resource-options').limitsLogLine(
-    options
-  );
+  const limitsSummary = limitsLogLine(options);
   if (limitsSummary) {
     lines.push(limitsSummary);
   }
@@ -473,7 +470,7 @@ function buildDockerRuntimeMetadata(options = {}) {
   };
 }
 
-module.exports = {
+export {
   parse,
   validate,
   dockerSettingArgs,

@@ -16,10 +16,10 @@
  * digest does not match the current content is ignored and replaced.
  */
 
-const fs = require('fs');
-const crypto = require('crypto');
-const { isDeepStrictEqual } = require('util');
-const { atomicWrite } = require('./atomic-write');
+import fs from 'node:fs';
+import crypto from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
+import { atomicWrite } from './atomic-write.js';
 
 /** Format tag of the JSON copy; a different tag is ignored. */
 const DECODED_COPY_FORMAT = 'start-command-decoded-store-js-1';
@@ -133,7 +133,7 @@ function forgetDecodedStore(filePath) {
   }
 }
 
-module.exports = {
+export {
   DECODED_COPY_FORMAT,
   decodeCount,
   decodeStoreContent,

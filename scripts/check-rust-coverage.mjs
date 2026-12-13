@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Parse a cargo-tarpaulin log and enforce a minimum line coverage.
@@ -15,7 +15,7 @@
  * Parsing lives here, mirroring `check-js-coverage.mjs`, so each outcome has
  * its own unit-tested message.
  *
- * Usage: node scripts/check-rust-coverage.mjs <tarpaulin.log> [--threshold 50]
+ * Usage: bun scripts/check-rust-coverage.mjs <tarpaulin.log> [--threshold 80]
  */
 
 import { readFileSync } from 'fs';
@@ -76,7 +76,7 @@ export function checkCoverage(log, threshold) {
 
 function parseArgs(argv) {
   let file = null;
-  let threshold = 50;
+  let threshold = 80;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--threshold' && argv[i + 1]) {
       threshold = Number.parseFloat(argv[i + 1]);
@@ -92,7 +92,7 @@ function main() {
   const { file, threshold } = parseArgs(process.argv.slice(2));
   if (!file) {
     console.error(
-      'Usage: node scripts/check-rust-coverage.mjs <tarpaulin.log> [--threshold 50]'
+      'Usage: bun scripts/check-rust-coverage.mjs <tarpaulin.log> [--threshold 80]'
     );
     process.exit(2);
   }

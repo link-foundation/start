@@ -213,6 +213,9 @@ describe('workflow lines', () => {
       ['npm', 'a', '1.0.0'],
       ['npm', '@s/b', '2.0.0'],
     ]);
+    expect(kinds('run: bunx --bun secretlint@14.1.0 **/*')).toEqual([
+      ['npm', 'secretlint', '14.1.0'],
+    ]);
     expect(kinds('python -m pip install --user pyflakes==4.0.3')).toEqual([
       ['pypi', 'pyflakes', '4.0.3'],
     ]);

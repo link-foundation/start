@@ -6,36 +6,36 @@
  * stacked launches, and changes neither exit codes nor OOM evidence.
  */
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { parseArgs } = require('../src/lib/args-parser');
-const {
+import './setup/private-snapshot-lock.js';
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs, validateOptions } from '../src/lib/args-parser.js';
+import {
   DOCKER_INIT_ENV,
   dockerInitFromEnv,
-  validate: validateDockerInitOption,
-} = require('../src/lib/docker-init-option');
-const {
+  validate as validateDockerInitOption,
+} from '../src/lib/docker-init-option.js';
+import {
   buildDockerRuntimeArgs,
   buildDockerRuntimeStatusLines,
   buildDockerRuntimeMetadata,
-} = require('../src/lib/docker-runtime-args');
-const {
+} from '../src/lib/docker-runtime-args.js';
+import {
   buildLaunchOptions,
   buildResumePlan,
-} = require('../src/lib/execution-resume');
-const { SessionState } = require('../src/lib/session-probe');
-const { buildNextLevelCommand } = require('../src/lib/command-builder');
-const {
+} from '../src/lib/execution-resume.js';
+import { SessionState } from '../src/lib/session-probe.js';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
+import {
   parseIsolationMetadata,
   generateIsolationLines,
-} = require('../src/lib/output-blocks');
-const { canRunLinuxDockerImages } = require('../src/lib/isolation');
+} from '../src/lib/output-blocks.js';
+import { canRunLinuxDockerImages } from '../src/lib/isolation.js';
 
-const CLI = path.join(__dirname, '../src/bin/cli.js');
+const CLI = path.join(import.meta.dirname, '../src/bin/cli.js');
 const IMAGE = 'alpine:3.23';
 
 function parse(args, env = {}) {
@@ -105,7 +105,6 @@ describe('issue #244: parsing --init / --no-init', () => {
   });
 
   it('validates again without changing the result', () => {
-    const { validateOptions } = require('../src/lib/args-parser');
     const env = { [DOCKER_INIT_ENV]: '1' };
     for (const args of [
       ['--', 'ls'],

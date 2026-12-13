@@ -48,8 +48,8 @@ only a small command script. The assertion fails before the change and passes
 after it:
 
 ```sh
-node experiments/issue-198-resume-reproduction.js --baseline=540267911984ff07ef53a8f672d4d392d6586de9
-node experiments/issue-198-resume-reproduction.js
+bun experiments/issue-198-resume-reproduction.js --baseline=540267911984ff07ef53a8f672d4d392d6586de9
+bun experiments/issue-198-resume-reproduction.js
 ```
 
 [Before](data/reproduction-before.txt) and [after](data/reproduction-after.txt)

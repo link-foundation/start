@@ -4,13 +4,14 @@
  * Tests pure functions: parseGitUrl and handleFailure early-exit behavior
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execFileSync } = require('child_process');
-const { parseGitUrl, handleFailure } = require('../src/lib/failure-handler');
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { parseGitUrl, handleFailure } from '../src/lib/failure-handler.js';
+import { installGlobalPackage } from './fixtures/bun-global-package.mjs';
 
 /**
  * Run `createIssue` in a child process whose PATH starts with a fake `gh`
@@ -34,9 +35,10 @@ function createIssueWithFakeGh(fullCommand) {
     );
     fs.chmodSync(ghPath, 0o755);
 
-    const modulePath = require.resolve('../src/lib/failure-handler');
+    const modulePath = new URL('../src/lib/failure-handler.js', import.meta.url)
+      .href;
     const script = `
-      const { createIssue } = require(${JSON.stringify(modulePath)});
+      const { createIssue } = (await import(${JSON.stringify(modulePath)}));
       const repo = { owner: 'owner', repo: 'repo', url: 'https://github.com/owner/repo' };
       process.stdout.write(
         String(createIssue(repo, ${JSON.stringify(fullCommand)}, 1, null))
@@ -57,7 +59,126 @@ function createIssueWithFakeGh(fullCommand) {
 }
 
 describe('failure-handler', () => {
+  describe('detectRepository', () => {
+    it('finds offline metadata for a global Bun executable shim', () => {
+      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'bun global '));
+      try {
+        const binDir = installGlobalPackage(directory);
+        const command =
+          process.platform === 'win32'
+            ? 'start-package-probe'
+            : 'start-package-probe.exe';
+        const source = new URL(
+          '../src/lib/failure-handler.js',
+          import.meta.url
+        );
+        const detected = execFileSync(
+          process.execPath,
+          [
+            '-e',
+            `import { detectRepository } from ${JSON.stringify(source.href)};
+            console.log(JSON.stringify(detectRepository(${JSON.stringify(command)})));`,
+          ],
+          {
+            encoding: 'utf8',
+            cwd: directory,
+            env: {
+              ...process.env,
+              PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
+            },
+          }
+        );
+        assert.deepStrictEqual(JSON.parse(detected), {
+          owner: 'example',
+          repo: 'tool.js',
+          url: 'https://github.com/example/tool.js',
+        });
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    for (const manager of ['manifest', 'bun', 'npm']) {
+      it.skipIf(process.platform === 'win32')(
+        `finds the repository from ${manager} metadata for a scoped command`,
+        () => {
+          const dir = fs.mkdtempSync(
+            path.join(os.tmpdir(), 'failure-package-')
+          );
+          try {
+            const install = path.join(dir, 'node_modules', '@test', 'tool');
+            fs.mkdirSync(install, { recursive: true });
+            const command = path.join(install, 'cli.js');
+            fs.writeFileSync(command, '');
+            const tool = (name, script) =>
+              fs.writeFileSync(path.join(dir, name), `#!/bin/sh\n${script}\n`, {
+                mode: 0o700,
+              });
+            tool('which', 'printf "%s\\n" "$START_FIXTURE_COMMAND"');
+            const url = `https://github.com/example/${manager}`;
+            if (manager === 'manifest') {
+              fs.writeFileSync(
+                path.join(install, 'package.json'),
+                JSON.stringify({ repository: { url } })
+              );
+            } else if (manager === 'bun') {
+              tool(
+                'bun',
+                `[ "$#" -eq 4 ] && [ "$*" = "info @test/tool bugs.url --json" ] || exit 1
+printf '%s\\n' '"${url}/issues"'`
+              );
+            } else {
+              tool(
+                'npm',
+                `[ "$#" -eq 3 ] && [ "$*" = "view @test/tool repository.url" ] || exit 1
+printf '%s\\n' '${url}'`
+              );
+            }
+            const source = new URL(
+              '../src/lib/failure-handler.js',
+              import.meta.url
+            );
+            const detected = execFileSync(
+              process.execPath,
+              [
+                '-e',
+                `import { detectRepository } from ${JSON.stringify(source.href)};
+                console.log(JSON.stringify(detectRepository('tool')));`,
+              ],
+              {
+                encoding: 'utf8',
+                env: {
+                  ...process.env,
+                  PATH: dir,
+                  START_FIXTURE_COMMAND: command,
+                },
+              }
+            );
+            assert.deepStrictEqual(JSON.parse(detected), {
+              owner: 'example',
+              repo: manager,
+              url,
+            });
+          } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+          }
+        }
+      );
+    }
+  });
+
   describe('parseGitUrl', () => {
+    it('keeps dots that are part of the repository name', () => {
+      assert.deepStrictEqual(
+        parseGitUrl('git+https://github.com/example/tool.js.git'),
+        {
+          owner: 'example',
+          repo: 'tool.js',
+          url: 'https://github.com/example/tool.js',
+        }
+      );
+    });
+
     it('should parse HTTPS GitHub URL', () => {
       const result = parseGitUrl('https://github.com/owner/my-repo');
       assert.ok(result !== null);

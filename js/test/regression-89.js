@@ -20,8 +20,15 @@
  * Reference: https://github.com/link-foundation/start/issues/89
  */
 
-const { describe, it, beforeEach, afterEach } = require('node:test');
-const assert = require('assert');
+import { describe, it, beforeEach, afterEach } from 'bun:test';
+import assert from 'node:assert';
+import {
+  createVirtualCommandBlock,
+  createVirtualCommandResult,
+  createFinishBlock,
+} from '../src/lib/output-blocks.js';
+import fs from 'node:fs';
+import path from 'node:path';
 
 describe('Virtual docker pull output before Docker error (issue #89)', () => {
   // Capture console output for testing
@@ -51,10 +58,6 @@ describe('Virtual docker pull output before Docker error (issue #89)', () => {
     // We mock isCommandAvailable to simulate Docker not being installed.
 
     // Use the output-blocks module to understand what the virtual command should look like
-    const {
-      createVirtualCommandBlock,
-      createVirtualCommandResult,
-    } = require('../src/lib/output-blocks');
 
     const image = 'konard/sandbox';
     const expectedCommandLine = createVirtualCommandBlock(
@@ -80,11 +83,6 @@ describe('Virtual docker pull output before Docker error (issue #89)', () => {
     // The virtual command line ("$ docker pull ...") must appear BEFORE the error message.
     // The failure marker (✗) and timeline separator (│) come AFTER the error,
     // as part of the finish block (not printed by runInDocker itself).
-
-    const {
-      createVirtualCommandBlock,
-      createFinishBlock,
-    } = require('../src/lib/output-blocks');
 
     // Simulate what the full output should look like
     const image = 'konard/sandbox';
@@ -141,8 +139,6 @@ describe('Virtual docker pull output before Docker error (issue #89)', () => {
   });
 
   it('should output "$ docker pull <image>" in the correct format ($ prefix, no extra prefix)', () => {
-    const { createVirtualCommandBlock } = require('../src/lib/output-blocks');
-
     const image = 'alpine:latest';
     const block = createVirtualCommandBlock(`docker pull ${image}`);
 
@@ -171,10 +167,9 @@ describe('runInDocker virtual pull output contract (issue #89)', () => {
 
   it('runInDocker should output docker pull command but NOT ✗/│ markers before returning (issue #89)', () => {
     // Read the Docker runner source to verify the fix is present.
-    const fs = require('fs');
-    const path = require('path');
+
     const isolationSrc = fs.readFileSync(
-      path.join(__dirname, '../src/lib/docker-isolation.js'),
+      path.join(import.meta.dirname, '../src/lib/docker-isolation.js'),
       'utf8'
     );
 

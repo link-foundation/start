@@ -4,25 +4,22 @@
  * --append-attempt is given, which keeps the record and appends the new
  * attempt to the same log.
  */
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { parseArgs } = require('../src/lib/args-parser');
-const {
-  ExecutionStore,
-  ExecutionRecord,
-} = require('../src/lib/execution-store');
-const {
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
+import { ExecutionStore, ExecutionRecord } from '../src/lib/execution-store.js';
+import {
   LaunchRefusedError,
   alreadyExistsMessage,
   claimLaunch,
   mergeAppendedAttempt,
   preflightLaunch,
-} = require('../src/lib/launch-identity');
+} from '../src/lib/launch-identity.js';
 
-const CLI = path.join(__dirname, '../src/bin/cli.js');
+const CLI = path.join(import.meta.dirname, '../src/bin/cli.js');
 const UUID = '22900000-0000-4000-8000-000000000229';
 
 function sandbox() {

@@ -256,11 +256,14 @@ fn read_only_checks_protect_main_and_the_gated_rust_stage() {
             );
             assert_eq!(
                 concurrency_key(&job.body, "cancel-in-progress").as_deref(),
-                Some(if name == "rust.yml" || job.name == "rust-stage" {
-                    "false"
-                } else {
-                    "${{ github.ref != 'refs/heads/main' }}"
-                }),
+                Some(
+                    if name == "rust.yml" || matches!(job.name.as_str(), "rust-stage" | "rust-main")
+                    {
+                        "false"
+                    } else {
+                        "${{ github.ref != 'refs/heads/main' }}"
+                    }
+                ),
                 "{name}: checks must preserve main and the gated Rust stage: {}",
                 job.name
             );
@@ -272,7 +275,7 @@ fn read_only_checks_protect_main_and_the_gated_rust_stage() {
 fn uses_not_cancelled_rather_than_always_outside_the_status_job() {
     for name in list_workflows() {
         for job in parse_jobs(&read_workflow(&name)) {
-            if job.name == "pipeline-status" || job.name == "rust-stage" {
+            if job.name == "pipeline-status" {
                 continue;
             }
             assert!(
@@ -299,7 +302,10 @@ fn aggregates_every_job_into_a_pipeline_status_gate() {
         let needs = parse_needs(&status.body)
             .unwrap_or_else(|| panic!("{name}: pipeline-status has no needs"));
         for job in &jobs {
-            if job.name == "pipeline-status" || job.name == "rust-stage" {
+            if matches!(
+                job.name.as_str(),
+                "pipeline-status" | "rust-stage" | "rust-main"
+            ) {
                 continue;
             }
             assert!(
@@ -413,6 +419,17 @@ fn security_workflow_scans_code_dependencies_and_secrets() {
         security.contains("dependency-review-action"),
         "no dependency review"
     );
+    let dependency_review = parse_jobs(&security)
+        .into_iter()
+        .find(|job| job.name == "dependency-review")
+        .expect("security.yml has no dependency-review job");
+    assert_eq!(
+        job_key(&dependency_review.body, "if").as_deref(),
+        Some(
+            "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+        )
+    );
+    assert!(dependency_review.body.contains("Enable Dependency graph"));
     assert!(security.contains("secretlint"), "no secret scanning");
     for language in ["javascript-typescript", "actions"] {
         assert!(
@@ -636,8 +653,8 @@ fn audits_both_dependency_graphs_for_advisories() {
         "cargo-audit job must run cargo audit"
     );
     assert!(
-        security.contains("npm audit"),
-        "npm-audit job must run npm audit"
+        security.contains("bun audit"),
+        "npm-audit job must audit the Bun lockfile"
     );
 }
 
@@ -680,6 +697,19 @@ fn scopes_codeql_to_this_projects_own_code() {
             .lines()
             .any(|line| line.trim_end() == "  - dev/log" || line.trim_end() == "- dev/log"),
         "{config_path} must exclude dev/log"
+    );
+}
+
+#[test]
+fn uses_the_same_codeql_analysis_categories_on_pull_requests_and_main() {
+    let security = read_workflow("security.yml");
+    let codeql = parse_jobs(&security)
+        .into_iter()
+        .find(|job| job.name == "codeql")
+        .expect("security.yml has no codeql job");
+    assert_eq!(
+        job_key_at(&codeql.body, "category", 10).as_deref(),
+        Some(".github/workflows/security.yml:codeql/language:${{ matrix.language }}")
     );
 }
 
@@ -729,7 +759,9 @@ fn rust_coverage_reports_a_failed_test_as_a_failed_test() {
         .find(|job| job.name == "coverage")
         .expect("rust.yml has no coverage job");
     assert!(coverage.body.contains("set -o pipefail"));
-    assert!(coverage.body.contains("scripts/check-rust-coverage.mjs"));
+    assert!(coverage
+        .body
+        .contains("scripts/check-rust-coverage.mjs coverage/tarpaulin.log --threshold 80"));
     assert!(
         !coverage.body.contains("grep -oP"),
         "parse tarpaulin output through the tested helper"

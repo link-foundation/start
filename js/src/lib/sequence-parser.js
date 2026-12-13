@@ -1,15 +1,14 @@
 /**
  * Sequence Parser for Isolation Stacking
  *
- * Parses space-separated sequences with underscore placeholders for
- * distributing options across isolation levels.
- *
- * Based on Links Notation conventions (https://github.com/link-foundation/links-notation)
+ * Reads flat Links Notation groups and legacy whitespace-separated options.
  */
 
+import { Parser, quoteReference } from 'links-notation';
+
 /**
- * Parse a space-separated sequence with underscore placeholders
- * @param {string} value - Space-separated values (e.g., "screen ssh docker")
+ * Parse a sequence with underscore placeholders.
+ * @param {string} value - A flat Links Notation group or legacy sequence
  * @returns {(string|null)[]} Array of values, with null for underscore placeholders
  */
 function parseSequence(value) {
@@ -22,24 +21,121 @@ function parseSequence(value) {
     return [];
   }
 
-  // Split by whitespace
-  const parts = trimmed.split(/\s+/);
+  if (trimmed.startsWith('(')) {
+    try {
+      const links = new Parser({ maxDepth: 8 }).parse(trimmed);
+      if (links.length === 1 && links[0].id === null) {
+        const { values } = links[0];
+        if (values.every(({ id, values }) => id && values.length === 0)) {
+          return values.map(({ id }) => (id === '_' ? null : id));
+        }
+      }
+    } catch {
+      // The CLI reports invalid groups without exposing raw parser input.
+    }
+    return [];
+  }
 
-  // Convert underscores to null (placeholder)
-  return parts.map((v) => (v === '_' ? null : v));
+  // Keep old bare tokens such as node:20 and user@[::1]:22 intact.
+  return trimmed.split(/\s+/).map((value) => (value === '_' ? null : value));
+}
+
+function parseStackValues(value) {
+  const values = parseSequence(value);
+  if (values.length === 0 && value.trimStart().startsWith('(')) {
+    throw new Error('Expected a non-empty, flat Links Notation sequence');
+  }
+  return values;
+}
+
+/**
+ * Parse --isolated value, handling both single values and sequences
+ * @param {string} value - Isolation value (e.g., "docker" or "screen ssh docker")
+ * @param {object} options - Options object to populate
+ */
+function parseIsolatedValue(value, options) {
+  if (isSequence(value)) {
+    // Explicit group or legacy multi-value sequence
+    const backends = parseStackValues(value).map((v) =>
+      v ? v.toLowerCase() : null
+    );
+    if (value.trimStart().startsWith('(') && backends.includes(null)) {
+      throw new Error(
+        'Links Notation isolation sequences require a backend at every level'
+      );
+    }
+    options.isolatedStack = backends;
+    options.isolated = backends[0]; // Current level
+  } else {
+    // Single value (backward compatible)
+    const backend = value.toLowerCase();
+    options.isolated = backend;
+    options.isolatedStack = [backend];
+  }
+}
+
+/**
+ * Parse --image value, handling both single values and sequences
+ * @param {string} value - Image value (e.g., "ubuntu:22.04" or "_ _ ubuntu:22.04")
+ * @param {object} options - Options object to populate
+ */
+function parseImageValue(value, options) {
+  if (isSequence(value)) {
+    // Positional sequence with placeholders
+    const images = parseStackValues(value);
+    options.imageStack = images;
+    options.image = images[0]; // Current level
+  } else {
+    // Single value - will be distributed later during validation
+    options.image = value;
+    options.imageStack = null; // Will be populated during validation
+  }
+}
+
+/**
+ * Parse --endpoint value, handling both single values and sequences
+ * @param {string} value - Endpoint value (e.g., "user@host" or "_ user@host1 _ user@host2")
+ * @param {object} options - Options object to populate
+ */
+function parseEndpointValue(value, options) {
+  if (isSequence(value)) {
+    // Positional sequence with placeholders
+    const endpoints = parseStackValues(value);
+    options.endpointStack = endpoints;
+    options.endpoint = endpoints[0]; // Current level
+  } else {
+    // Single value - will be distributed later during validation
+    options.endpoint = value;
+    options.endpointStack = null; // Will be populated during validation
+  }
+}
+
+function parseSessionValue(value, options) {
+  options.sessionStack = value.trimStart().startsWith('(')
+    ? parseStackValues(value)
+    : null;
+  options.session = options.sessionStack ? options.sessionStack[0] : value;
 }
 
 /**
  * Format a sequence array back to a string
  * @param {(string|null)[]} sequence - Array of values with nulls for placeholders
- * @returns {string} Space-separated string with underscores for nulls
+ * @param {boolean} group - Always format as a Links Notation group
+ * @returns {string} Sequence with underscores for nulls
  */
-function formatSequence(sequence) {
+function formatSequence(sequence, group = false) {
   if (!Array.isArray(sequence) || sequence.length === 0) {
     return '';
   }
 
-  return sequence.map((v) => (v === null ? '_' : v)).join(' ');
+  const values = sequence.map((value) => value ?? '_');
+  if (
+    group ||
+    values.some((value) => /\s/.test(value) || value.startsWith('('))
+  ) {
+    return `(${values.map((value) => quoteReference(value)).join(' ')})`;
+  }
+  return values.join(' ');
 }
 
 /**
@@ -55,12 +151,15 @@ function shiftSequence(sequence) {
 }
 
 /**
- * Check if a string represents a multi-value sequence (contains spaces)
+ * Check if a string uses sequence syntax.
  * @param {string} value - Value to check
- * @returns {boolean} True if contains spaces (multi-value)
+ * @returns {boolean} True for an explicit group or a legacy whitespace-separated value
  */
 function isSequence(value) {
-  return typeof value === 'string' && value.includes(' ');
+  return (
+    typeof value === 'string' &&
+    (value.trimStart().startsWith('(') || /\s/.test(value))
+  );
 }
 
 /**
@@ -218,8 +317,12 @@ function formatIsolationChain(stack, options = {}) {
     .join(' → ');
 }
 
-module.exports = {
+export {
   parseSequence,
+  parseEndpointValue,
+  parseImageValue,
+  parseIsolatedValue,
+  parseSessionValue,
   formatSequence,
   shiftSequence,
   isSequence,

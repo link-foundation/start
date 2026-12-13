@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Check broken links against the Wayback Machine (web.archive.org)
@@ -10,7 +10,7 @@
  * - Links that have no web archive version (clearly marked as unrecoverable)
  *
  * Usage:
- *   node scripts/check-web-archive.mjs
+ *   bun scripts/check-web-archive.mjs
  *
  * Environment variables:
  *   - LYCHEE_OUTPUT: Path to lychee markdown output file (default: lychee/out.md)

@@ -7,7 +7,7 @@
  *
  * Both only apply when a command is launched, not to the query modes.
  */
-const { activeQueryModes } = require('./args-parser-queries');
+import { activeQueryModes } from './args-parser-queries.js';
 
 function createLaunchIdentityOptionDefaults() {
   return {
@@ -74,8 +74,4 @@ function validate(options) {
   }
 }
 
-module.exports = {
-  createLaunchIdentityOptionDefaults,
-  parse,
-  validate,
-};
+export { createLaunchIdentityOptionDefaults, parse, validate };

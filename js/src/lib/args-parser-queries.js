@@ -375,7 +375,7 @@ function validateQueryOptions(options) {
   }
 }
 
-module.exports = {
+export {
   VALID_OUTPUT_FORMATS,
   activeQueryModes,
   createQueryOptionDefaults,

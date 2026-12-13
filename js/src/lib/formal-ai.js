@@ -16,10 +16,10 @@
  * ends `incomplete` with the original failure and its exit status.
  */
 
-const policy = require('./formal-ai-policy');
-const { formatToolResult, runTool } = require('./formal-ai-tool');
-const files = require('./formal-ai-files');
-const { recognizeCapabilityGap } = require('./formal-ai-client');
+import * as policy from './formal-ai-policy.js';
+import { formatToolResult, runTool } from './formal-ai-tool.js';
+import * as files from './formal-ai-files.js';
+import { recognizeCapabilityGap } from './formal-ai-client.js';
 
 const { EXIT } = policy;
 const PREVIEW_CHARS = 2000;
@@ -642,4 +642,4 @@ async function runBashCall({
   };
 }
 
-module.exports = { SIGNAL_EXIT, describeEffects, runFormalAiTask };
+export { SIGNAL_EXIT, describeEffects, runFormalAiTask };

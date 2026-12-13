@@ -17,17 +17,17 @@
  * Reference: https://github.com/link-foundation/start/issues/138
  */
 
-const { describe, it, beforeEach, afterEach } = require('node:test');
-const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
+import { describe, it, beforeEach, afterEach } from 'bun:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   dockerPullImage,
   dockerImageExists,
   isDockerAvailable,
-} = require('../src/lib/docker-utils');
+} from '../src/lib/docker-utils.js';
+import { execSync } from 'node:child_process';
 
 function makeTempLog() {
   const logPath = path.join(
@@ -108,7 +108,7 @@ describe('docker pull is recorded in the session log (issue #138)', () => {
     // Use a tiny image and force a real pull by removing it first.
     const image = 'hello-world:latest';
     try {
-      require('child_process').execSync(`docker rmi ${image}`, {
+      execSync(`docker rmi ${image}`, {
         stdio: ['pipe', 'pipe', 'pipe'],
       });
     } catch {
@@ -167,7 +167,7 @@ describe('docker pull is recorded in the session log (issue #138)', () => {
 describe('runInDocker threads logPath into dockerPullImage (issue #138)', () => {
   it('source passes options.logPath to dockerPullImage', () => {
     const isolationSrc = fs.readFileSync(
-      path.join(__dirname, '../src/lib/docker-isolation.js'),
+      path.join(import.meta.dirname, '../src/lib/docker-isolation.js'),
       'utf8'
     );
     assert.ok(
@@ -180,7 +180,7 @@ describe('runInDocker threads logPath into dockerPullImage (issue #138)', () => 
 
   it('dockerPullImage tees output and writes prep markers in source', () => {
     const dockerUtilsSrc = fs.readFileSync(
-      path.join(__dirname, '../src/lib/docker-utils.js'),
+      path.join(import.meta.dirname, '../src/lib/docker-utils.js'),
       'utf8'
     );
     assert.ok(

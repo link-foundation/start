@@ -10,7 +10,7 @@ use start_command::exit_evidence::{
     collect, daemon_restart_api_evidence, evidence_json, from_log, DAEMON_RESTART,
     DAEMON_RESTART_API, MAIN_OOM,
 };
-use start_command::exit_reason::resolve_exit_reason;
+use start_command::exit_reason::{resolve_exit_reason, resolve_exit_reason_with_stop};
 use start_command::{CommandRunOutput, CommandRunner};
 use std::cell::RefCell;
 use std::sync::Mutex;
@@ -19,6 +19,21 @@ static ENV: Mutex<()> = Mutex::new(());
 const FINISHED: &str = "2026-10-21T10:05:00.123456789Z";
 const UNAVAILABLE: &str =
     "Exit evidence: unavailable (no attributed exit-time OOM or daemon restart evidence)";
+
+#[test]
+fn a_recorded_stop_outweighs_coincident_container_exits() {
+    let requested = Some("2026-10-21T10:04:59Z");
+    for (marker, expected) in [
+        (DAEMON_RESTART_API, "stopped by request (SIGKILL)"),
+        (DAEMON_RESTART, "killed (docker daemon restart)"),
+    ] {
+        assert_eq!(
+            resolve_exit_reason_with_stop(Some(137), Some(marker), requested, Some(FINISHED))
+                .as_deref(),
+            Some(expected)
+        );
+    }
+}
 
 fn task() -> String {
     "a".repeat(64)

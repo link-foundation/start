@@ -37,6 +37,18 @@ Hello World
 │ session   <uuid>
 ```
 
+## Pipelines
+
+Pass data into the wrapped command or quote the whole pipeline:
+
+```bash
+printf 'from stdin\n' | $ cat
+$ 'printf "%s\n" "quoted pipeline" | cat'
+```
+
+In the first example, the command output between the timeline blocks is
+`from stdin`. In the second, it is `quoted pipeline`.
+
 ## Docker Isolation
 
 Use the default OS-matched image when you only need a shell-compatible
@@ -60,9 +72,9 @@ Use the full box when the command needs multiple language runtimes:
 $ --isolated docker --image ghcr.io/link-foundation/box:latest -- bash -lc 'node --version && python --version && rustc --version'
 ```
 
-`box-dind` images contain a Docker daemon, but they need elevated Docker runtime
-configuration. Use plain Docker for those containers unless `start-command`
-gains Docker runtime flag support.
+`box-dind` images contain a Docker daemon and require elevated Docker runtime
+permissions. See [the Docker-in-Docker example](../README.md#process-isolation)
+for the `--privileged` option.
 
 ## Execution Store Query
 
@@ -70,5 +82,25 @@ gains Docker runtime flag support.
 $ --list --output-format json
 ```
 
-The exact output depends on the local execution store, so the documentation
-check verifies parser compatibility rather than a fixed output body.
+An empty execution store returns:
+
+```json
+{ "count": 0, "executions": [] }
+```
+
+The documentation check creates an isolated store, runs a command, and verifies
+that the resulting record is available in JSON and Links Notation.
+
+## Runtime Prerequisites
+
+Run the Docker examples with `--docker-default-image`, `--docker-box-js`,
+`--docker-box` (both Box images), or `--docker-resource-controls` on a host with
+Docker and the required images or resource controllers. On Linux, run
+`--isolation-lifecycle` with Screen, tmux, and Docker to check cleanup and
+`--keep-alive`. Run `--named-screen-status` to check the execution record
+before and after a named Screen command exits. With a qualified
+runtime configured as described in
+[Formal AI mode](formal-ai.md), `--formal-ai-list` runs the documented listing
+example, compares it with `ls -1A`, and verifies that the fixture is unchanged.
+Pass `--implementation all` and `--rust-binary /path/to/start` to check both
+editions with the same prerequisites.

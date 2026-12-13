@@ -5,41 +5,29 @@
  * (formerly called "status spine" format)
  */
 
-const { describe, it, expect } = require('bun:test');
-
-const {
-  // Timeline format exports (new names)
+import { describe, it, expect } from 'bun:test';
+import {
   TIMELINE_MARKER,
   createTimelineLine,
   createEmptyTimelineLine,
-
-  // Deprecated aliases (for backward compatibility)
   SPINE,
   createSpineLine,
   createEmptySpineLine,
-
-  // Common exports
   SUCCESS_MARKER,
   FAILURE_MARKER,
   createCommandLine,
   getResultMarker,
   parseIsolationMetadata,
   generateIsolationLines,
-
-  // Virtual command API
   createVirtualCommandBlock,
   createVirtualCommandResult,
   createTimelineSeparator,
-
-  // Main block functions
   createStartBlock,
   createFinishBlock,
   formatDuration,
-
-  // Links notation utilities
   escapeForLinksNotation,
   formatAsNestedLinksNotation,
-} = require('../src/lib/output-blocks');
+} from '../src/lib/output-blocks.js';
 
 describe('output-blocks module', () => {
   describe('timeline format constants', () => {

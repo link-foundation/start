@@ -4,6 +4,89 @@
 
 use start_command::{docker_pull_image, get_default_docker_image, is_command_available};
 
+#[cfg(unix)]
+#[test]
+fn preserves_ssh_input_arguments_and_launch_errors() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../experiments/issue-289/ssh-argv.mjs");
+    if !fixture.is_file() || !is_command_available("bun") {
+        eprintln!("Skipping the shared SSH experiment because Bun or the checkout is unavailable");
+        return;
+    }
+    for args in [&[][..], &["--use-command-stream"][..]] {
+        let output = std::process::Command::new("bun")
+            .arg(&fixture)
+            .arg(env!("CARGO_BIN_EXE_start"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn records_a_failed_detached_ssh_launch_with_the_client_exit_status() {
+    use std::{env, fs, os::unix::fs::PermissionsExt, process::Command};
+
+    let temp = tempfile::tempdir().unwrap();
+    let ssh = temp.path().join("ssh");
+    fs::write(&ssh, "#!/bin/sh\nexit 255\n").unwrap();
+    fs::set_permissions(ssh, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = env::join_paths(
+        [temp.path().to_path_buf()]
+            .into_iter()
+            .chain(env::split_paths(&env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_start"))
+            .args(args)
+            .current_dir(temp.path())
+            .env("PATH", &path)
+            .env("START_APP_FOLDER", temp.path().join("app"))
+            .env("START_LOG_DIR", temp.path().join("logs"))
+            .env("START_DISABLE_AUTO_ISSUE", "1")
+            .env("START_DISABLE_LOG_UPLOAD", "1")
+            .env("START_SHADOW_MODE", "0")
+            .env_remove("START_EXECUTION_ID")
+            .env_remove("START_ATTEMPT")
+            .output()
+            .unwrap()
+    };
+    let output = run(&[
+        "--isolated",
+        "ssh",
+        "--detached",
+        "--endpoint",
+        "user@127.0.0.1",
+        "--session",
+        "offline-ssh",
+        "--shell",
+        "sh",
+        "--",
+        "echo",
+        "hello",
+    ]);
+    assert_eq!(output.status.code(), Some(255));
+    assert!(!String::from_utf8_lossy(&output.stdout)
+        .contains("Command started in detached SSH session"));
+    let output = run(&["--list", "--running", "--output-format", "json"]);
+    assert!(output.status.success());
+    let list: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list["executions"], serde_json::json!([]));
+    let output = run(&["--status", "offline-ssh", "--output-format", "json"]);
+    assert!(output.status.success());
+    let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(record["status"], "executed");
+    assert_eq!(record["exitCode"], 255);
+}
+
 #[test]
 fn test_get_default_docker_image() {
     // The function should return a valid Docker image string

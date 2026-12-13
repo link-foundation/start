@@ -4,14 +4,14 @@
  * Tests for issue #22: --version issues
  */
 
-const { describe, it } = require('node:test');
-const assert = require('node:assert');
-const { execSync, spawnSync } = require('child_process');
-const path = require('path');
-const os = require('os');
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { execSync, spawnSync } from 'node:child_process';
+import path from 'node:path';
+import os from 'node:os';
 
 // Path to the CLI
-const cliPath = path.resolve(__dirname, '../src/bin/cli.js');
+const cliPath = path.resolve(import.meta.dirname, '../src/bin/cli.js');
 
 /**
  * Helper to run the CLI command
@@ -112,11 +112,16 @@ describe('Version Flag Tests', () => {
   });
 
   describe('OS version detection', () => {
-    it('should show OS information', () => {
-      const result = runCli(['--version']);
+    it('should show OS information when the version flag has a separator', () => {
+      const result = runCli(['--version', '--']);
       assert.strictEqual(result.exitCode, 0, 'Exit code should be 0');
       assert.match(result.stdout, /OS:/, 'Should show OS');
       assert.match(result.stdout, /OS Version:/, 'Should show OS Version');
+      if (process.platform !== 'darwin') {
+        assert.ok(
+          result.stdout.split(/\r?\n/).includes(`OS Version: ${os.release()}`)
+        );
+      }
     });
 
     it('should show macOS ProductVersion on darwin', () => {

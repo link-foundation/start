@@ -1,11 +1,13 @@
-const { it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawn } = require('child_process');
-const fixtures = require('../../parity/fixtures/contracts.json')['shadow-mode'];
+import { it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
 
-const cli = path.resolve(__dirname, '../src/bin/cli.js');
+const fixtures = contracts['shadow-mode'];
+
+const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function run(root, env, args) {
@@ -77,23 +79,26 @@ for (const fixture of fixtures.cases) {
       const config = path.join(root, 'config', 'start-command');
       fs.mkdirSync(config, { recursive: true });
       const base = `http://127.0.0.1:${server.port}`;
+      const settings = Buffer.concat([
+        Buffer.from(fixture.config.replaceAll('@BASE@', base)),
+        Buffer.from(fixture.trailingBytes ?? []),
+      ]);
       fs.writeFileSync(
         path.join(config, 'shadow.json'),
-        JSON.stringify({
-          enabled: fixture.enabled,
-          targets: fixture.targets,
-          logDir: fixture.logDir,
-          prDir: fixture.standalone ? undefined : 'pr',
-          formalAiBaseUrl: `${base}/formal-ai/`,
-          qwenBaseUrl: `${base}/qwen`,
-        })
+        '{"enabled":true,"targets":["formal-ai"]}'
       );
+      if (settings.length > 0) {
+        fs.writeFileSync(path.join(config, 'shadow.lino'), settings);
+      }
       const env = {};
       if (fixture.mode) {
         env.START_SHADOW_MODE = fixture.mode;
       }
       if (fixture.envTargets) {
         env.START_SHADOW_TARGETS = fixture.envTargets;
+      }
+      if (fixture.verbose) {
+        env.START_VERBOSE = '1';
       }
       const args = fixture.flag ? ['--shadow'] : [];
       const result = await run(root, env, [...args, '--', ...fixtures.argv]);
@@ -105,6 +110,14 @@ for (const fixture of fixtures.cases) {
       expect(calls.map((call) => call.body.model).sort()).toEqual(
         fixture.expectedTargets
       );
+      for (const diagnostic of [
+        '[shadow] invalid shadow.lino; expected a shadow: definition',
+        '[shadow] could not read shadow.lino',
+      ]) {
+        expect(result.stderr.includes(diagnostic)).toBe(
+          fixture.expectedDiagnostic === diagnostic
+        );
+      }
       if (fixture.expectedTargets.length === 0) {
         expect(fs.existsSync(taskDir)).toBe(false);
         return;

@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   checkCoverage,
@@ -20,6 +23,49 @@ All files        |  100.00 |   83.33 |
 `;
 
 describe('check-js-coverage', () => {
+  it('records native Bun tests and their CLI subprocesses', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'start-coverage-test-'));
+    const reportPath = join(directory, 'coverage.lcov');
+    try {
+      const measure = Bun.fileURLToPath(
+        new URL('../../scripts/measure-js-coverage.mjs', import.meta.url)
+      );
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          measure,
+          reportPath,
+          '--test-name-pattern',
+          'forwards cleanup policy flags|should show version with --version$',
+          'test/command-builder-docker-cleanup.js',
+          'test/version.js',
+        ],
+        {
+          env: {
+            ...process.env,
+            BUN_OPTIONS: '',
+            BUN_TEST_DRAIN_EVENT_LOOP: '0',
+          },
+        }
+      );
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      const records = readFileSync(reportPath, 'utf8')
+        .replaceAll('\\', '/')
+        .split('end_of_record');
+      const coveredLines = (file) =>
+        Number(
+          records
+            .find((record) => record.includes(`SF:src/${file}\n`))
+            ?.match(/^LH:(\d+)$/m)?.[1]
+        );
+      // The version subprocess loads the command builder but never calls it.
+      expect(coveredLines('lib/command-builder.js')).toBeGreaterThan(1);
+      expect(coveredLines('bin/cli.js')).toBeGreaterThan(0);
+    } finally {
+      rmSync(directory, { force: true, recursive: true });
+    }
+  });
+
   it('parses line coverage from a real Bun text report', () => {
     expect(parseLineCoverage(BUN_REPORT)).toBe(83.33);
   });
@@ -57,5 +103,36 @@ describe('check-js-coverage', () => {
     const result = checkCoverage(BUN_REPORT, 90);
     expect(result.ok).toBe(false);
     expect(result.message).toContain('below the 90% threshold');
+  });
+
+  it('uses the sum of covered and executable lines across files', () => {
+    const report = [
+      'TN:',
+      'SF:src/small.js',
+      'LF:2',
+      'LH:2',
+      'end_of_record',
+      'TN:',
+      'SF:src/large.js',
+      'LF:98',
+      'LH:77',
+      'end_of_record',
+    ].join('\n');
+    expect(checkCoverage(report, 80)).toMatchObject({
+      ok: false,
+      coverage: 79,
+    });
+    expect(checkCoverage(report.replace('LH:77', 'LH:78'), 80)).toMatchObject({
+      ok: true,
+      coverage: 80,
+    });
+  });
+
+  it('rejects missing line counts and partial LCOV records', () => {
+    expect(parseLineCoverage('SF:src/a.js\nLF:5\nend_of_record')).toBeNull();
+    expect(parseLineCoverage('SF:src/a.js\nLF:5\nLH:5')).toBeNull();
+    expect(
+      parseLineCoverage('SF:src/a.js\nLF:5\nLH:6\nend_of_record')
+    ).toBeNull();
   });
 });

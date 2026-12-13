@@ -31,7 +31,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/shadow_config.rs",
-          "reason": "Uses native filesystem and environment adapters, JSON parsing and dynamic configuration values, and Set-based target filtering.",
+          "reason": "Uses native filesystem and environment adapters, Links Notation definition parsing with dynamic configuration values, and Set-based target filtering.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/212",
@@ -59,21 +59,21 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native filesystem adapters",
+          "construct": "ES module imports of native filesystem adapters",
           "source": "js/src/lib/shadow-config.js",
           "line": 14,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
         },
         {
-          "construct": "JSON parsing and exceptions",
+          "construct": "Links Notation parsing and exceptions",
           "source": "js/src/lib/shadow-config.js",
-          "line": 93,
+          "line": 106,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         },
         {
           "construct": "Set-based target filtering",
           "source": "js/src/lib/shadow-config.js",
-          "line": 81,
+          "line": 82,
           "issue": "https://github.com/link-foundation/meta-language/issues/210"
         },
         {
@@ -103,7 +103,7 @@
         {
           "construct": "Async CLI wrapper with note and report callbacks",
           "source": "js/src/lib/shadow-cli.js",
-          "line": 24,
+          "line": 25,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         }
       ],
@@ -131,7 +131,8 @@
           "js/test/version.js",
           "js/test/regression-201.js",
           "js/test/regression-202.js",
-          "js/test/regression-222.js"
+          "js/test/regression-222.js",
+          "js/test/regression-286.js"
         ]
       },
       "rust": {
@@ -149,13 +150,14 @@
           "rust/tests/signal_handler.rs",
           "rust/tests/regression_201.rs",
           "rust/tests/regression_202.rs",
-          "rust/tests/regression_222.rs"
+          "rust/tests/regression_222.rs",
+          "rust/tests/regression_286.rs"
         ]
       },
       "manualRust": [
         {
           "path": "rust/src/bin/main.rs",
-          "reason": "Native filesystem/process adapter for cli; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for cli; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -169,7 +171,7 @@
         },
         {
           "path": "rust/src/lib/mod.rs",
-          "reason": "Typed native representation and control flow for cli; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for cli; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -183,7 +185,7 @@
         },
         {
           "path": "rust/src/lib/usage.rs",
-          "reason": "Typed native representation and control flow for cli; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for cli; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -197,7 +199,7 @@
         },
         {
           "path": "rust/src/lib/atty.rs",
-          "reason": "Typed native representation and control flow for cli; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for cli; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -211,7 +213,7 @@
         },
         {
           "path": "rust/src/lib/signal_handler.rs",
-          "reason": "Native filesystem/process adapter for cli; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for cli; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -225,7 +227,7 @@
         },
         {
           "path": "rust/src/lib/version_info.rs",
-          "reason": "Native filesystem/process adapter for cli; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for cli; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -240,7 +242,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/bin/cli.js",
           "line": 3,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -248,43 +250,43 @@
         {
           "construct": "async/await scheduling",
           "source": "js/src/bin/cli.js",
-          "line": 239,
+          "line": 246,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
           "construct": "optional/nullish fields",
           "source": "js/src/bin/cli.js",
-          "line": 648,
+          "line": 644,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/bin/cli.js",
-          "line": 252,
+          "line": 259,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/bin/cli.js",
-          "line": 134,
+          "line": 141,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/bin/cli.js",
-          "line": 76,
+          "line": 83,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/bin/cli.js",
-          "line": 205,
+          "line": 212,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/bin/cli.js",
-          "line": 113,
+          "line": 120,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ],
@@ -316,12 +318,15 @@
           "rust/src/lib/args_parser_cases.rs",
           "rust/src/lib/snapshot_resume_options.rs"
         ],
-        "tests": ["rust/tests/args_parser.rs", "rust/tests/regression_236.rs"]
+        "tests": [
+          "rust/tests/args_parser.rs",
+          "rust/tests/regression_236.rs"
+        ]
       },
       "manualRust": [
         {
           "path": "rust/src/lib/args_parser.rs",
-          "reason": "Typed native representation and control flow for arguments; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for arguments; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -334,7 +339,7 @@
         },
         {
           "path": "rust/src/lib/args_parser_queries.rs",
-          "reason": "Typed native representation and control flow for arguments; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for arguments; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -347,7 +352,7 @@
         },
         {
           "path": "rust/src/lib/args_parser_cases.rs",
-          "reason": "Typed native representation and control flow for arguments; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for arguments; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -360,7 +365,7 @@
         },
         {
           "path": "rust/src/lib/snapshot_resume_options.rs",
-          "reason": "Typed native representation and control flow for arguments; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for arguments; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -374,45 +379,45 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/args-parser.js",
-          "line": 44,
+          "line": 49,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
         },
         {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/args-parser.js",
-          "line": 585,
+          "line": 580,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/args-parser.js",
-          "line": 256,
+          "line": 259,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/args-parser.js",
-          "line": 126,
+          "line": 129,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/args-parser.js",
-          "line": 110,
+          "line": 113,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/args-parser.js",
-          "line": 237,
+          "line": 240,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "regular expressions",
           "source": "js/src/lib/args-parser.js",
-          "line": 89,
+          "line": 93,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         }
       ]
@@ -431,6 +436,7 @@
         "tests": [
           "js/test/isolation.js",
           "js/test/isolation-stacking.js",
+          "js/test/shared-golden.js",
           "js/test/regression-236.js",
           "js/test/echo-integration.js",
           "js/test/regression-281.js"
@@ -448,6 +454,7 @@
         "tests": [
           "rust/tests/isolation.rs",
           "rust/tests/isolation_unit.rs",
+          "rust/tests/shared_golden.rs",
           "rust/tests/regression_236.rs",
           "rust/tests/regression_281.rs"
         ]
@@ -455,7 +462,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/isolation.rs",
-          "reason": "Native filesystem/process adapter for isolation; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for isolation; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -470,7 +477,7 @@
         },
         {
           "path": "rust/src/lib/isolation_docker.rs",
-          "reason": "Native Docker process adapter for isolation; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native Docker process adapter for isolation; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -485,7 +492,7 @@
         },
         {
           "path": "rust/src/lib/isolation_cases.rs",
-          "reason": "Native filesystem/process adapter for isolation; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for isolation; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -500,7 +507,7 @@
         },
         {
           "path": "rust/src/lib/isolation_screen.rs",
-          "reason": "Native filesystem/process adapter for isolation; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for isolation; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -515,7 +522,7 @@
         },
         {
           "path": "rust/src/lib/isolation_shell.rs",
-          "reason": "Native filesystem/process adapter for isolation; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for isolation; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -540,7 +547,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/isolation.js",
           "line": 3,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -548,37 +555,37 @@
         {
           "construct": "async/await scheduling",
           "source": "js/src/lib/docker-isolation.js",
-          "line": 348,
+          "line": 339,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/isolation.js",
-          "line": 790,
+          "line": 784,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/isolation.js",
-          "line": 65,
+          "line": 98,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/isolation.js",
-          "line": 134,
+          "line": 167,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/isolation.js",
-          "line": 134,
+          "line": 167,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/isolation.js",
-          "line": 105,
+          "line": 138,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
@@ -590,25 +597,25 @@
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/isolation.js",
-          "line": 50,
+          "line": 83,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         },
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/interactive-terminal.js",
-          "line": 27,
+          "line": 2,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
         },
         {
           "construct": "async/await scheduling",
           "source": "js/src/lib/interactive-terminal.js",
-          "line": 94,
+          "line": 103,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/interactive-terminal.js",
-          "line": 33,
+          "line": 38,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         }
       ],
@@ -638,7 +645,8 @@
           "js/test/regression-230.js",
           "js/test/regression-236.js",
           "js/test/regression-244.js",
-          "js/test/regression-265.js"
+          "js/test/regression-265.js",
+          "js/test/shared-golden.js"
         ]
       },
       "rust": {
@@ -656,7 +664,8 @@
           "rust/tests/regression_230.rs",
           "rust/tests/regression_236.rs",
           "rust/tests/regression_244.rs",
-          "rust/tests/regression_265.rs"
+          "rust/tests/regression_265.rs",
+          "rust/tests/shared_golden.rs"
         ]
       },
       "manualRust": [
@@ -681,7 +690,7 @@
         },
         {
           "path": "rust/src/lib/docker_resource_options.rs",
-          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -695,7 +704,7 @@
         },
         {
           "path": "rust/src/lib/docker_init_option.rs",
-          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -709,7 +718,7 @@
         },
         {
           "path": "rust/src/lib/docker_stop_timeout.rs",
-          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -723,7 +732,7 @@
         },
         {
           "path": "rust/src/lib/isolation_metadata.rs",
-          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -737,7 +746,7 @@
         },
         {
           "path": "rust/src/lib/isolation_metadata_cases.rs",
-          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for docker-options; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -754,11 +763,11 @@
         {
           "construct": "Asynchronous process supervision",
           "source": "js/src/lib/execution-deadline.js",
-          "line": 41,
+          "line": 42,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/docker-utils.js",
           "line": 9,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -766,43 +775,43 @@
         {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/docker-resource-options.js",
-          "line": 47,
+          "line": 48,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/docker-utils.js",
-          "line": 188,
+          "line": 195,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/docker-resource-options.js",
-          "line": 59,
+          "line": 60,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/docker-utils.js",
-          "line": 44,
+          "line": 54,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/docker-utils.js",
-          "line": 181,
+          "line": 188,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "regular expressions",
           "source": "js/src/lib/docker-resource-options.js",
-          "line": 145,
+          "line": 146,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/docker-utils.js",
-          "line": 39,
+          "line": 49,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ]
@@ -810,13 +819,16 @@
     {
       "id": "docker-cleanup",
       "javascript": {
-        "implementation": ["js/src/lib/docker-cleanup.js"],
+        "implementation": [
+          "js/src/lib/docker-cleanup.js"
+        ],
         "tests": [
           "js/test/docker-autoremove.js",
           "js/test/command-builder-docker-cleanup.js",
           "js/test/regression-230.js",
           "js/test/regression-265.js",
-          "js/test/regression-281.js"
+          "js/test/regression-281.js",
+          "js/test/shared-golden.js"
         ]
       },
       "rust": {
@@ -827,13 +839,14 @@
         "tests": [
           "rust/tests/cleanup.rs",
           "rust/tests/regression_230.rs",
-          "rust/tests/regression_265.rs"
+          "rust/tests/regression_265.rs",
+          "rust/tests/shared_golden.rs"
         ]
       },
       "manualRust": [
         {
           "path": "rust/src/lib/docker_cleanup.rs",
-          "reason": "Native filesystem/process adapter for docker-cleanup; its JavaScript contract uses CommonJS and native Node/Bun adapters, dynamic object/JSON records, callbacks and closures, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for docker-cleanup; its JavaScript contract uses dynamic object/JSON records, callbacks and closures, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/206",
@@ -844,7 +857,7 @@
         },
         {
           "path": "rust/src/lib/docker_cleanup_cases.rs",
-          "reason": "Native filesystem/process adapter for docker-cleanup; its JavaScript contract uses CommonJS and native Node/Bun adapters, dynamic object/JSON records, callbacks and closures, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for docker-cleanup; its JavaScript contract uses dynamic object/JSON records, callbacks and closures, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/206",
@@ -856,7 +869,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/docker-cleanup.js",
           "line": 1,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -864,25 +877,25 @@
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/docker-cleanup.js",
-          "line": 46,
+          "line": 51,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/docker-cleanup.js",
-          "line": 130,
+          "line": 135,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/docker-cleanup.js",
-          "line": 88,
+          "line": 93,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/docker-cleanup.js",
-          "line": 143,
+          "line": 148,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         }
       ]
@@ -890,17 +903,25 @@
     {
       "id": "docker-networks",
       "javascript": {
-        "implementation": ["js/src/lib/docker-network-lifecycle.js"],
-        "tests": ["js/test/docker-network-lifecycle.js"]
+        "implementation": [
+          "js/src/lib/docker-network-lifecycle.js"
+        ],
+        "tests": [
+          "js/test/docker-network-lifecycle.js"
+        ]
       },
       "rust": {
-        "implementation": ["rust/src/lib/docker_network_lifecycle.rs"],
-        "tests": ["rust/tests/docker_network.rs"]
+        "implementation": [
+          "rust/src/lib/docker_network_lifecycle.rs"
+        ],
+        "tests": [
+          "rust/tests/docker_network.rs"
+        ]
       },
       "manualRust": [
         {
           "path": "rust/src/lib/docker_network_lifecycle.rs",
-          "reason": "Native filesystem/process adapter for docker-networks; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for docker-networks; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -912,7 +933,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/docker-network-lifecycle.js",
           "line": 3,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -978,7 +999,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/docker_post_mortem.rs",
-          "reason": "Typed native representation and control flow for docker-diagnostics; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for docker-diagnostics; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -992,7 +1013,7 @@
         },
         {
           "path": "rust/src/lib/cgroup_memory.rs",
-          "reason": "Typed native representation and control flow for docker-diagnostics; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for docker-diagnostics; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1006,7 +1027,7 @@
         },
         {
           "path": "rust/src/lib/docker_resource_limits.rs",
-          "reason": "Typed native representation and control flow for docker-diagnostics; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for docker-diagnostics; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1020,7 +1041,7 @@
         },
         {
           "path": "rust/src/lib/resume_resources.rs",
-          "reason": "Typed native representation and control flow for docker-diagnostics; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for docker-diagnostics; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1035,7 +1056,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/docker-post-mortem.js",
           "line": 29,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -1049,25 +1070,25 @@
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/docker-post-mortem.js",
-          "line": 259,
+          "line": 256,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/docker-post-mortem.js",
-          "line": 260,
+          "line": 257,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/docker-post-mortem.js",
-          "line": 106,
+          "line": 103,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/docker-post-mortem.js",
-          "line": 57,
+          "line": 54,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
@@ -1089,6 +1110,7 @@
       "javascript": {
         "implementation": [
           "js/src/lib/execution-store.js",
+          "js/src/lib/execution-store-links.js",
           "js/src/lib/store-lock.js",
           "js/src/lib/atomic-write.js",
           "js/src/lib/launch-persistence.js",
@@ -1104,6 +1126,7 @@
       "rust": {
         "implementation": [
           "rust/src/lib/execution_store.rs",
+          "rust/src/lib/execution_store_links.rs",
           "rust/src/lib/execution_store_cases.rs",
           "rust/src/lib/store_lock.rs",
           "rust/src/lib/store_decode_cache.rs",
@@ -1120,7 +1143,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/execution_store.rs",
-          "reason": "Native filesystem/process adapter for execution-records; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-records; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1134,8 +1157,17 @@
           ]
         },
         {
+          "path": "rust/src/lib/execution_store_links.rs",
+          "reason": "Native Links Notation and clink adapter for execution records. Destructuring tagged parser results and comparing JSON properties through maps require the listed translation support.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/206",
+            "https://github.com/link-foundation/meta-language/issues/210",
+            "https://github.com/link-foundation/meta-language/issues/212"
+          ]
+        },
+        {
           "path": "rust/src/lib/execution_store_cases.rs",
-          "reason": "Typed native representation and control flow for execution-records; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-records; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1150,7 +1182,7 @@
         },
         {
           "path": "rust/src/lib/store_lock.rs",
-          "reason": "Native filesystem/process adapter for execution-records; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-records; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1165,7 +1197,7 @@
         },
         {
           "path": "rust/src/lib/store_decode_cache.rs",
-          "reason": "Native filesystem/process adapter for execution-records; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-records; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1180,7 +1212,7 @@
         },
         {
           "path": "rust/src/lib/atomic_write.rs",
-          "reason": "Native filesystem/process adapter for execution-records; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-records; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1195,7 +1227,7 @@
         },
         {
           "path": "rust/src/lib/lino_value_json.rs",
-          "reason": "Typed native representation and control flow for execution-records; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-records; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1211,7 +1243,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/execution-store.js",
           "line": 22,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -1219,49 +1251,43 @@
         {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/execution-store.js",
-          "line": 437,
+          "line": 508,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
           "construct": "dynamic object/JSON records",
-          "source": "js/src/lib/execution-store.js",
-          "line": 37,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 48,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/execution-store.js",
-          "line": 288,
+          "line": 733,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
-          "source": "js/src/lib/execution-store.js",
-          "line": 51,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 52,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
-          "source": "js/src/lib/execution-store.js",
-          "line": 279,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 59,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "classes, Map/Set",
-          "source": "js/src/lib/execution-store.js",
-          "line": 68,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 17,
           "issue": "https://github.com/link-foundation/meta-language/issues/210"
         },
         {
-          "construct": "regular expressions",
-          "source": "js/src/lib/execution-store.js",
-          "line": 766,
-          "issue": "https://github.com/link-foundation/meta-language/issues/211"
-        },
-        {
           "construct": "try/catch, switch, destructuring",
-          "source": "js/src/lib/execution-store.js",
-          "line": 33,
+          "source": "js/src/lib/execution-store-links.js",
+          "line": 22,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ],
@@ -1282,7 +1308,11 @@
           "js/src/lib/detached-output.js",
           "js/src/lib/attached-diagnostics.js"
         ],
-        "tests": ["js/test/regression-194.js", "js/test/regression-209.js"]
+        "tests": [
+          "js/test/regression-194.js",
+          "js/test/regression-209.js",
+          "js/test/regression-241.js"
+        ]
       },
       "rust": {
         "implementation": [
@@ -1294,13 +1324,14 @@
         ],
         "tests": [
           "rust/tests/regression_194.rs",
-          "rust/tests/regression_209.rs"
+          "rust/tests/regression_209.rs",
+          "rust/tests/regression_241.rs"
         ]
       },
       "manualRust": [
         {
           "path": "rust/src/lib/execution_attempt.rs",
-          "reason": "Native filesystem/process adapter for execution-attempts; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-attempts; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1316,7 +1347,7 @@
         },
         {
           "path": "rust/src/lib/launch_owner.rs",
-          "reason": "Native filesystem/process adapter for execution-attempts; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-attempts; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1332,7 +1363,7 @@
         },
         {
           "path": "rust/src/lib/detached_finalize.rs",
-          "reason": "Typed native representation and control flow for execution-attempts; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-attempts; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1348,7 +1379,7 @@
         },
         {
           "path": "rust/src/lib/detached_output.rs",
-          "reason": "Native filesystem/process adapter for execution-attempts; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-attempts; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1364,7 +1395,7 @@
         },
         {
           "path": "rust/src/lib/attached_diagnostics.rs",
-          "reason": "Native filesystem/process adapter for execution-attempts; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-attempts; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1381,7 +1412,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/execution-attempt.js",
           "line": 2,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -1389,7 +1420,7 @@
         {
           "construct": "async/await scheduling",
           "source": "js/src/lib/attached-diagnostics.js",
-          "line": 36,
+          "line": 37,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
@@ -1413,7 +1444,7 @@
         {
           "construct": "array/list operations",
           "source": "js/src/lib/detached-finalize.js",
-          "line": 350,
+          "line": 344,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
@@ -1479,7 +1510,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/execution_control.rs",
-          "reason": "Native filesystem/process adapter for execution-control; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-control; its JavaScript contract uses async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1494,7 +1525,7 @@
         },
         {
           "path": "rust/src/lib/execution_attach.rs",
-          "reason": "Native filesystem/process adapter for execution-control; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-control; its JavaScript contract uses async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1509,7 +1540,7 @@
         },
         {
           "path": "rust/src/lib/execution_attach_cases.rs",
-          "reason": "Typed native representation and control flow for execution-control; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-control; its JavaScript contract uses async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1524,7 +1555,7 @@
         },
         {
           "path": "rust/src/lib/query_commands.rs",
-          "reason": "Typed native representation and control flow for execution-control; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-control; its JavaScript contract uses async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1539,7 +1570,7 @@
         },
         {
           "path": "rust/src/lib/execution_cleanup.rs",
-          "reason": "Native filesystem/process adapter for execution-control; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-control; its JavaScript contract uses async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1554,7 +1585,7 @@
         },
         {
           "path": "rust/src/lib/execution_pause.rs",
-          "reason": "Native filesystem/process adapter for execution-control; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-control; its JavaScript contract uses async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1570,7 +1601,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/execution-control.js",
           "line": 8,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -1578,49 +1609,49 @@
         {
           "construct": "async/await scheduling",
           "source": "js/src/lib/query-commands.js",
-          "line": 81,
+          "line": 82,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/execution-control.js",
-          "line": 31,
+          "line": 32,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/execution-control.js",
-          "line": 49,
+          "line": 50,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/execution-control.js",
-          "line": 48,
+          "line": 49,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/execution-control.js",
-          "line": 41,
+          "line": 42,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "classes, Map/Set",
           "source": "js/src/lib/execution-control.js",
-          "line": 65,
+          "line": 66,
           "issue": "https://github.com/link-foundation/meta-language/issues/210"
         },
         {
           "construct": "regular expressions",
           "source": "js/src/lib/execution-control.js",
-          "line": 55,
+          "line": 56,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/execution-control.js",
-          "line": 188,
+          "line": 189,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ],
@@ -1674,7 +1705,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/execution_resume.rs",
-          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1690,7 +1721,7 @@
         },
         {
           "path": "rust/src/lib/execution_resume_cases.rs",
-          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1706,7 +1737,7 @@
         },
         {
           "path": "rust/src/lib/execution_resume_flow.rs",
-          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1722,7 +1753,7 @@
         },
         {
           "path": "rust/src/lib/execution_resume_all.rs",
-          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1738,7 +1769,7 @@
         },
         {
           "path": "rust/src/lib/execution_resume_all_cases.rs",
-          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-resume; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1754,7 +1785,7 @@
         },
         {
           "path": "rust/src/lib/docker_snapshot_safety.rs",
-          "reason": "Native filesystem/process adapter for execution-resume; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-resume; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1770,7 +1801,7 @@
         },
         {
           "path": "rust/src/lib/docker_command_handoff.rs",
-          "reason": "Native filesystem/process adapter for execution-resume; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-resume; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1786,7 +1817,7 @@
         },
         {
           "path": "rust/src/lib/docker_snapshot_resume.rs",
-          "reason": "Native filesystem/process adapter for execution-resume; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-resume; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -1803,7 +1834,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/execution-resume.js",
           "line": 26,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -1811,55 +1842,55 @@
         {
           "construct": "async/await scheduling",
           "source": "js/src/lib/execution-resume.js",
-          "line": 455,
+          "line": 458,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/execution-resume.js",
-          "line": 114,
+          "line": 120,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/execution-resume.js",
-          "line": 109,
+          "line": 115,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/execution-resume.js",
-          "line": 176,
+          "line": 182,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/execution-resume.js",
-          "line": 176,
+          "line": 182,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/execution-resume.js",
-          "line": 86,
+          "line": 94,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "classes, Map/Set",
           "source": "js/src/lib/docker-snapshot-safety.js",
-          "line": 118,
+          "line": 120,
           "issue": "https://github.com/link-foundation/meta-language/issues/210"
         },
         {
           "construct": "regular expressions",
           "source": "js/src/lib/execution-resume.js",
-          "line": 545,
+          "line": 548,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/execution-resume.js",
-          "line": 485,
+          "line": 488,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ]
@@ -1893,7 +1924,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/execution_recovery.rs",
-          "reason": "Native filesystem/process adapter for execution-recovery; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-recovery; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1907,7 +1938,7 @@
         },
         {
           "path": "rust/src/lib/docker_recovery_options.rs",
-          "reason": "Typed native representation and control flow for execution-recovery; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for execution-recovery; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1921,7 +1952,7 @@
         },
         {
           "path": "rust/src/lib/recovery_delay.rs",
-          "reason": "Native filesystem/process adapter for execution-recovery; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for execution-recovery; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -1936,7 +1967,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/execution-recovery.js",
           "line": 23,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -1950,37 +1981,37 @@
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/execution-recovery.js",
-          "line": 222,
+          "line": 240,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/execution-recovery.js",
-          "line": 237,
+          "line": 255,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/execution-recovery.js",
-          "line": 189,
+          "line": 207,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/execution-recovery.js",
-          "line": 206,
+          "line": 224,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "regular expressions",
           "source": "js/src/lib/execution-recovery.js",
-          "line": 474,
+          "line": 478,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/execution-recovery.js",
-          "line": 167,
+          "line": 185,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ]
@@ -2018,7 +2049,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/execution_env.rs",
-          "reason": "Typed native representation of the START_* execution identity variables for execution-identity; its JavaScript contract uses CommonJS and native Node/Bun adapters, dynamic object/JSON records, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation of the START_* execution identity variables for execution-identity; its JavaScript contract uses dynamic object/JSON records, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/206",
@@ -2028,7 +2059,7 @@
         },
         {
           "path": "rust/src/lib/execution_identity.rs",
-          "reason": "Native store adapter for execution names (--alias/--rename) in execution-identity; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native store adapter for execution names (--alias/--rename) in execution-identity; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2041,7 +2072,7 @@
         },
         {
           "path": "rust/src/lib/execution_chain.rs",
-          "reason": "Native filesystem adapter for continuation chains (--continues, chain --upload-log) in execution-identity; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem adapter for continuation chains (--continues, chain --upload-log) in execution-identity; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -2056,7 +2087,7 @@
         },
         {
           "path": "rust/src/lib/launch_identity.rs",
-          "reason": "Native filesystem/process adapter for --session-id reuse checks and --append-attempt in execution-identity; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for --session-id reuse checks and --append-attempt in execution-identity; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2070,7 +2101,7 @@
         },
         {
           "path": "rust/src/lib/launch_identity_options.rs",
-          "reason": "Typed native representation and control flow for --append-attempt/--continues parsing in execution-identity; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for --append-attempt/--continues parsing in execution-identity; its JavaScript contract uses optional/nullish fields, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2081,7 +2112,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/launch-identity.js",
           "line": 16,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -2089,31 +2120,31 @@
         {
           "construct": "async/await scheduling",
           "source": "js/src/lib/execution-chain.js",
-          "line": 123,
+          "line": 124,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/launch-identity.js",
-          "line": 212,
+          "line": 224,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/launch-identity.js",
-          "line": 161,
+          "line": 173,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/launch-identity.js",
-          "line": 205,
+          "line": 217,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/execution-identity.js",
-          "line": 33,
+          "line": 34,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
@@ -2125,13 +2156,13 @@
         {
           "construct": "classes, Map/Set",
           "source": "js/src/lib/execution-chain.js",
-          "line": 22,
+          "line": 23,
           "issue": "https://github.com/link-foundation/meta-language/issues/210"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/launch-identity.js",
-          "line": 32,
+          "line": 49,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ]
@@ -2164,7 +2195,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/cpu_penalty.rs",
-          "reason": "Typed native representation and control flow for cpu-penalty; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for cpu-penalty; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -2179,7 +2210,7 @@
         },
         {
           "path": "rust/src/lib/cpu_penalty_monitor.rs",
-          "reason": "Native filesystem/process adapter for cpu-penalty; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for cpu-penalty; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -2195,15 +2226,9 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
-          "source": "js/src/lib/cpu-penalty.js",
-          "line": 167,
-          "issue": "https://github.com/link-foundation/meta-language/issues/222"
-        },
-        {
           "construct": "async/await scheduling",
           "source": "js/src/lib/cpu-penalty-monitor.js",
-          "line": 45,
+          "line": 48,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
@@ -2221,7 +2246,7 @@
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/cpu-penalty-monitor.js",
-          "line": 76,
+          "line": 79,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
@@ -2239,7 +2264,7 @@
         {
           "construct": "regular expressions",
           "source": "js/src/lib/cpu-penalty-monitor.js",
-          "line": 143,
+          "line": 146,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
@@ -2267,6 +2292,7 @@
         "tests": [
           "js/test/status-query.js",
           "js/test/session-probe.js",
+          "js/test/isolation-log-utils.js",
           "js/test/exit-reason.js",
           "js/test/regression-209.js",
           "js/test/regression-225.js",
@@ -2306,7 +2332,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/status_formatter.rs",
-          "reason": "Typed native representation and control flow for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2320,7 +2346,7 @@
         },
         {
           "path": "rust/src/lib/status_footer.rs",
-          "reason": "Typed native representation and control flow for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2334,7 +2360,7 @@
         },
         {
           "path": "rust/src/lib/status_probe.rs",
-          "reason": "Native filesystem/process adapter for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2348,7 +2374,7 @@
         },
         {
           "path": "rust/src/lib/docker_inspect_batch.rs",
-          "reason": "Native filesystem/process adapter for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2362,7 +2388,7 @@
         },
         {
           "path": "rust/src/lib/container_removal.rs",
-          "reason": "Native filesystem/process adapter for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2376,7 +2402,7 @@
         },
         {
           "path": "rust/src/lib/session_probe.rs",
-          "reason": "Typed native representation and control flow for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2390,7 +2416,7 @@
         },
         {
           "path": "rust/src/lib/session_probe_cases.rs",
-          "reason": "Typed native representation and control flow for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2404,7 +2430,7 @@
         },
         {
           "path": "rust/src/lib/isolation_log.rs",
-          "reason": "Native filesystem/process adapter for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2418,7 +2444,7 @@
         },
         {
           "path": "rust/src/lib/exit_reason.rs",
-          "reason": "Typed native representation and control flow for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2432,7 +2458,7 @@
         },
         {
           "path": "rust/src/lib/exit_evidence.rs",
-          "reason": "Typed native representation and control flow for status; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for status; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2447,7 +2473,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/status-formatter.js",
           "line": 10,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -2455,43 +2481,43 @@
         {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/status-formatter.js",
-          "line": 101,
+          "line": 106,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/status-formatter.js",
-          "line": 74,
+          "line": 79,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/status-formatter.js",
-          "line": 348,
+          "line": 353,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/status-formatter.js",
-          "line": 168,
+          "line": 173,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/status-formatter.js",
-          "line": 72,
+          "line": 77,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "regular expressions",
           "source": "js/src/lib/status-formatter.js",
-          "line": 237,
+          "line": 242,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/status-formatter.js",
-          "line": 161,
+          "line": 166,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ],
@@ -2504,18 +2530,32 @@
     },
     {
       "id": "output",
+      "golden": {
+        "fixture": "parity/fixtures/contracts.json",
+        "section": "isolation-output",
+        "javascriptTest": "js/test/shared-golden.js",
+        "rustTest": "rust/tests/shared_golden.rs"
+      },
       "javascript": {
-        "implementation": ["js/src/lib/output-blocks.js"],
-        "tests": ["js/test/output-blocks.js"]
+        "implementation": [
+          "js/src/lib/output-blocks.js"
+        ],
+        "tests": [
+          "js/test/output-blocks.js"
+        ]
       },
       "rust": {
-        "implementation": ["rust/src/lib/output_blocks.rs"],
-        "tests": ["rust/tests/output_blocks.rs"]
+        "implementation": [
+          "rust/src/lib/output_blocks.rs"
+        ],
+        "tests": [
+          "rust/tests/output_blocks.rs"
+        ]
       },
       "manualRust": [
         {
           "path": "rust/src/lib/output_blocks.rs",
-          "reason": "Typed native representation and control flow for output; its JavaScript contract uses CommonJS and native Node/Bun adapters, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for output; its JavaScript contract uses dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/206",
@@ -2527,12 +2567,6 @@
         }
       ],
       "translationBlockers": [
-        {
-          "construct": "CommonJS and native Node/Bun adapters",
-          "source": "js/src/lib/output-blocks.js",
-          "line": 459,
-          "issue": "https://github.com/link-foundation/meta-language/issues/222"
-        },
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/output-blocks.js",
@@ -2568,17 +2602,26 @@
     {
       "id": "sequences",
       "javascript": {
-        "implementation": ["js/src/lib/sequence-parser.js"],
-        "tests": ["js/test/sequence-parser.js"]
+        "implementation": [
+          "js/src/lib/sequence-parser.js"
+        ],
+        "tests": [
+          "js/test/sequence-parser.js"
+        ]
       },
       "rust": {
-        "implementation": ["rust/src/lib/sequence_parser.rs"],
-        "tests": ["rust/tests/sequence_parser.rs"]
+        "implementation": [
+          "rust/src/lib/sequence_parser.rs"
+        ],
+        "tests": [
+          "rust/tests/sequence_parser.rs",
+          "rust/src/lib/sequence_parser.rs"
+        ]
       },
       "manualRust": [
         {
           "path": "rust/src/lib/sequence_parser.rs",
-          "reason": "Typed native representation and control flow for sequences; its JavaScript contract uses CommonJS and native Node/Bun adapters, optional/nullish fields, callbacks and closures, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for sequences; its JavaScript contract uses optional/nullish fields, callbacks and closures, array/list operations, string operations. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/204",
@@ -2590,15 +2633,9 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
-          "source": "js/src/lib/sequence-parser.js",
-          "line": 221,
-          "issue": "https://github.com/link-foundation/meta-language/issues/222"
-        },
-        {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/sequence-parser.js",
-          "line": 205,
+          "line": 223,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
@@ -2616,7 +2653,7 @@
         {
           "construct": "string operations",
           "source": "js/src/lib/sequence-parser.js",
-          "line": 20,
+          "line": 19,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         }
       ]
@@ -2624,17 +2661,25 @@
     {
       "id": "substitution",
       "javascript": {
-        "implementation": ["js/src/lib/substitution.js"],
-        "tests": ["js/test/substitution.js"]
+        "implementation": [
+          "js/src/lib/substitution.js"
+        ],
+        "tests": [
+          "js/test/substitution.js"
+        ]
       },
       "rust": {
-        "implementation": ["rust/src/lib/substitution.rs"],
-        "tests": ["rust/tests/integration.rs"]
+        "implementation": [
+          "rust/src/lib/substitution.rs"
+        ],
+        "tests": [
+          "rust/tests/integration.rs"
+        ]
       },
       "manualRust": [
         {
           "path": "rust/src/lib/substitution.rs",
-          "reason": "Native filesystem/process adapter for substitution; its JavaScript contract uses CommonJS and native Node/Bun adapters, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for substitution; its JavaScript contract uses dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/206",
@@ -2648,7 +2693,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/substitution.js",
           "line": 8,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -2656,37 +2701,37 @@
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/substitution.js",
-          "line": 147,
+          "line": 110,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
           "construct": "callbacks and closures",
           "source": "js/src/lib/substitution.js",
-          "line": 162,
+          "line": 125,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         },
         {
           "construct": "array/list operations",
           "source": "js/src/lib/substitution.js",
-          "line": 93,
+          "line": 61,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/substitution.js",
-          "line": 32,
+          "line": 51,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "regular expressions",
           "source": "js/src/lib/substitution.js",
-          "line": 185,
+          "line": 148,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/substitution.js",
-          "line": 145,
+          "line": 108,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ]
@@ -2694,20 +2739,28 @@
     {
       "id": "user-management",
       "javascript": {
-        "implementation": ["js/src/lib/user-manager.js"],
-        "tests": ["js/test/user-manager.js"]
+        "implementation": [
+          "js/src/lib/user-manager.js"
+        ],
+        "tests": [
+          "js/test/user-manager.js",
+          "experiments/issue-289/isolated-user-screen-fixture.sh"
+        ]
       },
       "rust": {
         "implementation": [
           "rust/src/lib/user_manager.rs",
           "rust/src/lib/local_hostname.rs"
         ],
-        "tests": ["rust/tests/user_manager.rs"]
+        "tests": [
+          "rust/tests/user_manager.rs",
+          "experiments/issue-289/isolated-user-screen-fixture.sh"
+        ]
       },
       "manualRust": [
         {
           "path": "rust/src/lib/user_manager.rs",
-          "reason": "Native filesystem/process adapter for user-management; its JavaScript contract uses CommonJS and native Node/Bun adapters, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for user-management; its JavaScript contract uses dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/206",
@@ -2720,7 +2773,7 @@
         },
         {
           "path": "rust/src/lib/local_hostname.rs",
-          "reason": "Typed native representation and control flow for user-management; its JavaScript contract uses CommonJS and native Node/Bun adapters, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for user-management; its JavaScript contract uses dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/206",
@@ -2734,7 +2787,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/user-manager.js",
           "line": 10,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -2807,7 +2860,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/failure_handler.rs",
-          "reason": "Native filesystem/process adapter for failure-reporting; its JavaScript contract uses CommonJS and native Node/Bun adapters, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for failure-reporting; its JavaScript contract uses dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/206",
@@ -2821,7 +2874,7 @@
         },
         {
           "path": "rust/src/lib/log_uploader.rs",
-          "reason": "Typed native representation and control flow for failure-reporting; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for failure-reporting; its JavaScript contract uses async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -2836,7 +2889,7 @@
         },
         {
           "path": "rust/src/lib/log_sanitizer.rs",
-          "reason": "Native filesystem/process adapter for failure-reporting; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for failure-reporting; its JavaScript contract uses async/await scheduling, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -2852,7 +2905,7 @@
       ],
       "translationBlockers": [
         {
-          "construct": "CommonJS and native Node/Bun adapters",
+          "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/failure-handler.js",
           "line": 7,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
@@ -2866,7 +2919,7 @@
         {
           "construct": "dynamic object/JSON records",
           "source": "js/src/lib/failure-handler.js",
-          "line": 232,
+          "line": 106,
           "issue": "https://github.com/link-foundation/meta-language/issues/206"
         },
         {
@@ -2878,31 +2931,31 @@
         {
           "construct": "array/list operations",
           "source": "js/src/lib/failure-handler.js",
-          "line": 114,
+          "line": 97,
           "issue": "https://github.com/link-foundation/meta-language/issues/208"
         },
         {
           "construct": "string operations",
           "source": "js/src/lib/failure-handler.js",
-          "line": 104,
+          "line": 161,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         },
         {
           "construct": "classes, Map/Set",
           "source": "js/src/lib/log-sanitizer.js",
-          "line": 30,
+          "line": 32,
           "issue": "https://github.com/link-foundation/meta-language/issues/210"
         },
         {
           "construct": "regular expressions",
           "source": "js/src/lib/failure-handler.js",
-          "line": 143,
+          "line": 99,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "try/catch, switch, destructuring",
           "source": "js/src/lib/failure-handler.js",
-          "line": 95,
+          "line": 109,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         }
       ]
@@ -2961,7 +3014,7 @@
       "manualRust": [
         {
           "path": "rust/src/lib/formal_ai.rs",
-          "reason": "Typed native representation and control flow for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Typed native representation and control flow for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -2975,7 +3028,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_cli.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -2989,7 +3042,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_client.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3003,7 +3056,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_files.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3017,7 +3070,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_policy.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3031,7 +3084,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_runtime.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3045,7 +3098,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_tool.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3059,7 +3112,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_cases.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3073,7 +3126,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_policy_cases.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3087,7 +3140,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_client_cases.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3101,7 +3154,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_files_cases.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3115,7 +3168,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_gap_cases.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3129,7 +3182,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_261_cases.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3143,7 +3196,7 @@
         },
         {
           "path": "rust/src/lib/formal_ai_261_loop_cases.rs",
-          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses CommonJS and native Node/Bun adapters, async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "reason": "Native filesystem/process adapter for formal-ai; its JavaScript contract uses async/await scheduling, optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/223",
@@ -3160,12 +3213,20 @@
     {
       "id": "parity-threshold",
       "javascript": {
-        "implementation": ["scripts/parity-threshold.mjs"],
-        "tests": ["js/test/shared-golden.js"]
+        "implementation": [
+          "scripts/parity-threshold.mjs"
+        ],
+        "tests": [
+          "js/test/shared-golden.js"
+        ]
       },
       "rust": {
-        "implementation": ["rust/src/lib/generated/parity_threshold.rs"],
-        "tests": ["rust/tests/shared_golden.rs"]
+        "implementation": [
+          "rust/src/lib/generated/parity_threshold.rs"
+        ],
+        "tests": [
+          "rust/tests/shared_golden.rs"
+        ]
       },
       "manualRust": []
     }

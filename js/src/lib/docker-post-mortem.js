@@ -22,12 +22,12 @@
  *   already hold the facts in memory (the attached docker path).
  */
 
-const {
+import {
   SIGNAL_NAMES,
-  UNKNOWN_EXIT_CODE,
+  UNKNOWN_EXIT_CODE as UNKNOWN,
   describeExitCode,
-} = require('./exit-reason');
-const { shellQuote } = require('./isolation-log-utils');
+} from './exit-reason.js';
+import { shellQuote } from './isolation-log-utils.js';
 
 /**
  * Docker's zero value for a timestamp that was never set. `State.FinishedAt`
@@ -36,9 +36,6 @@ const { shellQuote } = require('./isolation-log-utils');
  * `endTime`: a year-1 timestamp is worse than an honest `null`.
  */
 const DOCKER_ZERO_TIME = '0001-01-01T00:00:00Z';
-
-/** Placeholder written instead of a fact that could not be observed. */
-const UNKNOWN = UNKNOWN_EXIT_CODE;
 
 /** Placeholder for `State.Error` when docker reported no error at all. */
 const NO_ERROR = '(none)';
@@ -358,7 +355,7 @@ function buildDockerRemovalNoteSnippet(containerName, quotedLogPath) {
   );
 }
 
-module.exports = {
+export {
   DOCKER_RUNNING_INSPECT_FORMAT,
   DOCKER_STATE_INSPECT_FORMAT,
   DOCKER_ZERO_TIME,

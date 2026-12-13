@@ -91,12 +91,11 @@ Reported upstream: item 1 as [sensitive-data-sanitizer#45](https://github.com/li
 ## Verification
 
 ```
-cd js && bun run check && bun run test
+(cd js && bun run check && bun run test)
 bun test ./js/test/log-sanitizer.js
-node --test js/test/log-sanitizer.js
-START_CARGO_MAX_GIB=4 START_CARGO_MEMORY_GIB=2 node scripts/bounded-cargo.mjs test --test log_sanitizer
+START_CARGO_MAX_GIB=4 START_CARGO_MEMORY_GIB=2 bun scripts/bounded-cargo.mjs test --test log_sanitizer
 START_SENSITIVE_DATA_SANITIZER=$PWD/js/node_modules/.bin/sensitive-data-sanitizer \
-  START_CARGO_MAX_GIB=4 START_CARGO_MEMORY_GIB=2 node scripts/bounded-cargo.mjs test --test failure_handler
+  START_CARGO_MAX_GIB=4 START_CARGO_MEMORY_GIB=2 bun scripts/bounded-cargo.mjs test --test failure_handler
 experiments/issue-251/issue-249-before-after.sh
 experiments/issue-251/upstream-repro.sh
 ```

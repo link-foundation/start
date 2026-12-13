@@ -4,10 +4,10 @@
  * We're testing different ways of running screen commands with tee
  */
 
-const { execSync, spawn } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
+import { execSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 
 async function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -204,7 +204,6 @@ async function testDebug() {
     const effectiveCommand = `(${command}) 2>&1 | tee "${logFile6}"`;
     console.log(`  effectiveCommand: ${effectiveCommand}`);
 
-    const { spawnSync } = require('child_process');
     const screenArgs = [
       '-dmS',
       sessionName6,

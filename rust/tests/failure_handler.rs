@@ -7,8 +7,171 @@ use start_command::failure_handler::{
     parse_git_url, Config,
 };
 
+mod bun_global_shim {
+    use start_command::failure_handler::detect_repository;
+    use std::{env, io, path::Path, process::Command};
+
+    #[test]
+    #[ignore = "spawned by detects_bun_global_shim"]
+    fn check_fixture_repository() {
+        let command = if cfg!(windows) {
+            "start-package-probe"
+        } else {
+            "start-package-probe.exe"
+        };
+        let detected =
+            detect_repository(command).expect("Bun's global package repository was not found");
+        assert_eq!(detected.owner, "example");
+        assert_eq!(detected.repo, "tool.js");
+        assert_eq!(detected.url, "https://github.com/example/tool.js");
+    }
+
+    #[test]
+    fn detects_bun_global_shim() {
+        let temp = tempfile::Builder::new()
+            .prefix("bun global ")
+            .tempdir()
+            .unwrap();
+        // macOS temporary directories can be reached through /var, an alias
+        // for /private/var. Exercise that path shape on every Unix runner.
+        #[cfg(unix)]
+        let install_dir = {
+            let actual = temp.path().join("workspace/install");
+            let alias = temp.path().join("install");
+            std::fs::create_dir_all(&actual).unwrap();
+            std::os::unix::fs::symlink(actual, &alias).unwrap();
+            alias
+        };
+        #[cfg(not(unix))]
+        let install_dir = temp.path();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../js/test/fixtures/bun-global-package.mjs");
+        let setup = match Command::new("bun").arg(fixture).arg(install_dir).output() {
+            Ok(output) => output,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                eprintln!("Bun is required to install the global shim fixture");
+                return;
+            }
+            Err(error) => panic!("could not install the global shim fixture: {error}"),
+        };
+        assert!(
+            setup.status.success(),
+            "fixture setup: {}",
+            String::from_utf8_lossy(&setup.stderr)
+        );
+        let bin = String::from_utf8(setup.stdout).unwrap();
+        let paths = env::var_os("PATH").unwrap_or_default();
+        let path =
+            env::join_paths(std::iter::once(bin.into()).chain(env::split_paths(&paths))).unwrap();
+        let output = Command::new(env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "bun_global_shim::check_fixture_repository",
+            ])
+            .current_dir(temp.path())
+            .env("PATH", path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+#[cfg(unix)]
+mod detect_repository_tests {
+    use start_command::failure_handler::detect_repository;
+    use std::{env, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+
+    fn write_tool(dir: &Path, name: &str, script: &str) {
+        let tool = dir.join(name);
+        fs::write(&tool, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+
+    #[test]
+    fn child_matches_expected_repository() {
+        let Ok(expected) = env::var("START_TEST_PACKAGE_REPO") else {
+            return;
+        };
+        let detected = detect_repository("tool").expect("package repository was not found");
+        assert_eq!(detected.owner, "example");
+        assert_eq!(detected.repo, expected);
+        assert_eq!(
+            detected.url,
+            format!("https://github.com/example/{expected}")
+        );
+    }
+
+    #[test]
+    fn detects_scoped_package_metadata_with_or_without_bun() {
+        for manager in ["manifest", "bun", "npm"] {
+            let temp = tempfile::tempdir().unwrap();
+            let dir = temp.path();
+            let installed = dir.join("node_modules/@test/tool");
+            fs::create_dir_all(&installed).unwrap();
+            let command = installed.join("cli.js");
+            fs::write(&command, "").unwrap();
+            write_tool(dir, "which", r#"printf '%s\n' "$START_FIXTURE_COMMAND""#);
+            let url = format!("https://github.com/example/{manager}");
+            match manager {
+                "manifest" => fs::write(
+                    installed.join("package.json"),
+                    serde_json::json!({ "repository": { "url": url } }).to_string(),
+                )
+                .unwrap(),
+                "bun" => write_tool(
+                    dir,
+                    "bun",
+                    &format!(
+                        r#"[ "$#" -eq 4 ] && [ "$*" = "info @test/tool bugs.url --json" ] || exit 1
+printf '%s\n' '"{url}/issues"'"#
+                    ),
+                ),
+                "npm" => write_tool(
+                    dir,
+                    "npm",
+                    &format!(
+                        r#"[ "$#" -eq 3 ] && [ "$*" = "view @test/tool repository.url" ] || exit 1
+printf '%s\n' '{url}'"#
+                    ),
+                ),
+                _ => unreachable!(),
+            }
+            let output = Command::new(env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "detect_repository_tests::child_matches_expected_repository",
+                ])
+                .env("PATH", dir)
+                .env("START_FIXTURE_COMMAND", command)
+                .env("START_TEST_PACKAGE_REPO", manager)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{manager}: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+}
+
 mod parse_git_url_tests {
     use super::*;
+
+    #[test]
+    fn preserves_dots_in_the_repository_name() {
+        let info = parse_git_url("git+https://github.com/example/tool.js.git").unwrap();
+        assert_eq!(info.owner, "example");
+        assert_eq!(info.repo, "tool.js");
+        assert_eq!(info.url, "https://github.com/example/tool.js");
+    }
 
     #[test]
     fn should_parse_https_url() {
@@ -198,7 +361,6 @@ mod create_issue_tests {
 
     const FAILING_COMMAND: &str = "echo \"quoted\" $(id) `hostname`";
     const HELPER_TEST: &str = "create_issue_tests::helper_process_calls_create_issue";
-    const URL_PREFIX: &str = "created-issue-url:";
 
     /// Not a test on its own: re-executed by `create_issue_with_fake_gh` in a
     /// child process, because `PATH` has to be replaced only for that child.
@@ -215,7 +377,8 @@ mod create_issue_tests {
         let full_command =
             std::env::var("TEST_FAILING_COMMAND").unwrap_or_else(|_| FAILING_COMMAND.to_string());
         let url = create_issue(&repo_info, &full_command, 1, None).unwrap_or_default();
-        println!("{}{}", URL_PREFIX, url);
+        let url_file = std::env::var_os("TEST_ISSUE_URL_FILE").unwrap();
+        std::fs::write(url_file, url).unwrap();
     }
 
     /// Run `create_issue` with a fake `gh` first on the child's PATH that
@@ -227,6 +390,7 @@ mod create_issue_tests {
     fn create_issue_with_fake_gh_command(full_command: &str) -> (Option<String>, Vec<String>) {
         let dir = TempDir::new().unwrap();
         let argv_file = dir.path().join("argv");
+        let url_file = dir.path().join("url");
         let gh_path = dir.path().join("gh");
         std::fs::write(
             &gh_path,
@@ -249,20 +413,18 @@ mod create_issue_tests {
             .args(["--exact", HELPER_TEST, "--ignored", "--nocapture"])
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("TEST_FAILING_COMMAND", full_command)
+            .env("TEST_ISSUE_URL_FILE", &url_file)
             .output()
             .unwrap();
         assert!(
             output.status.success(),
-            "helper process failed: {}",
+            "helper process failed: {}{}",
+            String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
 
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let url = stdout
-            .lines()
-            .find_map(|line| line.strip_prefix(URL_PREFIX))
-            .filter(|url| !url.is_empty())
-            .map(str::to_string);
+        let url = std::fs::read_to_string(url_file).unwrap();
+        let url = (!url.is_empty()).then_some(url);
 
         let recorded = std::fs::read_to_string(&argv_file).unwrap();
         // `printf '%s\0'` writes a trailing NUL, so the final split part is empty.

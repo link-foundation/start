@@ -10,6 +10,7 @@
  * root session from it.
  */
 
+import { LockManager } from './execution-store.js';
 function hasName(record, identifier) {
   const options = record.options || {};
   return (
@@ -74,7 +75,6 @@ function hasUserNames(record) {
  * @returns {*} What `mutate` returned
  */
 function withStoreLock(store, mutate) {
-  const { LockManager } = require('./execution-store');
   const lock = new LockManager(store.lockFilePath);
   if (!lock.acquire()) {
     throw new Error('Failed to acquire lock for database write');
@@ -171,7 +171,7 @@ function nameExecution(store, identifier, name, options = {}) {
   }
 }
 
-module.exports = {
+export {
   executionAliases,
   findRecord,
   hasUserNames,

@@ -1,9 +1,9 @@
 // Does the top-level record.cgroupMemory object (issue #182) survive the
 // .lino store round trip, including null fields?
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { ExecutionStore, ExecutionRecord } = require('../js/src/lib/execution-store');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ExecutionStore, ExecutionRecord } from '../js/src/lib/execution-store.js';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rt-182-'));
 const store = new ExecutionStore({ appFolder: dir, useLinks: false });
 const record = new ExecutionRecord({

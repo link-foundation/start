@@ -1,8 +1,6 @@
 // Keep the identical POSIX runtime snippets synchronized for this change.
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const js = require('../js/src/lib/cgroup-memory.js');
+import * as js from '../js/src/lib/cgroup-memory.js';
 const file = new URL('../rust/src/lib/cgroup_memory.rs', import.meta.url);
 let rust = fs.readFileSync(file, 'utf8');
 const functions = [

@@ -4,46 +4,114 @@
 //! js/test/execution-store-clink.js.
 
 use start_command::execution_store::{
-    clink_reference, is_clink_installed, ExecutionRecord, ExecutionRecordOptions, ExecutionStore,
-    ExecutionStoreOptions,
+    clink_reference, is_clink_installed, CleanupOptions, ExecutionRecord, ExecutionRecordOptions,
+    ExecutionStore, ExecutionStoreOptions,
 };
 use std::collections::HashMap;
+#[cfg(unix)]
+use std::io::Write;
 use std::process::Command;
+#[cfg(unix)]
+use std::process::Stdio;
 
 const UUID: &str = "4df9d19e-da50-4a7b-9e97-2c4f15b35a88";
 
 #[test]
 #[cfg(unix)]
 fn command_stream_mode_keeps_stdout_and_stderr_in_the_log() {
-    // Rust uses its native runner for this flag. Keep the observable contract
-    // alongside JavaScript's lightweight command-stream/core integration.
-    let root = tempfile::tempdir().unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_start"))
-        .args([
-            "--use-command-stream",
-            "--",
-            "sh",
-            "-c",
-            "echo out-253; echo err-253 >&2",
-        ])
-        .env("START_APP_FOLDER", root.path().join("app"))
-        .env("START_LOG_DIR", root.path().join("logs"))
-        .env("START_DISABLE_AUTO_ISSUE", "1")
-        .env("START_DISABLE_LOG_UPLOAD", "1")
-        .env_remove("START_EXECUTION_ID")
-        .env_remove("START_ATTEMPT")
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    let log = std::fs::read_dir(root.path().join("logs/direct"))
+    let contracts: serde_json::Value =
+        serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
+    let contract = &contracts["command-stream"];
+    let stdin = contract["stdin"].as_str().unwrap();
+    let stderr = contract["stderr"].as_str().unwrap();
+    let execution_mode = contract["executionMode"].as_str().unwrap();
+    let exit_code = i32::try_from(contract["exitCode"].as_i64().unwrap()).unwrap();
+    let argv = contract["command"]
+        .as_array()
         .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    let content = std::fs::read_to_string(log).unwrap();
-    assert!(content.contains("out-253\n"), "{content}");
-    assert!(content.contains("err-253\n"), "{content}");
+        .iter()
+        .map(|value| value.as_str().unwrap());
+    for case in contract["cases"].as_array().unwrap() {
+        let root = tempfile::tempdir().unwrap();
+        let start = || {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_start"));
+            command
+                .env(
+                    "START_USE_COMMAND_STREAM",
+                    case["environment"].as_str().unwrap(),
+                )
+                .env("START_APP_FOLDER", root.path().join("app"))
+                .env("START_LOG_DIR", root.path().join("logs"))
+                .env("START_DISABLE_TRACKING", "0")
+                .env("START_DISABLE_AUTO_ISSUE", "1")
+                .env("START_DISABLE_LOG_UPLOAD", "1")
+                .env("START_SHADOW_MODE", "0")
+                .env_remove("START_EXECUTION_ID")
+                .env_remove("START_ATTEMPT");
+            command
+        };
+        let options = case["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap());
+        let mut child = start()
+            .args(options)
+            .args(argv.clone())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stdin.as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(exit_code), "{output:?}");
+        let stdout = std::str::from_utf8(&output.stdout).unwrap();
+        assert!(stdout.contains("Using command-stream library"), "{stdout}");
+        assert!(
+            stdout.lines().any(|line| line == stdin.trim_end()),
+            "{stdout}"
+        );
+        assert_eq!(output.stderr, stderr.as_bytes());
+        let log = std::fs::read_dir(root.path().join("logs/direct"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let content = std::fs::read_to_string(log).unwrap();
+        assert!(
+            content.contains(&format!("Execution Mode: {execution_mode}\n")),
+            "{content}"
+        );
+        assert!(
+            content.lines().any(|line| line == stdin.trim_end()),
+            "{content}"
+        );
+        assert!(
+            content.lines().any(|line| line == stderr.trim_end()),
+            "{content}"
+        );
+        assert!(
+            content.contains(&format!("Exit Code: {exit_code}\n")),
+            "{content}"
+        );
+        let list = start()
+            .args(["--list", "--output-format", "json"])
+            .output()
+            .unwrap();
+        assert!(list.status.success(), "{list:?}");
+        let records: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+        let executions = records["executions"].as_array().unwrap();
+        assert_eq!(executions.len(), 1);
+        assert_eq!(executions[0]["options"]["executionMode"], execution_mode);
+        assert_eq!(executions[0]["exitCode"], exit_code);
+    }
 }
 
 fn make_store(use_links: bool) -> (tempfile::TempDir, ExecutionStore) {
@@ -179,6 +247,58 @@ fn links_database_saves_updates_and_deletes_records_that_share_values() {
     let remaining = all_links(&store);
     assert!(!remaining.contains(&format!("{a}.")));
     assert!(remaining.contains(&format!("{b}.command")));
+}
+
+#[test]
+fn linked_record_verification_detects_property_changes_with_the_same_uuid() {
+    if !is_clink_installed() {
+        eprintln!("clink not installed; skipping");
+        return;
+    }
+    let (_dir, store) = make_store(true);
+    let mut record = record(None, "echo \"two words\"\n# keep this \\ literal");
+    record.start_time = "2000-01-01T00:00:00Z".to_owned();
+    record.options.insert(
+        "nested".into(),
+        serde_json::json!({"z": 2, "a": ["space and é", false]}),
+    );
+    store.save(&record).unwrap();
+    assert!(store.verify_consistency().errors.is_empty());
+
+    let uuid = &record.uuid;
+    let db = store.get_stats().links_db_path;
+    for (query, flags) in [
+        (format!("(({uuid}.command: {uuid} $value)) ()"), vec![]),
+        (
+            format!("() (({uuid}.command: {uuid} \"command=echo changed\") ({uuid}.exitCode: {uuid} exitCode=7))"),
+            vec!["--auto-create-missing-references"],
+        ),
+    ] {
+        let output = Command::new("clink")
+            .args([&query, "--db", &db])
+            .args(flags)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    }
+    let consistency = store.verify_consistency();
+    assert!(!consistency.consistent);
+    assert_eq!((consistency.lino_count, consistency.links_count), (1, 1));
+    assert_eq!(
+        consistency.errors,
+        [format!(
+            "Record {uuid} has different linked properties: command, exitCode"
+        )]
+    );
+
+    store.save(&record).unwrap();
+    assert!(store.verify_consistency().consistent);
+
+    let cleanup = store.cleanup_stale(CleanupOptions::default());
+    assert_eq!(cleanup.cleaned, 1);
+    assert!(cleanup.errors.is_empty());
+    assert_eq!(store.get(uuid).unwrap().exit_code, Some(-1));
+    assert!(store.verify_consistency().consistent);
 }
 
 fn store_with_fixture(name: &str) -> (tempfile::TempDir, ExecutionStore) {

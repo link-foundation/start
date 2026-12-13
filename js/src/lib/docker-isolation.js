@@ -1,27 +1,26 @@
-const { spawnSync } = require('node:child_process');
-const path = require('node:path');
-const { buildRecoverySelectorArgs } = require('./execution-recovery');
-const { generateSessionName } = require('./args-parser');
-const {
+import path from 'node:path';
+import { buildRecoverySelectorArgs } from './execution-recovery.js';
+import { generateSessionName } from './args-parser.js';
+import { captureIsolationClient } from './command-stream.js';
+import {
   buildDockerRuntimeArgs,
   dockerClientEnv,
   prepareInlineEnvironment,
-} = require('./docker-runtime-args');
-const {
+} from './docker-runtime-args.js';
+import {
   toShellWords,
   isInteractiveShellCommand,
   isShellInvocationWithArgs,
   buildShellWithArgsCmdArgs,
   buildDisplayCommand,
-} = require('./shell-utils');
-const outputBlocks = require('./output-blocks');
-const {
+} from './shell-utils.js';
+import * as outputBlocks from './output-blocks.js';
+import {
   connectAdditionalDockerNetworks,
   getDockerNetworks,
   runDockerCommand,
-} = require('./docker-network-lifecycle');
-
-const {
+} from './docker-network-lifecycle.js';
+import {
   buildAttachedDockerKeptMessage,
   readDockerContainerState,
   recordAttachedDockerPostMortem,
@@ -34,7 +33,27 @@ const {
   removeDockerContainer,
   startDetachedDockerCompletionWatcher,
   spawnAttachedDocker,
-} = require('./docker-cleanup');
+} from './docker-cleanup.js';
+import {
+  isCommandAvailable,
+  hasTTY,
+  detectShellInEnvironment,
+  getShellInteractiveFlag,
+} from './isolation.js';
+import {
+  isDockerAvailable,
+  dockerImageExists,
+  dockerPullImage,
+} from './docker-utils.js';
+import { resolveResourceOptions } from './docker-resource-options.js';
+import { runCommand } from './execution-control.js';
+import { randomUUID } from 'node:crypto';
+import {
+  buildCommandHandoffArgs,
+  commandHandoffPath,
+} from './docker-command-handoff.js';
+import { startAttachedDiagnostics } from './attached-diagnostics.js';
+import { startAttachedDeadline } from './execution-deadline.js';
 
 const DEBUG =
   process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
@@ -45,18 +64,7 @@ const DEBUG =
  * @param {object} options - Options (image, session/name, detached, user, keepAlive, container cleanup policy, volumes, mounts, env, privileged)
  * @returns {Promise<{success: boolean, containerName: string, message: string}>}
  */
-function runInDocker(command, options = {}) {
-  const {
-    isCommandAvailable,
-    hasTTY,
-    detectShellInEnvironment,
-    getShellInteractiveFlag,
-  } = require('./isolation');
-  const {
-    isDockerAvailable,
-    dockerImageExists,
-    dockerPullImage,
-  } = require('./docker-utils');
+async function runInDocker(command, options = {}) {
   const dockerNotAvailableError = !isCommandAvailable('docker')
     ? 'Docker is not installed. Install Docker from https://docs.docker.com/get-docker/'
     : !isDockerAvailable()
@@ -87,13 +95,7 @@ function runInDocker(command, options = {}) {
 
   if (!options.resolvedLimits) {
     try {
-      Object.assign(
-        options,
-        require('./docker-resource-options').resolveResourceOptions(
-          options,
-          require('./execution-control').runCommand
-        )
-      );
+      Object.assign(options, resolveResourceOptions(options, runCommand));
     } catch (error) {
       return Promise.resolve({
         success: false,
@@ -106,10 +108,7 @@ function runInDocker(command, options = {}) {
   const attribution = {
     ...options,
     containerName,
-    sessionId:
-      options.sessionId ||
-      options.executionId ||
-      require('crypto').randomUUID(),
+    sessionId: options.sessionId || options.executionId || randomUUID(),
   };
   const containerExistedBeforeLaunch =
     readDockerContainerStatus(containerName) !== null;
@@ -177,10 +176,7 @@ function runInDocker(command, options = {}) {
               : options.recoveryCommand,
           })
         : mainCmdArgs;
-      const {
-        buildCommandHandoffArgs,
-        commandHandoffPath,
-      } = require('./docker-command-handoff');
+
       const cmdArgs = buildCommandHandoffArgs(
         recoveryArgs,
         commandHandoffPath(containerName)
@@ -197,10 +193,9 @@ function runInDocker(command, options = {}) {
         console.log(`[DEBUG] docker cleanup policy: ${cleanupPolicy}`);
       }
 
-      const dockerResult = spawnSync('docker', dockerArgs, {
+      const dockerResult = await captureIsolationClient('docker', dockerArgs, {
         env: dockerEnv,
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'pipe'],
+        useCommandStream: options.useCommandStream,
       });
 
       launchEnvironment.cleanup();
@@ -225,8 +220,10 @@ function runInDocker(command, options = {}) {
 
       if (needsNetworkSetup) {
         try {
-          connectAdditionalDockerNetworks(containerName, options);
-          runDockerCommand(['start', containerName]);
+          await connectAdditionalDockerNetworks(containerName, options);
+          await runDockerCommand(['start', containerName], {
+            useCommandStream: options.useCommandStream,
+          });
         } catch (error) {
           if (!containerExistedBeforeLaunch) {
             removeDockerContainer(containerName, options.logPath);
@@ -316,10 +313,13 @@ function runInDocker(command, options = {}) {
       let createdId;
       if (needsCreate) {
         try {
-          createdId = runDockerCommand(dockerArgs, dockerEnv);
+          createdId = await runDockerCommand(dockerArgs, {
+            env: dockerEnv,
+            useCommandStream: options.useCommandStream,
+          });
           launchEnvironment.cleanup();
           if (needsNetworkSetup) {
-            connectAdditionalDockerNetworks(containerName, options);
+            await connectAdditionalDockerNetworks(containerName, options);
           }
         } catch (error) {
           if (!containerExistedBeforeLaunch) {
@@ -329,27 +329,32 @@ function runInDocker(command, options = {}) {
         }
       }
 
-      return new Promise((resolve) => {
-        const startTime = Date.now();
-        const launchArgs = needsCreate
-          ? ['start', '-a', '-i', containerName]
-          : dockerArgs;
-        const diagnostics =
-          require('./attached-diagnostics').startAttachedDiagnostics(
-            containerName,
-            options
-          );
-        const child = spawnAttachedDocker(
+      const startTime = Date.now();
+      const launchArgs = needsCreate
+        ? ['start', '-a', '-i', containerName]
+        : dockerArgs;
+      const diagnostics = startAttachedDiagnostics(containerName, options);
+      let child;
+      try {
+        child = await spawnAttachedDocker(
           launchArgs,
           options.logPath,
           needsCreate ? undefined : dockerEnv
         );
-        const finishDeadline =
-          require('./execution-deadline').startAttachedDeadline(
-            createdId,
-            options
-          );
+      } catch (error) {
+        await diagnostics.finish(null);
+        if (createdId && !containerExistedBeforeLaunch) {
+          removeDockerContainer(containerName, options.logPath);
+        }
+        return {
+          success: false,
+          containerName,
+          message: `Failed to start docker: ${error.message}`,
+        };
+      }
+      const finishDeadline = startAttachedDeadline(createdId, options);
 
+      return new Promise((resolve) => {
         child.on('exit', async (code) => {
           const timedOut = await finishDeadline();
           const durationMs = Date.now() - startTime;
@@ -447,4 +452,4 @@ function runInDocker(command, options = {}) {
   }
 }
 
-module.exports = { runInDocker };
+export { runInDocker };

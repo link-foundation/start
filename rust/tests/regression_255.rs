@@ -1,8 +1,8 @@
 //! Issue #255: `$ --use-formal-ai -- <request>` through the CLI. Covers parsing
 //! of `--`, option-like text and shell metacharacters, the no-fallback
 //! guarantee, logs, evidence and cancellation. Mirrors
-//! js/test/regression-255-cli.js; the offline Formal AI stand-in is an
-//! in-test loopback server replaying js/test/fixtures/formal-ai/receipts.json.
+//! js/test/regression-255-cli.js, using the same offline checkout server and
+//! an in-test loopback server that replays the same receipts.
 
 use start_command::args_parser::parse_args;
 use start_command::formal_ai_cli::{request_text, EVIDENCE_SCHEMA};
@@ -68,13 +68,13 @@ fn rejects_combinations_the_experimental_mode_does_not_support() {
             "ls",
         ][..],
         &["--use-formal-ai", "--use-command-stream", "--", "ls"][..],
+        &["--use-formal-ai", "--isolated-user", "--", "ls"][..],
     ] {
         let error = parse_args(&strings(args)).unwrap_err();
         assert!(
-            error.contains("--use-formal-ai cannot be combined with"),
-            "{:?}: {}",
-            args,
-            error
+            error.contains("--use-formal-ai cannot be combined with")
+                && error.contains("see docs/formal-ai.md"),
+            "The error should explain the unsupported combination for {args:?}"
         );
     }
 }
@@ -153,7 +153,7 @@ mod cli {
         out
     }
 
-    /// A Formal AI checkout that `start` qualifies without running it.
+    /// An offline checkout with a server entry that can be replaced by a test.
     fn fake_checkout(version: &str) -> tempfile::TempDir {
         let root = tempfile::tempdir().unwrap();
         let cargo = format!(
@@ -195,7 +195,7 @@ mod cli {
 
     /// The reply of the offline stand-in: the recorded response number k of
     /// the receipt (k = assistant turns so far), a synthetic scenario, or the
-    /// runtime's "did not understand" reply. Mirrors replay.cjs.
+    /// runtime's "did not understand" reply. Mirrors replay.js.
     fn reply(messages: &[Value], offered: &str) -> Value {
         let request = messages
             .iter()
@@ -532,6 +532,63 @@ mod cli {
         assert_eq!(output.status.code(), Some(78));
         assert!(runtime.requests().is_empty());
         assert!(!sandbox.logs().exists());
+    }
+
+    #[test]
+    fn starts_the_esm_checkout_with_a_private_home_and_cleans_up() {
+        if !Command::new("bun")
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+        {
+            eprintln!("Skipping the checkout process test because Bun is unavailable");
+            return;
+        }
+        let sandbox = Sandbox::new();
+        let checkout = fake_checkout("0.355.27");
+        let server = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../js/test/fixtures/formal-ai/fake-server.js");
+        let observed_home = sandbox.root.path().join("runtime-home.txt");
+        let requests = sandbox.root.path().join("requests.jsonl");
+        let entry = format!(
+            "import {{ existsSync, writeFileSync }} from 'node:fs';\n\
+             import {{ pathToFileURL }} from 'node:url';\n\
+             const home = process.env.HOME;\n\
+             if (!existsSync(home) || process.env.START_TEST_RUNTIME_CANARY) process.exit(3);\n\
+             writeFileSync({}, home);\n\
+             await import(pathToFileURL({}).href);\n",
+            json!(observed_home),
+            json!(server),
+        );
+        fs::write(checkout.path().join("js/server/main.mjs"), entry).unwrap();
+        let before = snapshot(sandbox.cwd.path());
+        let request = "print list of files in current directory";
+        let env = vars(&[
+            ("START_FORMAL_AI_ROOT", checkout.path().to_str().unwrap()),
+            ("START_FORMAL_AI_NODE", "bun"),
+            ("START_FORMAL_AI_MEMORY_PATH", requests.to_str().unwrap()),
+            ("HOME", sandbox.root.path().to_str().unwrap()),
+            ("START_TEST_RUNTIME_CANARY", "fixture-only"),
+        ]);
+        let output = sandbox.run(request, &env);
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        assert!(text(&output.stdout).contains("ünï cødé.md"));
+        assert_eq!(snapshot(sandbox.cwd.path()), before);
+
+        let home = fs::read_to_string(observed_home).unwrap();
+        assert_ne!(Path::new(&home), sandbox.root.path());
+        assert!(!Path::new(&home).exists(), "runtime home remains at {home}");
+        let requests = fs::read_to_string(requests).unwrap();
+        let first = requests.lines().next().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(first).unwrap()["messages"],
+            json!([{ "role": "user", "content": request }])
+        );
+        let evidence = evidence(&sandbox.log());
+        assert_eq!(evidence["runtime"]["source"], "checkout");
+        assert_eq!(evidence["runtime"]["version"], "0.355.27");
+        assert_eq!(evidence["runtime"]["entry"], "js/server/main.mjs");
+        assert_eq!(evidence["formalAiRequests"], 2);
     }
 
     #[test]

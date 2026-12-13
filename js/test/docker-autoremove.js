@@ -3,20 +3,23 @@
  * Tests for Docker container cleanup behavior
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { isCommandAvailable } = require('../src/lib/isolation');
-const { runInDocker } = require('../src/lib/isolation');
-const { execSync } = require('child_process');
-const {
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  isCommandAvailable,
+  runInDocker,
+  canRunLinuxDockerImages,
+} from '../src/lib/isolation.js';
+import { execSync } from 'node:child_process';
+import {
   DOCKER_CONTAINER_CLEANUP_POLICY,
   buildDetachedDockerCompletionScript,
   getDockerContainerCleanupPolicy,
   shouldCleanupDockerContainer,
-} = require('../src/lib/docker-cleanup');
+} from '../src/lib/docker-cleanup.js';
 
 // Helper to wait for a condition with timeout
 async function waitFor(conditionFn, timeout = 5000, interval = 100) {
@@ -32,7 +35,7 @@ async function waitFor(conditionFn, timeout = 5000, interval = 100) {
 
 // Use the canRunLinuxDockerImages function from isolation module
 // to properly detect if Linux containers can run (handles Windows containers mode)
-const { canRunLinuxDockerImages } = require('../src/lib/isolation');
+
 const DOCKER_TEST_TIMEOUT = 20000;
 
 describe('Docker Container Cleanup Policy', () => {
@@ -83,7 +86,6 @@ describe('Docker Container Cleanup Policy', () => {
   describe('auto-remove enabled', () => {
     it(
       'should automatically remove container when autoRemoveDockerContainer is true',
-      { timeout: DOCKER_TEST_TIMEOUT },
       async () => {
         if (!canRunLinuxDockerImages()) {
           console.log(
@@ -145,14 +147,14 @@ describe('Docker Container Cleanup Policy', () => {
         }
 
         // No cleanup needed - container should already be removed
-      }
+      },
+      DOCKER_TEST_TIMEOUT
     );
   });
 
   describe('default cleanup', () => {
     it(
       'should remove container filesystem by default',
-      { timeout: DOCKER_TEST_TIMEOUT },
       async () => {
         if (!canRunLinuxDockerImages()) {
           console.log(
@@ -208,14 +210,14 @@ describe('Docker Container Cleanup Policy', () => {
         } catch (err) {
           assert.fail(`Failed to verify container cleanup: ${err.message}`);
         }
-      }
+      },
+      DOCKER_TEST_TIMEOUT
     );
   });
 
   describe('keep-container opt-out', () => {
     it(
       'should preserve container filesystem when keepContainer is true',
-      { timeout: DOCKER_TEST_TIMEOUT },
       async () => {
         if (!canRunLinuxDockerImages()) {
           console.log(
@@ -266,12 +268,12 @@ describe('Docker Container Cleanup Policy', () => {
         } catch {
           // Ignore cleanup errors
         }
-      }
+      },
+      DOCKER_TEST_TIMEOUT
     );
 
     it(
       'should preserve failed containers when keepContainerOnFail is true',
-      { timeout: DOCKER_TEST_TIMEOUT },
       async () => {
         if (!canRunLinuxDockerImages()) {
           console.log(
@@ -324,14 +326,14 @@ describe('Docker Container Cleanup Policy', () => {
         } catch {
           // Ignore cleanup errors
         }
-      }
+      },
+      DOCKER_TEST_TIMEOUT
     );
   });
 
   describe('attached mode logging', () => {
     it(
       'should write attached docker output to the provided host log path',
-      { timeout: DOCKER_TEST_TIMEOUT },
       async () => {
         if (!canRunLinuxDockerImages()) {
           console.log(
@@ -391,7 +393,8 @@ describe('Docker Container Cleanup Policy', () => {
           }
           fs.rmSync(logPath, { force: true });
         }
-      }
+      },
+      DOCKER_TEST_TIMEOUT
     );
   });
 });

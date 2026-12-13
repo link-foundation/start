@@ -1,13 +1,13 @@
-const { describe, it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const {
+import { describe, it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
   buildCgroupSamplerStartSnippet,
   buildCgroupSamplerStopSnippet,
   buildCgroupMemoryLogSnippet,
-} = require('../src/lib/cgroup-memory');
+} from '../src/lib/cgroup-memory.js';
 
 function sample(mode, interval, clockStep = '5') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sampler-238-'));
@@ -39,7 +39,7 @@ function sample(mode, interval, clockStep = '5') {
       '/bin/sh',
       [
         path.resolve(
-          __dirname,
+          import.meta.dirname,
           '../../experiments/issue-238-cgroup-polling.sh'
         ),
         mode,

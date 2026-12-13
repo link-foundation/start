@@ -4,13 +4,13 @@
  * like a real one. Covers parsing of `--`, option-like text and shell
  * metacharacters, the no-fallback guarantee, logs, evidence and cancellation.
  */
-const { describe, it, expect, afterAll } = require('bun:test');
-const { spawn, spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const { parseArgs } = require('../src/lib/args-parser');
-const { requestText, EVIDENCE_SCHEMA } = require('../src/lib/formal-ai-cli');
-const {
+import { describe, it, expect, afterAll } from 'bun:test';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
+import { requestText, EVIDENCE_SCHEMA } from '../src/lib/formal-ai-cli.js';
+import {
   CLI,
   cleanup,
   cliEnv,
@@ -23,7 +23,8 @@ const {
   sentRequests,
   snapshot,
   tempDir,
-} = require('./fixtures/formal-ai/helpers.cjs');
+} from './fixtures/formal-ai/helpers.js';
+import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
 
 const posix = process.platform !== 'win32';
 const dirs = [];
@@ -96,9 +97,10 @@ describe('--use-formal-ai parsing (#255)', () => {
       ['--use-formal-ai', '--isolated', 'docker', '--', 'ls'],
       ['--use-formal-ai', '--detached', '--isolated', 'screen', '--', 'ls'],
       ['--use-formal-ai', '--use-command-stream', '--', 'ls'],
+      ['--use-formal-ai', '--isolated-user', '--', 'ls'],
     ]) {
       expect(() => parseArgs(args)).toThrow(
-        /--use-formal-ai cannot be combined with/
+        /--use-formal-ai cannot be combined with .*see docs\/formal-ai\.md/
       );
     }
   });
@@ -150,9 +152,7 @@ describe.skipIf(!posix)('--use-formal-ai never falls back (#255)', () => {
 
 describe.skipIf(!posix)('--use-formal-ai end to end (#255)', () => {
   it('completes a structured read with global shadow mode enabled (#286)', () => {
-    const contract = require('../../parity/fixtures/contracts.json')[
-      'shadow-mode'
-    ];
+    const contract = contracts['shadow-mode'];
     const { request, path: file, taskName } = contract.readTool;
     const root = tempDir('shadow-tool');
     const cwd = populate(tempDir('shadow-workspace'), {

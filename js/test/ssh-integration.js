@@ -12,10 +12,10 @@
  * 3. Run: bun run test test/ssh-integration.js
  */
 
-const { describe, it, before } = require('node:test');
-const assert = require('assert');
-const { execSync, spawnSync } = require('child_process');
-const { runInSsh, isCommandAvailable } = require('../src/lib/isolation');
+import { beforeAll, describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { execSync, spawnSync } from 'node:child_process';
+import { runInSsh, isCommandAvailable } from '../src/lib/isolation.js';
 
 // Check if we can SSH to localhost
 function canSshToLocalhost() {
@@ -63,7 +63,7 @@ describe('SSH Integration Tests', () => {
   let sshAvailable = false;
   let sshEndpoint = '';
 
-  before(() => {
+  beforeAll(() => {
     sshAvailable = canSshToLocalhost();
     if (sshAvailable) {
       const username = getCurrentUsername();
@@ -273,7 +273,7 @@ describe('SSH CLI Integration', () => {
   let sshAvailable = false;
   let sshEndpoint = '';
 
-  before(() => {
+  beforeAll(() => {
     sshAvailable = canSshToLocalhost();
     if (sshAvailable) {
       const username = getCurrentUsername();

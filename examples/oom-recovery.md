@@ -21,4 +21,4 @@ example, an OOM attempt reports `memory-exhaustion (cgroup-oom-killer)` and
 
 For collection diagnostics, launch with `START_DEBUG=1`. A finite Linux Docker
 reproduction with explicit memory, process and CPU bounds is available as
-`node experiments/issue-209-docker.mjs` from the repository root.
+`bun experiments/issue-209-docker.mjs` from the repository root.

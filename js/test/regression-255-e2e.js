@@ -13,11 +13,11 @@
  * tools. Use START_FORMAL_AI_NODE to pick the Node.js that runs the Formal AI
  * server.
  */
-const { describe, it, expect, afterAll } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const {
+import { describe, it, expect, afterAll } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
   CLI,
   cleanup,
   cliEnv,
@@ -26,7 +26,7 @@ const {
   readLog,
   snapshot,
   tempDir,
-} = require('./fixtures/formal-ai/helpers.cjs');
+} from './fixtures/formal-ai/helpers.js';
 
 const enabled =
   process.env.START_FORMAL_AI_E2E === '1' &&

@@ -8,16 +8,15 @@
  * footer scan surfaces it as `exitReason`.
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-
-const {
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import {
   detectExitReason,
   detectMemoryMarker,
   resolveExitReason,
   resolveMemoryExhaustion,
   signalNameForExitCode,
-} = require('../src/lib/exit-reason');
+} from '../src/lib/exit-reason.js';
 
 describe('detectExitReason', () => {
   it('should detect the V8 heap limit marker from the incident log', () => {

@@ -1,14 +1,15 @@
 /** Log utility functions for isolation runners */
 
-const { spawn } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { describeExitCode, resolveChildExitCode } = require('./exit-reason');
-const {
+import { spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describeExitCode, resolveChildExitCode } from './exit-reason.js';
+import {
   hasInteractiveTerminal,
   spawnInteractiveTerminal,
-} = require('./interactive-terminal');
+} from './interactive-terminal.js';
 
 function getTempRoot() {
   return process.env.START_TEMP_ROOT || path.join(os.tmpdir(), 'start-command');
@@ -37,7 +38,9 @@ function getTimestamp() {
  */
 function generateLogFilename(environment) {
   const timestamp = Date.now();
-  const random = Math.random().toString(36).substring(2, 8);
+  const random = randomInt(36 ** 6)
+    .toString(36)
+    .padStart(6, '0');
   return `start-command-${environment}-${timestamp}-${random}.log`;
 }
 
@@ -188,19 +191,18 @@ function wrapCommandWithLogFooter(command, options = {}) {
  * @param {string} username - User to run as
  * @returns {Promise<{success: boolean, message: string, exitCode: number}>}
  */
-function runAsIsolatedUser(cmd, username) {
-  return new Promise((resolve) => {
-    const args = ['-n', '-u', username, 'sh', '-c', cmd];
-    let child;
-    try {
-      child = hasInteractiveTerminal()
-        ? spawnInteractiveTerminal('sudo', args)
-        : spawn('sudo', args, { stdio: 'inherit' });
-    } catch (error) {
-      resolve({ success: false, message: error.message, exitCode: 1 });
-      return;
-    }
+async function runAsIsolatedUser(cmd, username) {
+  const args = ['-n', '-u', username, 'sh', '-c', cmd];
+  let child;
+  try {
+    child = hasInteractiveTerminal()
+      ? await spawnInteractiveTerminal('sudo', args)
+      : spawn('sudo', args, { stdio: 'inherit' });
+  } catch (error) {
+    return { success: false, message: error.message, exitCode: 1 };
+  }
 
+  return new Promise((resolve) => {
     child.on('exit', (code, signal) => {
       const exitCode = resolveChildExitCode(code, signal);
       resolve({
@@ -283,9 +285,7 @@ function readLogTail(
   }
 }
 
-module.exports = {
-  // Re-exported so the log writers and the status formatter share one decoder
-  // for the `128 + n` signal convention (issue #171.4).
+export {
   describeExitCode,
   LOG_TAIL_BYTES,
   FATAL_MARKER_TAIL_BYTES,

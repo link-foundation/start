@@ -421,6 +421,14 @@ pub fn delete_user(username: &str, options: &DeleteUserOptions) -> UserOperation
     }
 }
 
+// Executed by the caller's terminal supervisor after it reaps the workload.
+pub(crate) fn user_cleanup_command(username: &str) -> String {
+    let username = crate::isolation::isolation_log::shell_quote(username);
+    format!(
+        r#"error=$(sudo -n userdel -r -- {username} 2>&1) || printf '[User Isolation] Warning: %s\n' "$error" >&2"#
+    )
+}
+
 /// Get information about a user
 pub fn get_user_info(username: &str) -> UserInfo {
     if !user_exists(username) {

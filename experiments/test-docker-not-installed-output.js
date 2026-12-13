@@ -1,16 +1,16 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Experiment to verify fix for issue #89:
  * Show "$ docker pull <image>" before "Docker is not installed" error
  * 
- * Run with: node experiments/test-docker-not-installed-output.js
+ * Run with: bun experiments/test-docker-not-installed-output.js
  */
 
-const {
+import {
   createVirtualCommandBlock,
   createVirtualCommandResult,
   createTimelineSeparator,
-} = require('../js/src/lib/output-blocks');
+} from '../js/src/lib/output-blocks.js';
 
 const image = 'konard/sandbox';
 

@@ -1,10 +1,10 @@
-const { describe, it, expect } = require('bun:test');
-const { spawn } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import { describe, it, expect } from 'bun:test';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const CLI = path.join(__dirname, '../src/bin/cli.js');
+const CLI = path.join(import.meta.dirname, '../src/bin/cli.js');
 
 // Run the CLI with the read ends of the given output pipes closed before it
 // starts writing, like `$ --version | head -1` once `head` has exited.

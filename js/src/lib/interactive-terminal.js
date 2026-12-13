@@ -1,10 +1,10 @@
 /** A foreground PTY with the caller's dimensions and a shadow screen for scrollback. */
-const { spawnSync } = require('child_process');
-const { EventEmitter } = require('events');
-const fs = require('fs');
-const { performance } = require('node:perf_hooks');
-const { clearTimeout, setTimeout } = require('timers');
-const { setTimeout: delay } = require('node:timers/promises');
+import { spawnSync } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import { performance } from 'node:perf_hooks';
+import { clearTimeout, setTimeout } from 'node:timers';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const ALTERNATE_MODES = [47, 1047, 1049];
 const LEAVE_ALTERNATE_SCREEN = '\x1b[?47;1047;1049l';
@@ -43,7 +43,7 @@ function traceTerminalSettingsFailure(result) {
   }
 }
 
-function spawnPty(file, args, options, onData, onExit) {
+async function spawnPty(file, args, options, onData, onExit) {
   if (
     typeof Bun !== 'undefined' &&
     Bun.Terminal &&
@@ -74,7 +74,8 @@ function spawnPty(file, args, options, onData, onExit) {
       close: () => proc.terminal.close(),
     };
   }
-  const proc = require('node-pty').spawn(file, args, options);
+  const { spawn } = await import('node-pty');
+  const proc = spawn(file, args, options);
   proc.onData(onData);
   proc.onExit(({ exitCode, signal }) =>
     onExit(signal ? 128 + signal : exitCode)
@@ -82,8 +83,9 @@ function spawnPty(file, args, options, onData, onExit) {
   return proc;
 }
 
-function captureScreen(cols, rows) {
-  const { TerminalBuffer } = require('command-stream');
+async function captureScreen(cols, rows) {
+  const { TerminalBuffer } = await import('command-stream');
+
   // The actual terminal answers application queries. The shadow screen only
   // interprets output for the final frame and never writes replies to the PTY.
   const screen = new TerminalBuffer({ cols, rows, scrollback: 0 });
@@ -132,7 +134,7 @@ async function readFrame({ path, start = 0, pipeCompletion }, cols, rows) {
       await delay(10);
     }
   }
-  const screen = captureScreen(cols, rows);
+  const screen = await captureScreen(cols, rows);
   try {
     for await (const chunk of fs.createReadStream(path, { start })) {
       await new Promise((resolve) => {
@@ -164,7 +166,7 @@ async function restoreTerminalFrame(frameLog) {
 }
 
 /** Exposes the pid and exit/close events used by the normal launch path. */
-function spawnInteractiveTerminal(
+async function spawnInteractiveTerminal(
   file,
   args,
   { env, logPath, frameLog, retryResize = false } = {}
@@ -172,7 +174,7 @@ function spawnInteractiveTerminal(
   const { stdin, stdout } = process;
   const cols = stdout.columns || 80;
   const rows = stdout.rows || 24;
-  const screen = captureScreen(cols, rows);
+  const screen = await captureScreen(cols, rows);
   let exited = false;
   let logError;
   let resizeRetries = [];
@@ -239,7 +241,7 @@ function spawnInteractiveTerminal(
 
   let pty;
   try {
-    pty = spawnPty(
+    pty = await spawnPty(
       file,
       args,
       {
@@ -299,7 +301,7 @@ function spawnInteractiveTerminal(
   return child;
 }
 
-module.exports = {
+export {
   hasInteractiveTerminal,
   restoreTerminalFrame,
   saveTerminalSettings,

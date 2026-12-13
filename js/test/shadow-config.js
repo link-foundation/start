@@ -1,13 +1,12 @@
-const { describe, it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
+import { describe, it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   loadShadowConfig,
   DEFAULT_TARGETS,
   configFilePath,
-} = require('../src/lib/shadow-config');
+} from '../src/lib/shadow-config.js';
 
 /** Create an isolated empty config home so tests never read the real ~/.config. */
 function isolatedEnv(extra) {
@@ -59,28 +58,39 @@ describe('shadow-config loadShadowConfig', () => {
     fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
     fs.writeFileSync(
       configFilePath(env),
-      JSON.stringify({ enabled: true, targets: ['qwen'], logDir: '/tmp/logs' })
+      'shadow:\n  # only mirror to Qwen\n  enabled true\n  targets:\n    "qwen"\n  logDir "receipts #1" # retained hash'
     );
     const cfg = loadShadowConfig(env);
     expect(cfg.enabled).toBe(true);
     expect(cfg.targets).toEqual(['qwen']);
-    expect(cfg.logDir).toBe('/tmp/logs');
+    expect(cfg.logDir).toBe('receipts #1');
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   it('env wins over the config file', () => {
     const { tmp, env } = isolatedEnv({ START_SHADOW_MODE: '1' });
     fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
-    fs.writeFileSync(configFilePath(env), JSON.stringify({ enabled: false }));
+    fs.writeFileSync(configFilePath(env), 'shadow:\n  enabled false\n');
     expect(loadShadowConfig(env).enabled).toBe(true);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('tolerates a malformed config file', () => {
+  it('rejects JSON, malformed documents and duplicate keys without exposing values', () => {
     const { tmp, env } = isolatedEnv();
     fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
-    fs.writeFileSync(configFilePath(env), 'not json');
-    expect(loadShadowConfig(env).enabled).toBe(false);
+    const diagnostics = [];
+    for (const file of [
+      '{"enabled":true}',
+      'shadow:\n  enabled true unexpected\n',
+      'shadow:\n  enabled false\n  enabled true\n  logDir "private value"\n',
+    ]) {
+      fs.writeFileSync(configFilePath(env), file);
+      expect(
+        loadShadowConfig(env, (message) => diagnostics.push(message)).enabled
+      ).toBe(false);
+    }
+    expect(diagnostics).toHaveLength(3);
+    expect(diagnostics.join(' ')).not.toContain('private value');
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 });

@@ -41,16 +41,22 @@ describe('check-rust-coverage', () => {
   });
 
   it('passes when coverage meets the threshold', () => {
-    const result = checkCoverage(PASSING_LOG, 50);
+    const result = checkCoverage(
+      '80.00% coverage, 8000/10000 lines covered',
+      80
+    );
     expect(result.ok).toBe(true);
-    expect(result.message).toBe('✅ Coverage 73.81% meets the 50% threshold');
+    expect(result.message).toBe('✅ Coverage 80% meets the 80% threshold');
   });
 
   it('fails when coverage is below the threshold', () => {
-    const result = checkCoverage(PASSING_LOG, 80);
+    const result = checkCoverage(
+      '79.99% coverage, 7999/10000 lines covered',
+      80
+    );
     expect(result.ok).toBe(false);
     expect(result.message).toBe(
-      '❌ Coverage 73.81% is below the 80% threshold'
+      '❌ Coverage 79.99% is below the 80% threshold'
     );
   });
 

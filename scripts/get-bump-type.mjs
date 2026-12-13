@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Parse changelog fragments and determine version bump type
@@ -14,7 +14,7 @@
  * ### Added
  * - Your changes here
  *
- * Usage: node scripts/get-bump-type.mjs [--default <patch|minor|major>]
+ * Usage: bun scripts/get-bump-type.mjs [--default <patch|minor|major>]
  *
  * Uses link-foundation libraries:
  * - use-m: Dynamic package loading without package.json dependencies

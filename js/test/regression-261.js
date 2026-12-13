@@ -7,26 +7,23 @@
  * or missing evidence stays unresolved with its original failure. The
  * held-out requests replay the receipts of a real Formal AI runtime
  * (test/fixtures/formal-ai/receipts-261.json, written by
- * experiments/issue-261/capture-receipts.cjs).
+ * experiments/issue-261/capture-receipts.mjs).
  */
-const { describe, it, expect, beforeAll, afterAll } = require('bun:test');
-const { spawnSync } = require('child_process');
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-const { EXIT, resolveBounds } = require('../src/lib/formal-ai-policy');
-const {
+import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { EXIT, resolveBounds } from '../src/lib/formal-ai-policy.js';
+import {
   createClient,
   offeredTools,
   recognizeCapabilityGap,
-} = require('../src/lib/formal-ai-client');
-const files = require('../src/lib/formal-ai-files');
-const { runFormalAiTask } = require('../src/lib/formal-ai');
-const {
-  createFakeServer,
-  heldOut,
-} = require('./fixtures/formal-ai/replay.cjs');
-const {
+} from '../src/lib/formal-ai-client.js';
+import * as files from '../src/lib/formal-ai-files.js';
+import { runFormalAiTask } from '../src/lib/formal-ai.js';
+import { createFakeServer, heldOut } from './fixtures/formal-ai/replay.js';
+import {
   CLI,
   cleanup,
   cliEnv,
@@ -38,7 +35,7 @@ const {
   sink,
   snapshot,
   tempDir,
-} = require('./fixtures/formal-ai/helpers.cjs');
+} from './fixtures/formal-ai/helpers.js';
 
 const posix = process.platform !== 'win32';
 const root = typeof process.getuid === 'function' && process.getuid() === 0;

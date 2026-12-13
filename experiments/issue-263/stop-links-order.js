@@ -1,19 +1,14 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Issue #263: print the JavaScript `--stop` Links Notation report for a
  * detached Docker execution, the reference for the key order Rust must
  * reproduce (wrapperPid, containerId, containerPid — not sorted).
  */
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const root = path.resolve(__dirname, '../..');
-const { ExecutionRecord, ExecutionStore } = require(
-  path.join(root, 'js/src/lib/execution-store')
-);
-const { controlExecution } = require(
-  path.join(root, 'js/src/lib/execution-control')
-);
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ExecutionRecord, ExecutionStore } from '../../js/src/lib/execution-store.js';
+import { controlExecution } from '../../js/src/lib/execution-control.js';
 
 const appFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'start-263-stop-'));
 try {

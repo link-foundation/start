@@ -1,14 +1,13 @@
 #!/usr/bin/env bun
 /** Real-daemon integration coverage for Docker network isolation (issues #154, #156, #158, #160). */
 
-const { after, before, describe, it } = require('node:test');
-const assert = require('assert');
-const { spawnSync } = require('child_process');
-const { randomUUID } = require('crypto');
-const { runInDocker } = require('../src/lib/isolation');
+import { afterAll, beforeAll, describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { runInDocker } from '../src/lib/isolation.js';
 
-// Bun's `node:test` shim ignores a `describe`-level timeout, so every `it`
-// declares its own budget explicitly (issue #158).
+// Allow each network test time to start its containers (issue #158).
 const TEST_TIMEOUT = 120000;
 const MULTI_NETWORK_PROBE =
   "ping -c 1 formal-ai && ping -c 1 formal-db && ip route | grep -q '^default '";
@@ -58,7 +57,7 @@ function createInternalNetworkWithSidecar(networkName, containerName, alias) {
 }
 
 describe('Docker named network integration', () => {
-  before(() => {
+  beforeAll(() => {
     dockerAvailable =
       process.platform === 'linux' && docker(['info']).status === 0;
     if (!dockerAvailable) {
@@ -69,7 +68,7 @@ describe('Docker named network integration', () => {
     createInternalNetworkWithSidecar(secondNetwork, secondSidecar, 'formal-db');
   });
 
-  after(() => {
+  afterAll(() => {
     if (!dockerAvailable) {
       return;
     }
@@ -95,7 +94,6 @@ describe('Docker named network integration', () => {
 
   it(
     'reaches a private sidecar on each of two networks',
-    { timeout: TEST_TIMEOUT },
     async () => {
       if (!dockerAvailable) {
         return;
@@ -132,12 +130,12 @@ describe('Docker named network integration', () => {
         alwaysCleanupContainer: true,
       });
       assert.strictEqual(unconnected.success, false, unconnected.message);
-    }
+    },
+    TEST_TIMEOUT
   );
 
   it(
     'fails for a missing network without orphaning a container',
-    { timeout: TEST_TIMEOUT },
     async () => {
       if (!dockerAvailable) {
         return;
@@ -184,6 +182,7 @@ describe('Docker named network integration', () => {
       });
       assert.strictEqual(conflict.success, false);
       assert.strictEqual(docker(['inspect', sidecar]).status, 0);
-    }
+    },
+    TEST_TIMEOUT
   );
 });

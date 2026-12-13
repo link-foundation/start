@@ -8,7 +8,7 @@
  *                               each resume (issue #181)
  */
 
-const { parseOnKillResumeDelayValue } = require('./recovery-delay');
+import { parseOnKillResumeDelayValue } from './recovery-delay.js';
 
 function parseOnKillResumeValue(value) {
   const text = String(value).trim();
@@ -106,7 +106,7 @@ function validateDockerRecoveryOptions(options) {
   }
 }
 
-module.exports = {
-  parse: parseDockerRecoveryOption,
-  validate: validateDockerRecoveryOptions,
+export {
+  parseDockerRecoveryOption as parse,
+  validateDockerRecoveryOptions as validate,
 };

@@ -2,7 +2,7 @@
 
 /**
  * Create a changeset file for manual releases
- * Usage: node scripts/create-manual-changeset.mjs --bump-type <major|minor|patch> [--description <description>]
+ * Usage: bun scripts/create-manual-changeset.mjs --bump-type <major|minor|patch> [--description <description>]
  *
  * IMPORTANT: Update the PACKAGE_NAME constant below to match your package.json
  *
@@ -65,7 +65,7 @@ try {
 
   if (!bumpType || !['major', 'minor', 'patch'].includes(bumpType)) {
     console.error(
-      'Usage: node scripts/create-manual-changeset.mjs --bump-type <major|minor|patch> [--description <description>]'
+      'Usage: bun scripts/create-manual-changeset.mjs --bump-type <major|minor|patch> [--description <description>]'
     );
     process.exit(1);
   }
@@ -93,8 +93,8 @@ ${description}
   // checked(): command-stream resolves on a non-zero exit (#234); it also
   // quotes interpolated values itself.
   await checked(
-    $`npx prettier --write ${changesetFile}`,
-    `npx prettier --write ${changesetFile}`
+    $`bunx --bun --no-install prettier --write ${changesetFile}`,
+    `bunx --bun --no-install prettier --write ${changesetFile}`
   );
 
   console.log('\n✅ Changeset created and formatted successfully');

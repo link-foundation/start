@@ -1,33 +1,30 @@
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const { recoverKilledExecution } = require('../src/lib/execution-recovery');
-const {
-  ExecutionRecord,
-  ExecutionStore,
-} = require('../src/lib/execution-store');
-const { resumeExecution } = require('../src/lib/execution-resume');
-const { resumeAllExecutions } = require('../src/lib/execution-resume-all');
-const { SessionState } = require('../src/lib/session-probe');
-const { OutputObserver } = require('../src/lib/detached-output');
-const {
+import './setup/private-snapshot-lock.js';
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { recoverKilledExecution } from '../src/lib/execution-recovery.js';
+import { ExecutionRecord, ExecutionStore } from '../src/lib/execution-store.js';
+import { resumeExecution } from '../src/lib/execution-resume.js';
+import { resumeAllExecutions } from '../src/lib/execution-resume-all.js';
+import { SessionState } from '../src/lib/session-probe.js';
+import { OutputObserver } from '../src/lib/detached-output.js';
+import {
   activityPath,
   readAttemptLogTail,
-} = require('../src/lib/execution-attempt');
-const {
+} from '../src/lib/execution-attempt.js';
+import {
   buildDetachedDockerCompletionScript,
   DOCKER_CONTAINER_CLEANUP_POLICY,
-} = require('../src/lib/docker-cleanup');
-const { finalizeDetachedExecution } = require('../src/lib/detached-finalize');
-const {
+} from '../src/lib/docker-cleanup.js';
+import { finalizeDetachedExecution } from '../src/lib/detached-finalize.js';
+import {
   enrichDetachedStatus,
   formatRecord,
   formatRecordList,
-} = require('../src/lib/status-formatter');
+} from '../src/lib/status-formatter.js';
 
 const directories = [];
 afterEach(() => {

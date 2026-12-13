@@ -1,10 +1,108 @@
 //! Shell command classification and argv rebuilding shared by isolation backends.
 
+use std::borrow::Cow;
+use std::io;
 use std::process::{Command, Stdio};
 
 use super::{is_debug, IsolationOptions};
+use crate::exit_reason::child_status_code;
+use command_stream::{CommandResult, ProcessRunner, RunOptions, StdinOption};
 
 const SHELL_NAMES: [&str; 8] = ["bash", "zsh", "sh", "fish", "ksh", "csh", "tcsh", "dash"];
+
+fn prepare_stream_client(
+    command: &Command,
+    capture: bool,
+    stdin: StdinOption,
+) -> io::Result<Option<(tokio::runtime::Runtime, ProcessRunner)>> {
+    if command_stream::trace::is_trace_enabled() {
+        return Ok(None);
+    }
+    let mut options = RunOptions {
+        mirror: false,
+        capture,
+        interactive: matches!(stdin, StdinOption::Inherit),
+        stdin,
+        cwd: command.get_current_dir().map(std::path::Path::to_path_buf),
+        trace: false,
+        ..Default::default()
+    };
+    for (name, value) in command.get_envs() {
+        let Some(name) = name.to_str() else {
+            return Ok(None);
+        };
+        match value {
+            Some(value) => {
+                let Some(value) = value.to_str() else {
+                    return Ok(None);
+                };
+                options
+                    .env
+                    .get_or_insert_with(Default::default)
+                    .insert(name.to_owned(), value.to_owned());
+            }
+            None => options.env_remove.push(name.to_owned()),
+        }
+    }
+    if is_debug() {
+        eprintln!(
+            "[command-stream] Launching {}",
+            command.get_program().to_string_lossy()
+        );
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()?;
+    let runner = ProcessRunner::from_argv(command.get_program(), command.get_args(), options);
+    Ok(Some((runtime, runner)))
+}
+
+pub(crate) fn capture_isolation_client(
+    command: &mut Command,
+    use_command_stream: bool,
+) -> io::Result<CommandResult> {
+    if use_command_stream {
+        if let Some((runtime, mut runner)) =
+            prepare_stream_client(command, true, StdinOption::Null)?
+        {
+            return runtime.block_on(runner.run()).map_err(io::Error::other);
+        }
+    }
+    let output = command.output()?;
+    Ok(CommandResult::new(
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+        child_status_code(output.status),
+    ))
+}
+
+pub(super) fn run_isolation_client(
+    command: &mut Command,
+    quiet: bool,
+    stdin: StdinOption,
+) -> io::Result<i32> {
+    let Some((runtime, mut runner)) = prepare_stream_client(command, quiet, stdin)? else {
+        if quiet {
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+        return command.status().map(child_status_code);
+    };
+    runtime.block_on(async {
+        if quiet {
+            return runner
+                .run()
+                .await
+                .map(|result| result.code)
+                .map_err(io::Error::other);
+        }
+        // All streams are inherited. Keep the native status for signal exits.
+        runner.start().await.map_err(io::Error::other)?;
+        let mut child = runner
+            .child()
+            .ok_or_else(|| io::Error::other("command-stream did not start a child"))?;
+        child.native_mut().wait().await.map(child_status_code)
+    })
+}
 
 /// Quoting dialect of the shell that will run a rebuilt command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +170,29 @@ pub fn build_command_string_with(argv: &[String], style: ShellQuotingStyle) -> S
             .collect::<Vec<_>>()
             .join(" "),
     }
+}
+
+/// Build the next Start invocation, with the original script as a single argument.
+pub fn nested_isolation_command<'a>(
+    command: &'a str,
+    session_id: &str,
+    nested_args: &[String],
+    use_command_stream: bool,
+) -> Cow<'a, str> {
+    if nested_args.is_empty() {
+        return Cow::Borrowed(command);
+    }
+    let mut argv = vec!["$".to_owned()];
+    if use_command_stream {
+        argv.push("--use-command-stream".to_owned());
+    }
+    argv.extend_from_slice(nested_args);
+    argv.extend([
+        format!("--session-id={session_id}"),
+        "--".into(),
+        command.into(),
+    ]);
+    Cow::Owned(build_command_string_with(&argv, ShellQuotingStyle::Posix))
 }
 
 /// Rebuild a shell command line from the argv the user typed, for the host shell (issue #164).

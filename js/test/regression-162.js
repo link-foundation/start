@@ -10,22 +10,18 @@
  * argument parser, the execution store and the new attach/resume verbs.
  */
 
-const { describe, it, expect, beforeEach, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
-  ExecutionRecord,
-  ExecutionStore,
-} = require('../src/lib/execution-store');
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ExecutionRecord, ExecutionStore } from '../src/lib/execution-store.js';
 
 const TEST_APP_FOLDER = path.join(
   os.tmpdir(),
   `regression-162-${process.pid}-${Date.now()}`
 );
-const CLI_PATH = path.join(__dirname, '../src/bin/cli.js');
+const CLI_PATH = path.join(import.meta.dirname, '../src/bin/cli.js');
 const LINO_DB_PATH = path.join(TEST_APP_FOLDER, 'executions.lino');
 
 function cleanupTestDir() {

@@ -1,30 +1,70 @@
 /** Isolation Runners for start-command (screen, tmux, docker, ssh) */
 
-const { execFileSync, execSync, spawn, spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const { generateSessionName } = require('./args-parser');
-const {
+import { execSync, spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { generateSessionName } from './args-parser.js';
+import {
+  launchIsolationClient,
+  multiplexerTerminalArgs,
+} from './command-stream.js';
+import {
   hasInteractiveTerminal,
   spawnInteractiveTerminal,
-} = require('./interactive-terminal');
-// Debug mode from environment
-const DEBUG =
-  process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
-
-const {
+} from './interactive-terminal.js';
+import {
   getScreenVersion,
   supportsLogfileOption,
-  runScreenWithLogCapture: _runScreenWithLogCapture,
+  runScreenWithLogCapture,
   startDetachedScreenWithLogCapture,
   resetScreenVersionCache,
-} = require('./screen-isolation');
-const {
+} from './screen-isolation.js';
+import {
   appendLogFile,
   getTempDir,
   shellQuote,
   wrapCommandWithLogFooter,
-} = require('./isolation-log-utils');
+  getTimestamp,
+  generateLogFilename,
+  createLogHeader,
+  createLogFooter,
+  writeLogFile,
+  getLogDir,
+  createLogPath,
+  runAsIsolatedUser,
+} from './isolation-log-utils.js';
+import {
+  isInteractiveShellCommand,
+  isShellInvocationWithArgs,
+  buildShellWithArgsCmdArgs,
+  buildDisplayCommand,
+  toShellWords,
+} from './shell-utils.js';
+import {
+  dockerImageExists,
+  dockerPullImage,
+  getDefaultDockerImage,
+  canRunLinuxDockerImages,
+} from './docker-utils.js';
+import {
+  buildDockerRuntimeArgs,
+  buildDockerRuntimeStatusLines,
+  buildDockerRuntimeMetadata,
+  relayDockerEnvironment,
+  prepareNestedDockerEnvironment,
+} from './docker-runtime-args.js';
+import { runTerminalSupervisor, runTimedSsh } from './execution-deadline.js';
+import { runInDocker as runInDockerContainer } from './docker-isolation.js';
+import { buildNextLevelCommand } from './command-builder.js';
+import * as identity from './execution-env.js';
+import { resolveChildExitCode } from './exit-reason.js';
+
+// Debug mode from environment
+const DEBUG =
+  process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
+
 /**
  * Check if a command is available on the system
  * @param {string} command - Command to check
@@ -149,13 +189,6 @@ function getShellInteractiveFlag(shellPath) {
   const shellName = shellPath.split('/').pop();
   return shellName === 'bash' || shellName === 'zsh' ? '-i' : null;
 }
-const {
-  isInteractiveShellCommand,
-  isShellInvocationWithArgs,
-  buildShellWithArgsCmdArgs,
-  buildDisplayCommand,
-  toShellWords,
-} = require('./shell-utils');
 
 /** Returns true if the current process has a TTY attached. */
 function hasTTY() {
@@ -172,51 +205,20 @@ function wrapCommandWithUser(command, user) {
 }
 
 /**
- * Run command in GNU Screen using detached mode with log capture.
- * Supports screen >= 4.5.1 (native -Logfile) and older versions (tee fallback).
- * @param {string} command - Command to execute
- * @param {string} sessionName - Session name
- * @param {object} shellInfo - Shell info from getShell()
- * @param {string|null} user - Username to run command as (optional)
- * @returns {Promise<{success: boolean, sessionName: string, message: string, output: string}>}
- */
-function runScreenWithLogCapture(
-  command,
-  sessionName,
-  shellInfo,
-  user = null,
-  logPath = null,
-  env = null,
-  managedCompletion = false
-) {
-  return _runScreenWithLogCapture(
-    command,
-    sessionName,
-    shellInfo,
-    user,
-    wrapCommandWithUser,
-    isInteractiveShellCommand,
-    logPath,
-    env,
-    managedCompletion
-  );
-}
-
-/**
  * Run command in GNU Screen
  * @param {string} command - Command to execute
  * @param {object} options - Options (session, detached, user, keepAlive)
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
-function runInScreen(command, options = {}) {
-  if (options.timeoutMs) {
-    return require('./execution-deadline').runTimedTerminal(
+async function runInScreen(command, options = {}) {
+  if (options.timeoutMs || (options.cleanupUser && options.user)) {
+    const deadline = options.timeoutMs
+      ? `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; `
+      : '';
+    return runTerminalSupervisor(
       'screen',
       options.user
-        ? wrapCommandWithUser(
-            `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; ${command}`,
-            options.user
-          )
+        ? wrapCommandWithUser(`${deadline}${command}`, options.user)
         : command,
       { ...options, terminalShell: getShell().shell },
       (timedCommand) =>
@@ -242,15 +244,19 @@ function runInScreen(command, options = {}) {
 
   try {
     if (options.detached) {
-      return Promise.resolve(
-        startDetachedScreenWithLogCapture(command, sessionName, shellInfo, {
+      return await startDetachedScreenWithLogCapture(
+        command,
+        sessionName,
+        shellInfo,
+        {
           user: options.user,
           keepAlive: options.keepAlive,
           logPath: options.logPath,
           wrapCommandWithUser,
           env: options.executionEnv,
           managedCompletion: options.managedCompletion,
-        })
+          useCommandStream: options.useCommandStream,
+        }
       );
     } else {
       return runScreenWithLogCapture(
@@ -258,9 +264,12 @@ function runInScreen(command, options = {}) {
         sessionName,
         shellInfo,
         options.user,
+        wrapCommandWithUser,
+        isInteractiveShellCommand,
         options.logPath,
         options.executionEnv,
-        options.managedCompletion
+        options.managedCompletion,
+        options.useCommandStream
       );
     }
   } catch (err) {
@@ -299,21 +308,101 @@ function prepareDetachedTmuxSession(sessionName) {
   }
 }
 
+async function runTmuxWithoutTerminal(
+  command,
+  session,
+  { logPath, useCommandStream }
+) {
+  const state = fs.mkdtempSync(
+    path.join(getTempDir('isolation', 'tmux'), 'exit-')
+  );
+  const code = path.join(state, 'code');
+  const drained = path.join(state, 'drained');
+  const log = logPath || path.join(state, 'output');
+  const target = `=${session}:`;
+  const pipe = `cat >> ${shellQuote(log)}; : > ${shellQuote(drained)}`;
+  const pane = `( ${command}\n); printf '%s\\n' $? > ${shellQuote(code)}`;
+  try {
+    fs.closeSync(fs.openSync(log, 'a'));
+    const start = fs.statSync(log).size;
+    prepareDetachedTmuxSession(session);
+    try {
+      const status = await launchIsolationClient(
+        'tmux',
+        [
+          'set-option',
+          '-w',
+          '-t',
+          target,
+          'remain-on-exit',
+          'off',
+          ';',
+          'pipe-pane',
+          '-t',
+          target,
+          pipe,
+          ';',
+          'respawn-pane',
+          '-k',
+          '-t',
+          target,
+          'sh',
+          '-c',
+          pane,
+        ],
+        { useCommandStream }
+      );
+      if (status !== 0) {
+        throw new Error(`tmux could not start the pane (exit code ${status})`);
+      }
+    } catch (error) {
+      spawnSync('tmux', ['kill-session', '-t', `=${session}`], {
+        stdio: 'ignore',
+      });
+      throw error;
+    }
+
+    while (
+      spawnSync('tmux', ['has-session', '-t', `=${session}`], {
+        stdio: 'ignore',
+      }).status === 0
+    ) {
+      await delay(100);
+    }
+    // tmux can remove the pane while pipe-pane is still writing its last bytes.
+    for (let poll = 0; poll < 100 && !fs.existsSync(drained); poll++) {
+      await delay(10);
+    }
+    for await (const chunk of fs.createReadStream(log, { start })) {
+      if (!process.stdout.write(chunk)) {
+        await once(process.stdout, 'drain');
+      }
+    }
+    if (!fs.existsSync(code)) {
+      return 1;
+    }
+    const status = Number.parseInt(fs.readFileSync(code, 'utf8'), 10);
+    return Number.isNaN(status) ? 1 : status;
+  } finally {
+    fs.rmSync(state, { recursive: true, force: true });
+  }
+}
+
 /**
  * Run command in tmux
  * @param {string} command - Command to execute
  * @param {object} options - Options (session, detached, user, keepAlive)
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
-function runInTmux(command, options = {}) {
-  if (options.timeoutMs) {
-    return require('./execution-deadline').runTimedTerminal(
+async function runInTmux(command, options = {}) {
+  if (options.timeoutMs || (options.cleanupUser && options.user)) {
+    const deadline = options.timeoutMs
+      ? `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; `
+      : '';
+    return runTerminalSupervisor(
       'tmux',
       options.user
-        ? wrapCommandWithUser(
-            `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; ${command}`,
-            options.user
-          )
+        ? wrapCommandWithUser(`${deadline}${command}`, options.user)
         : command,
       { ...options, terminalShell: getShell().shell },
       (timedCommand) =>
@@ -377,7 +466,14 @@ function runInTmux(command, options = {}) {
               : effectiveCommand
           );
         }
-        execFileSync('tmux', launch, { stdio: 'inherit' });
+        const status = await launchIsolationClient('tmux', launch, {
+          useCommandStream: options.useCommandStream,
+        });
+        if (status !== 0) {
+          throw new Error(
+            `tmux could not start the pane (exit code ${status})`
+          );
+        }
       } catch (error) {
         spawnSync('tmux', ['kill-session', '-t', `=${sessionName}`], {
           stdio: 'ignore',
@@ -405,56 +501,70 @@ function runInTmux(command, options = {}) {
         );
       }
 
-      return new Promise((resolve) => {
-        const interactive = hasInteractiveTerminal();
-        const exitDir = interactive
-          ? fs.mkdtempSync(path.join(getTempDir('isolation', 'tmux'), 'exit-'))
-          : null;
-        const exitFile = exitDir && path.join(exitDir, 'code');
-        const drainedFile = exitDir && path.join(exitDir, 'drained');
-        const paneLog =
-          interactive && (options.logPath || path.join(exitDir, 'output'));
+      if (!hasInteractiveTerminal()) {
+        return runTmuxWithoutTerminal(
+          effectiveCommand,
+          sessionName,
+          options
+        ).then(
+          (code) => ({
+            success: code === 0,
+            sessionName,
+            message: `Tmux session "${sessionName}" exited with code ${code}`,
+            exitCode: code,
+          }),
+          (err) => ({
+            success: false,
+            sessionName,
+            message: `Failed to run in tmux: ${err.message}`,
+          })
+        );
+      }
+      const exitDir = fs.mkdtempSync(
+        path.join(getTempDir('isolation', 'tmux'), 'exit-')
+      );
+      const exitFile = path.join(exitDir, 'code');
+      const drainedFile = path.join(exitDir, 'drained');
+      const paneLog = options.logPath || path.join(exitDir, 'output');
+      let child;
+      try {
         const offset =
           paneLog && fs.existsSync(paneLog) ? fs.statSync(paneLog).size : 0;
-        const paneCommand = interactive
-          ? `tmux set-option status off; tmux pipe-pane ${shellQuote(`cat >> ${shellQuote(paneLog)}; : > ${shellQuote(drainedFile)}`)}; ` +
-            `( ${effectiveCommand}\n); printf '%s\\n' $? > ${shellQuote(exitFile)}`
-          : effectiveCommand;
-        const args = ['new-session', '-s', sessionName, paneCommand];
-        let child;
-        try {
-          child = interactive
-            ? spawnInteractiveTerminal('tmux', args, {
-                frameLog: {
-                  path: paneLog,
-                  start: offset,
-                  pipeCompletion: { exitFile, drainedFile },
-                },
-              })
-            : spawn('tmux', args, { stdio: 'inherit' });
-        } catch (error) {
-          if (exitDir) {
-            fs.rmSync(exitDir, { recursive: true, force: true });
-          }
-          throw error;
-        }
+        const paneCommand =
+          `tmux set-option status off; tmux pipe-pane ${shellQuote(`cat >> ${shellQuote(paneLog)}; : > ${shellQuote(drainedFile)}`)}; ` +
+          `( ${effectiveCommand}\n); printf '%s\\n' $? > ${shellQuote(exitFile)}`;
+        const [file, ...args] = multiplexerTerminalArgs(
+          'tmux',
+          ['new-session', '-s', sessionName, paneCommand],
+          options.useCommandStream
+        );
+        child = await spawnInteractiveTerminal(file, args, {
+          frameLog: {
+            path: paneLog,
+            start: offset,
+            pipeCompletion: { exitFile, drainedFile },
+          },
+        });
+      } catch (error) {
+        fs.rmSync(exitDir, { recursive: true, force: true });
+        throw error;
+      }
 
+      return new Promise((resolve) => {
         child.on('exit', (clientCode) => {
           let code = clientCode;
-          if (exitFile) {
-            try {
-              const status = Number.parseInt(
-                fs.readFileSync(exitFile, 'utf8'),
-                10
-              );
-              if (!Number.isNaN(status)) {
-                code = status;
-              }
-            } catch {
-              // The client may have detached while the pane was still running.
-            } finally {
-              fs.rmSync(exitDir, { recursive: true, force: true });
+          try {
+            const status = Number.parseInt(
+              fs.readFileSync(exitFile, 'utf8'),
+              10
+            );
+            if (!Number.isNaN(status)) {
+              code = status;
             }
+          } catch {
+            // The client may have detached while the pane was still running.
+          } finally {
+            fs.rmSync(exitDir, { recursive: true, force: true });
           }
           resolve({
             success: code === 0,
@@ -488,7 +598,7 @@ function runInTmux(command, options = {}) {
  * @param {object} options - Options (endpoint, session, detached)
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
-function runInSsh(command, options = {}) {
+async function runInSsh(command, options = {}) {
   if (!isCommandAvailable('ssh')) {
     return Promise.resolve({
       success: false,
@@ -525,7 +635,7 @@ function runInSsh(command, options = {}) {
 
   try {
     if (options.timeoutMs) {
-      return require('./execution-deadline').runTimedSsh(command, options, {
+      return runTimedSsh(command, options, {
         sessionName,
         sshTarget,
         sendEnv,
@@ -538,9 +648,13 @@ function runInSsh(command, options = {}) {
       const shellInvocation = shellInteractiveFlag
         ? `${remoteShell} ${shellInteractiveFlag}`
         : remoteShell;
-      const remoteCommand = isInteractiveShellCommand(command)
-        ? `mkdir -p /tmp/start-command/logs/isolation/ssh && nohup ${command} > /tmp/start-command/logs/isolation/ssh/${sessionName}.log 2>&1 &`
-        : `mkdir -p /tmp/start-command/logs/isolation/ssh && nohup ${shellInvocation} -c ${JSON.stringify(command)} > /tmp/start-command/logs/isolation/ssh/${sessionName}.log 2>&1 &`;
+      const logDirectory = '/tmp/start-command/logs/isolation/ssh';
+      const remoteLog = shellQuote(`${logDirectory}/${sessionName}.log`);
+      const launch = isInteractiveShellCommand(command)
+        ? command
+        : `${shellInvocation} -c ${shellQuote(command)}`;
+      // Prepare the log synchronously so SSH can report a failed launch.
+      const remoteCommand = `mkdir -p ${logDirectory} && { nohup ${launch} & } </dev/null > ${remoteLog} 2>&1`;
       const sshArgs = [...sendEnv, sshTarget, remoteCommand];
 
       if (DEBUG) {
@@ -548,13 +662,19 @@ function runInSsh(command, options = {}) {
         console.log(`[DEBUG] shell: ${shellInvocation}`);
       }
 
-      const result = spawnSync('ssh', sshArgs, {
-        stdio: 'inherit',
+      const exitCode = await launchIsolationClient('ssh', sshArgs, {
+        useCommandStream: options.useCommandStream,
+        interactive: Boolean(options.useCommandStream && process.stdin.isTTY),
+        stdin: 'inherit',
         env: options.nestedDockerEnv,
       });
-
-      if (result.error) {
-        throw result.error;
+      if (exitCode !== 0) {
+        return {
+          success: false,
+          sessionName,
+          message: `Failed to start detached SSH session on ${sshTarget} (exit ${exitCode})`,
+          exitCode,
+        };
       }
 
       return Promise.resolve({
@@ -581,24 +701,34 @@ function runInSsh(command, options = {}) {
         console.log(`[DEBUG] shell: ${shellToUse}`);
       }
 
-      return new Promise((resolve) => {
-        const child = interactive
-          ? spawnInteractiveTerminal('ssh', sshArgs, {
-              env: options.nestedDockerEnv,
-              logPath: options.logPath,
-            })
-          : spawn('ssh', sshArgs, {
-              stdio: 'inherit',
-              env: options.nestedDockerEnv,
-            });
+      const result = (exitCode) => ({
+        success: exitCode === 0,
+        sessionName,
+        message: `SSH session "${sessionName}" on ${sshTarget} exited with code ${exitCode}`,
+        exitCode,
+      });
+      if (options.useCommandStream && !interactive) {
+        const exitCode = await launchIsolationClient('ssh', sshArgs, {
+          useCommandStream: true,
+          stdin: 'inherit',
+          env: options.nestedDockerEnv,
+        });
+        return result(exitCode);
+      }
 
-        child.on('exit', (code) => {
-          resolve({
-            success: code === 0,
-            sessionName,
-            message: `SSH session "${sessionName}" on ${sshTarget} exited with code ${code}`,
-            exitCode: code,
+      const child = interactive
+        ? await spawnInteractiveTerminal('ssh', sshArgs, {
+            env: options.nestedDockerEnv,
+            logPath: options.logPath,
+          })
+        : spawn('ssh', sshArgs, {
+            stdio: 'inherit',
+            env: options.nestedDockerEnv,
           });
+
+      return new Promise((resolve) => {
+        child.on('exit', (code, signal) => {
+          resolve(result(resolveChildExitCode(code, signal)));
         });
 
         child.on('error', (err) => {
@@ -619,23 +749,8 @@ function runInSsh(command, options = {}) {
   }
 }
 
-const {
-  dockerImageExists,
-  dockerPullImage,
-  getDefaultDockerImage,
-  canRunLinuxDockerImages,
-} = require('./docker-utils');
-
-const {
-  buildDockerRuntimeArgs,
-  buildDockerRuntimeStatusLines,
-  buildDockerRuntimeMetadata,
-  relayDockerEnvironment,
-  prepareNestedDockerEnvironment,
-} = require('./docker-runtime-args');
-
 function runInDocker(command, options) {
-  return require('./docker-isolation').runInDocker(command, options);
+  return runInDockerContainer(command, options);
 }
 
 /**
@@ -651,8 +766,6 @@ function runIsolated(backend, command, options = {}) {
   let effectiveCommand = command;
 
   if (options.isolatedStack && options.isolatedStack.length > 1) {
-    // Lazy load to avoid circular dependency
-    const { buildNextLevelCommand } = require('./command-builder');
     effectiveCommand = buildNextLevelCommand(options, command);
 
     if (DEBUG) {
@@ -670,12 +783,12 @@ function runIsolated(backend, command, options = {}) {
     endpoint: options.endpointStack
       ? options.endpointStack[0]
       : options.endpoint,
-    session: options.sessionStack ? options.sessionStack[0] : options.session,
+    session: options.sessionStack?.[0] ?? options.session,
     logPath: options.logPath,
   };
   // START_* identity (issue #230): docker passes it with `-e`; a bare screen
   // shell inherits the spawn env; everything else gets an `export` prefix.
-  const identity = require('./execution-env');
+
   currentOptions.executionEnv =
     identity.executionEnvFromOptions(currentOptions);
   if (
@@ -738,18 +851,7 @@ function runIsolated(backend, command, options = {}) {
   }
 }
 
-const {
-  getTimestamp,
-  generateLogFilename,
-  createLogHeader,
-  createLogFooter,
-  writeLogFile,
-  getLogDir,
-  createLogPath,
-  runAsIsolatedUser,
-} = require('./isolation-log-utils');
-
-module.exports = {
+export {
   isCommandAvailable,
   hasTTY,
   getShellInteractiveFlag,

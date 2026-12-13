@@ -7,6 +7,8 @@
  * while node:child_process compatibility may not.
  */
 
+import { spawn } from 'node:child_process';
+
 console.log('=== Bun.spawn vs node:child_process Event Test ===');
 console.log(`Bun version: ${Bun.version}`);
 console.log(`Platform: ${process.platform}`);
@@ -19,7 +21,6 @@ const cmd = "echo 'hi'";
 console.log('--- Test 1: node:child_process.spawn ---');
 async function testNodeSpawn() {
   return new Promise((resolve) => {
-    const { spawn } = require('child_process');
     const start = Date.now();
 
     const child = spawn(shell, ['-c', cmd], {

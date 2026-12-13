@@ -4,14 +4,18 @@
  * Tests version flag and basic CLI behavior
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { execSync, spawnSync } = require('child_process');
-const path = require('path');
-const fs = require('fs');
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { execSync, spawnSync } from 'node:child_process';
+import path from 'node:path';
+import fs from 'node:fs';
+import {
+  isCommandAvailable,
+  canRunLinuxDockerImages,
+} from '../src/lib/isolation.js';
 
 // Path to the CLI script
-const CLI_PATH = path.join(__dirname, '../src/bin/cli.js');
+const CLI_PATH = path.join(import.meta.dirname, '../src/bin/cli.js');
 
 // Timeout for CLI operations - longer on Windows due to cold-start latency
 const CLI_TIMEOUT = process.platform === 'win32' ? 30000 : 10000;
@@ -33,7 +37,6 @@ function runCLI(args = [], options = {}) {
 describe('CLI version flag', () => {
   it(
     'should display version with --version',
-    { timeout: CLI_TEST_TIMEOUT },
     () => {
       const result = runCLI(['--version']);
 
@@ -82,33 +85,41 @@ describe('CLI version flag', () => {
         result.stdout.includes('docker:'),
         'Should check for docker installation'
       );
-    }
+    },
+    CLI_TEST_TIMEOUT
   );
 
-  it('should display version with -v', { timeout: CLI_TEST_TIMEOUT }, () => {
-    const result = runCLI(['-v']);
+  it(
+    'should display version with -v',
+    () => {
+      const result = runCLI(['-v']);
 
-    assert.strictEqual(result.status, 0, 'Exit code should be 0');
-    assert.ok(
-      result.stdout.includes('start-command version:'),
-      'Should display start-command version'
-    );
-  });
+      assert.strictEqual(result.status, 0, 'Exit code should be 0');
+      assert.ok(
+        result.stdout.includes('start-command version:'),
+        'Should display start-command version'
+      );
+    },
+    CLI_TEST_TIMEOUT
+  );
 
   it(
     'should show correct package version',
-    { timeout: CLI_TEST_TIMEOUT },
     () => {
       const result = runCLI(['--version']);
       const packageJson = JSON.parse(
-        fs.readFileSync(path.join(__dirname, '../package.json'), 'utf8')
+        fs.readFileSync(
+          path.join(import.meta.dirname, '../package.json'),
+          'utf8'
+        )
       );
 
       assert.ok(
         result.stdout.includes(`start-command version: ${packageJson.version}`),
         `Should display version ${packageJson.version}`
       );
-    }
+    },
+    CLI_TEST_TIMEOUT
   );
 });
 
@@ -133,8 +144,6 @@ describe('CLI basic behavior', () => {
 });
 
 describe('CLI isolation output (issue #67)', () => {
-  const { isCommandAvailable } = require('../src/lib/isolation');
-
   it('should display screen session name when using screen isolation', async () => {
     if (!isCommandAvailable('screen')) {
       console.log('  Skipping: screen not installed');
@@ -185,76 +194,70 @@ describe('CLI isolation output (issue #67)', () => {
     );
   });
 
-  it(
-    'should display docker container name when using docker isolation',
-    { timeout: 70000 },
-    () => {
-      const { canRunLinuxDockerImages } = require('../src/lib/isolation');
-
-      if (!canRunLinuxDockerImages()) {
-        console.log(
-          '  Skipping: docker not available or cannot run Linux images'
-        );
-        return;
-      }
-
-      const containerName = `docker-cli-${Date.now()}`;
-      let result;
-      try {
-        result = runCLI(
-          [
-            '-i',
-            'docker',
-            '-d',
-            '--session',
-            containerName,
-            '--image',
-            'alpine:latest',
-            '--',
-            'echo',
-            'hello',
-          ],
-          { timeout: 60000 }
-        );
-      } finally {
-        try {
-          execSync(`docker rm -f ${containerName}`, {
-            stdio: 'ignore',
-          });
-        } catch {
-          // Container may have already exited.
-        }
-      }
-
-      assert.notStrictEqual(
-        result.status,
-        null,
-        `CLI should complete before timeout. signal=${result.signal}, stderr=${result.stderr}`
+  it('should display docker container name when using docker isolation', () => {
+    if (!canRunLinuxDockerImages()) {
+      console.log(
+        '  Skipping: docker not available or cannot run Linux images'
       );
-      assert.strictEqual(
-        result.status,
-        0,
-        `CLI should exit 0. stdout=${result.stdout}, stderr=${result.stderr}`
-      );
-
-      // The output should contain the docker container name
-      assert.ok(
-        result.stdout.includes('│ session'),
-        'Should display session UUID'
-      );
-      assert.ok(
-        result.stdout.includes('│ isolation docker'),
-        'Should display docker isolation'
-      );
-      assert.ok(
-        result.stdout.includes('│ image     alpine:latest'),
-        'Should display docker image'
-      );
-      // Check that the actual container name is displayed (issue #67 fix)
-      assert.ok(
-        result.stdout.includes('│ container docker-'),
-        'Should display actual container name for reconnection (issue #67)'
-      );
+      return;
     }
-  );
+
+    const containerName = `docker-cli-${Date.now()}`;
+    let result;
+    try {
+      result = runCLI(
+        [
+          '-i',
+          'docker',
+          '-d',
+          '--session',
+          containerName,
+          '--image',
+          'alpine:latest',
+          '--',
+          'echo',
+          'hello',
+        ],
+        { timeout: 60000 }
+      );
+    } finally {
+      try {
+        execSync(`docker rm -f ${containerName}`, {
+          stdio: 'ignore',
+        });
+      } catch {
+        // Container may have already exited.
+      }
+    }
+
+    assert.notStrictEqual(
+      result.status,
+      null,
+      `CLI should complete before timeout. signal=${result.signal}, stderr=${result.stderr}`
+    );
+    assert.strictEqual(
+      result.status,
+      0,
+      `CLI should exit 0. stdout=${result.stdout}, stderr=${result.stderr}`
+    );
+
+    // The output should contain the docker container name
+    assert.ok(
+      result.stdout.includes('│ session'),
+      'Should display session UUID'
+    );
+    assert.ok(
+      result.stdout.includes('│ isolation docker'),
+      'Should display docker isolation'
+    );
+    assert.ok(
+      result.stdout.includes('│ image     alpine:latest'),
+      'Should display docker image'
+    );
+    // Check that the actual container name is displayed (issue #67 fix)
+    assert.ok(
+      result.stdout.includes('│ container docker-'),
+      'Should display actual container name for reconnection (issue #67)'
+    );
+  }, 70000);
 });

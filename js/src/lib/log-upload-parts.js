@@ -1,6 +1,6 @@
 /** Publish verified log bytes through GitHub's Contents API without a checkout. */
-const { spawnSync } = require('child_process');
-const { createHash, randomUUID } = require('crypto');
+import { spawnSync } from 'node:child_process';
+import { createHash, randomUUID } from 'node:crypto';
 
 const MAX_PART_BYTES = 8 * 1024 * 1024;
 const PARTS_PER_DIRECTORY = 1000;
@@ -234,4 +234,4 @@ async function publishLogParts(source, { noSanitize, verbose = false } = {}) {
   }
 }
 
-module.exports = { publishLogParts };
+export { publishLogParts };

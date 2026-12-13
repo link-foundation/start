@@ -158,13 +158,15 @@ git diff | $ reviewer
 
 `$` reads the arguments your shell already split for it, and passes them on with
 the boundaries intact. Anything you quoted stays one argument, so quotes and
-metacharacters inside it are never re-interpreted:
+metacharacters inside it are never re-interpreted. A `--` after the command
+name is passed to the command.
 
 ```bash
-$ node -e "console.log('hi')"   # runs node with one -e argument
+$ bun -e "console.log('hi')"    # runs Bun with one -e argument
 $ echo "a  b"                   # prints a  b, with both spaces
 $ git commit -m "msg with spaces"
-$ bash -c "echo $((1+1))"       # prints 2
+$ bash -c 'echo $((1+1))'       # prints 2
+$ printf '<%s>\n' -- 'a b' ''   # prints <--> then <a b> then <>
 ```
 
 A **single** argument is treated as a shell script and runs verbatim, which is
@@ -172,7 +174,7 @@ how pipelines, redirection and operators are passed through:
 
 ```bash
 $ 'cat file.txt | grep pattern'
-$ "npm install && npm test"
+$ 'bun test && echo "tests passed"'
 ```
 
 The two forms do not mix: in the multi-argument form an operator you quoted is
@@ -214,14 +216,14 @@ When you need to pass special characters literally to `$`, use quotes:
 ### Examples with Different Quote Styles
 
 ```bash
-# Single quotes - everything literal
+# Single quotes leave the pipeline for Start's shell to run
 $ 'echo "hello" | wc -c'
 
-# Double quotes - variables expand
-$ "echo $HOME | wc -c"      # $HOME expands first!
+# Double quotes let the outer shell expand the variable
+$ "echo $HOME | wc -c"
 
-# Double quotes with escaping
-$ "echo \$HOME | wc -c"     # \$ keeps it literal
+# Escaping the dollar sign lets Start's shell expand the variable
+$ "echo \$HOME | wc -c"
 ```
 
 ## Command Examples
@@ -245,40 +247,41 @@ git log | $ reviewer
 
 # Alternative: quote the entire pipeline
 $ 'cat file.txt | grep pattern'
-$ 'ps aux | grep node'
+$ 'printf "%s\n" "quoted pipeline" | cat'
 ```
 
 ### Commands with Redirection (Quoting Required)
 
 ```bash
 $ 'echo "data" > output.txt'
-$ 'cat < input.txt'
-$ 'npm test 2>&1 | tee test.log'
+$ 'cat < output.txt'
+$ 'sh -c "echo warning >&2" 2>&1 | tee test.log'
 ```
 
 ### Commands with Logical Operators (Quoting Required)
 
 ```bash
-$ 'npm install && npm test'
-$ 'command1 || command2'
-$ 'test -f file && cat file'
+$ 'test -f output.txt && cat output.txt'
+$ 'false || echo "fallback succeeded"'
 ```
 
 ### Commands with Background Processes (Quoting Required)
 
 ```bash
-$ 'npm start &'
-$ 'sleep 10 && echo "done" &'
+$ 'sleep 0.1 && echo "done" &'
 ```
 
 ### Commands with Variables
 
 ```bash
-# Variable expands BEFORE $ sees it (usually what you want)
+# The outer shell expands the variable before Start sees it
 $ echo "$HOME"
 
-# Variable is passed literally to $ (rare use case)
+# Start's shell expands the variable while running the script
 $ 'echo $HOME'
+
+# The command receives the literal variable name
+$ echo '$HOME'
 ```
 
 ## Troubleshooting
@@ -294,9 +297,8 @@ $ 'echo $HOME'
 
 ### Problem: Variables Not Expanding
 
-**Symptom:** `$ 'echo $HOME'` literally prints "$HOME"
-
-**Solution:** Use double quotes: `$ "echo $HOME"` or pipe: `echo "$HOME" | $ processor`
+When `$ echo '$HOME'` prints `$HOME`, use `$ echo "$HOME"` to expand the
+variable in the outer shell. Use `$ 'echo $HOME'` to expand it in Start's shell.
 
 ### Problem: Special Characters Causing Errors
 
@@ -305,13 +307,14 @@ $ 'echo $HOME'
 **Solution:** Quote the command or escape the characters:
 
 ```bash
-$ 'ls *.txt'           # Quotes prevent glob expansion by outer shell
-$ ls \*.txt            # Escape prevents expansion
+$ 'printf "<%s>\n" *.txt'    # Start's shell expands the glob
+$ printf '<%s>\n' \*.txt    # The command receives *.txt literally
 ```
 
 ### Problem: Command with Internal Quotes
 
-**Symptom:** `$ 'echo "hello 'world'"'` causes syntax errors
+**Symptom:** `$ 'echo "hello 'world'"'` prints `hello world`. The outer shell
+consumes the inner apostrophes before Start receives the script.
 
 **Solution:** Use different quote styles or escape:
 

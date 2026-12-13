@@ -18,54 +18,62 @@
  *                    launched again through the stored isolation options.
  */
 
-const {
+import {
   DOCKER_CONTAINER_CLEANUP_POLICY,
   getDockerCommand,
   getDockerContainerCleanupPolicy,
   startDetachedDockerCompletionWatcher,
-} = require('./docker-cleanup');
-const { escapeForLinksNotation } = require('./output-blocks');
-const {
+} from './docker-cleanup.js';
+import { escapeForLinksNotation } from './output-blocks.js';
+import {
   buildResourceLimitsStatusLine,
   normalizeResourceLimits,
-} = require('./docker-resource-limits');
-const { appendLogFile } = require('./isolation-log-utils');
-const { reconcileFinalizedRecord } = require('./detached-finalize');
-const {
+} from './docker-resource-limits.js';
+import { appendLogFile } from './isolation-log-utils.js';
+import { reconcileFinalizedRecord } from './detached-finalize.js';
+import {
   appendLifecycle,
   archiveAttempt,
   createAttempt,
   nextAttemptNumber,
   patchAttempt,
-} = require('./execution-attempt');
-const { runCommand } = require('./execution-control');
-const {
+} from './execution-attempt.js';
+import { runCommand } from './execution-control.js';
+import {
   reserveLaunch,
   rollbackLaunch,
   failLaunchedPersistence,
-} = require('./launch-persistence');
-const {
+} from './launch-persistence.js';
+import {
   SessionState,
   pausedSessionError,
   probeSession,
-} = require('./session-probe');
-const { getDockerNetworks } = require('./docker-network-lifecycle');
-const {
+} from './session-probe.js';
+import { getDockerNetworks } from './docker-network-lifecycle.js';
+import {
   writeCommandHandoff,
   writeExecutionEnvHandoff,
   buildCommandHandoffArgs,
   commandHandoffPath,
-} = require('./docker-command-handoff');
-const {
+} from './docker-command-handoff.js';
+import {
   acquireSnapshotLock,
   preflightSnapshot,
   SNAPSHOT_IMAGE_LABEL,
-} = require('./docker-snapshot-safety');
-const snapshotResume = require('./docker-snapshot-resume');
-const {
+} from './docker-snapshot-safety.js';
+import * as snapshotResume from './docker-snapshot-resume.js';
+import {
   ResumeAllAction,
   resumeAllExecutions,
-} = require('./execution-resume-all');
+} from './execution-resume-all.js';
+import { envNames } from './docker-runtime-args.js';
+import {
+  buildDockerRuntimeArgs,
+  runIsolated as launchIsolated,
+} from './isolation.js';
+import { hasActiveLaunch } from './launch-owner.js';
+import { prepareResumeResources } from './resume-resources.js';
+import { buildExecutionEnv } from './execution-env.js';
 
 /**
  * Strategies `buildResumePlan` can pick.
@@ -101,8 +109,6 @@ function buildSnapshotImageName(sessionName, attempt) {
 function buildResumedSessionName(sessionName, attempt) {
   return `${sessionName}-resume-${attempt}`;
 }
-
-const { envNames } = require('./docker-runtime-args');
 
 /**
  * Rebuild the isolation options stored on a record so the command can be
@@ -272,9 +278,6 @@ function buildResumePlan(
       };
     }
 
-    // Lazily required: isolation.js pulls in this module's siblings, so a
-    // top-level require would create a cycle.
-    const { buildDockerRuntimeArgs } = require('./isolation');
     // `docker commit` keeps the filesystem but not the HostConfig, so the
     // limits must be passed to the new container explicitly (issue #176).
     const resourceLimits = normalizeResourceLimits(
@@ -482,7 +485,7 @@ async function resumeExecution(store, identifier, deps = {}) {
     };
   }
 
-  if (require('./launch-owner').hasActiveLaunch(record)) {
+  if (hasActiveLaunch(record)) {
     return {
       success: false,
       error: 'An execution launch is already reserved.',
@@ -507,7 +510,7 @@ async function resumeExecution(store, identifier, deps = {}) {
   const opts = record.options || {};
   let resources;
   try {
-    resources = require('./resume-resources').prepareResumeResources(
+    resources = prepareResumeResources(
       record,
       probe,
       deps.resourceOptions || {},
@@ -616,7 +619,7 @@ async function resumeExecution(store, identifier, deps = {}) {
   }
 
   if (plan.mode === ResumeMode.RELAUNCH) {
-    const runIsolated = deps.runIsolated || require('./isolation').runIsolated;
+    const runIsolated = deps.runIsolated || launchIsolated;
     let launchResult;
     try {
       launchResult = await runIsolated(
@@ -694,7 +697,7 @@ async function resumeExecution(store, identifier, deps = {}) {
         // `docker start` keeps the creation env; refresh START_ATTEMPT (#230).
         writeExecutionEnvHandoff(
           plan.sessionName,
-          require('./execution-env').buildExecutionEnv({
+          buildExecutionEnv({
             executionId: record.uuid,
             sessionName: plan.sessionName,
             attempt: attempt.number,
@@ -919,7 +922,7 @@ async function resumeExecution(store, identifier, deps = {}) {
   };
 }
 
-module.exports = {
+export {
   ResumeAllAction,
   ResumeMode,
   resumeAllExecutions,

@@ -17,12 +17,12 @@
  * `paused: true` can never hide a task.
  */
 
-const { getDockerCommand } = require('./docker-cleanup');
-const {
+import { getDockerCommand } from './docker-cleanup.js';
+import {
   escapeForLinksNotation,
   formatAsNestedLinksNotation,
-} = require('./output-blocks');
-const { collectProcessIds, runCommand } = require('./execution-control');
+} from './output-blocks.js';
+import { collectProcessIds, runCommand } from './execution-control.js';
 
 const PauseAction = {
   PAUSE: 'pause',
@@ -677,7 +677,7 @@ function pauseTextLines(obj) {
   return lines;
 }
 
-module.exports = {
+export {
   DOCKER_PAUSE_TIMEOUT_MS,
   DockerState,
   PAUSED_RESOURCES,

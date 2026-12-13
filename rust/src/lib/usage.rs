@@ -118,9 +118,10 @@ Examples:
   start -i docker --image konard/hive-mind-dind:latest --privileged -- solve ...
   start -i docker --init -d -- solve ...   # tini reaps zombies of long-running tasks
   start --isolated ssh --endpoint user@remote.server -- ls -la
-  start --isolated-user -- npm test
-  start -u myuser -- npm start
-  start -i screen --isolated-user -- npm test
+  start --isolated-user -- whoami
+  start -u myuser -- whoami
+  start -i screen --isolated-user -- whoami
+  start --isolated-user --keep-user -- whoami
   start --status a1b2c3d4-e5f6-7890-abcd-ef1234567890
   start --status a1b2c3d4 --output-format json
   start --list
@@ -137,8 +138,8 @@ Examples:
   start --resume my-docker-session
   start --resume my-docker-session -- bash
   start --resume-all
-  start --session-id <uuid> --append-attempt -- npm test
-  start --continues <uuid> -- npm test
+  start --session-id <uuid> --append-attempt -- bun test
+  start --continues <uuid> -- bun test
   start --rename <uuid> nightly-build
   start -i docker -d --on-kill-resume 3 --recovery-command 'solve --resume' -- solve
   start -i docker -d --on-kill-resume 3 --on-kill-resume-delay 30-90 -- cargo test

@@ -31,10 +31,10 @@
  * kept in the evidence and returned to Formal AI.
  */
 
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-const policy = require('./formal-ai-policy');
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as policy from './formal-ai-policy.js';
 
 const { TextDecoder } = globalThis;
 
@@ -784,7 +784,7 @@ function changeResult(receipt, verified) {
   });
 }
 
-module.exports = {
+export {
   FILE_TOOLS,
   describeFileCall,
   echoedByTool,

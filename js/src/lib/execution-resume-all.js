@@ -18,13 +18,15 @@
  * explicit, per-session decision made with `--resume`.
  */
 
-const {
+import {
   getDockerContainerCleanupPolicy,
   startDetachedDockerCompletionWatcher,
-} = require('./docker-cleanup');
-const { escapeForLinksNotation } = require('./output-blocks');
-const { runCommand } = require('./execution-control');
-const { SessionState, probeSession } = require('./session-probe');
+} from './docker-cleanup.js';
+import { escapeForLinksNotation } from './output-blocks.js';
+import { runCommand } from './execution-control.js';
+import { SessionState, probeSession } from './session-probe.js';
+import { enrichDetachedStatus } from './status-formatter.js';
+import { hasActiveLaunch } from './launch-owner.js';
 
 /**
  * Outcomes reported for each execution that was still marked running.
@@ -111,8 +113,7 @@ function resumeAllExecutions(store, deps = {}) {
   const probeFn = deps.probe || ((record) => probeSession(record, runner));
   const startWatcher =
     deps.startWatcher || startDetachedDockerCompletionWatcher;
-  const reconcile =
-    deps.reconcile || require('./status-formatter').enrichDetachedStatus;
+  const reconcile = deps.reconcile || enrichDetachedStatus;
 
   let records;
   try {
@@ -126,7 +127,7 @@ function resumeAllExecutions(store, deps = {}) {
   for (const record of records) {
     const probe = probeFn(record);
     const sessionName = probe.sessionName;
-    if (require('./launch-owner').hasActiveLaunch(record)) {
+    if (hasActiveLaunch(record)) {
       executions.push(
         describeRecord(
           record,
@@ -246,7 +247,7 @@ function resumeAllExecutions(store, deps = {}) {
   };
 }
 
-module.exports = {
+export {
   ResumeAllAction,
   formatResumeAll,
   formatResumeAllAsLinksNotation,

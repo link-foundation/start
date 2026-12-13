@@ -5,8 +5,8 @@
  * This helps diagnose Issue #57 - why echo 'hi' doesn't show output on macOS
  */
 
-const { spawn } = require('child_process');
-const os = require('os');
+import { spawn } from 'node:child_process';
+import os from 'node:os';
 
 console.log('=== Debug Spawn Events ===');
 console.log(`Platform: ${process.platform}`);

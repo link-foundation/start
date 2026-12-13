@@ -1,7 +1,8 @@
 /** Populate before publishing: a failed write must never poison the shared lock. */
-const fs = require('fs');
-const os = require('os');
-const crypto = require('crypto');
+import fs from 'node:fs';
+import os from 'node:os';
+import crypto from 'node:crypto';
+
 const LOCK_TIMEOUT_MS = 30000;
 const LOCK_STALE_MS = 60000;
 const MALFORMED_LOCK_GRACE_MS = 3000;
@@ -184,4 +185,4 @@ class LockManager {
   }
 }
 
-module.exports = { LockManager, LOCK_TIMEOUT_MS, MALFORMED_LOCK_GRACE_MS };
+export { LockManager, LOCK_TIMEOUT_MS, MALFORMED_LOCK_GRACE_MS };

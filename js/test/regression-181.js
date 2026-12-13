@@ -13,35 +13,34 @@
  *   `--stop` during the wait cancels the pending recovery.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const { parseArgs } = require('../src/lib/args-parser');
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { parseArgs } from '../src/lib/args-parser.js';
+import {
   buildDockerRuntimeMetadata,
   buildDockerRuntimeStatusLines,
-} = require('../src/lib/docker-runtime-args');
-const {
+} from '../src/lib/docker-runtime-args.js';
+import {
   formatRecoverySeparator,
   recoverKilledExecution,
-} = require('../src/lib/execution-recovery');
-const {
+} from '../src/lib/execution-recovery.js';
+import {
   ControlAction,
   controlExecution,
-} = require('../src/lib/execution-control');
-const {
+} from '../src/lib/execution-control.js';
+import {
   parseOnKillResumeDelayValue,
   pickRecoveryDelayMs,
   sleepSync,
   waitForRecoveryDelay,
-} = require('../src/lib/recovery-delay');
-const {
+} from '../src/lib/recovery-delay.js';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
-} = require('../src/lib/execution-store');
+} from '../src/lib/execution-store.js';
 
 const tempDirs = [];
 

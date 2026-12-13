@@ -141,12 +141,7 @@ mod shell_option_tests {
         ]));
         let err = result.unwrap_err();
         for shell in VALID_SHELLS.iter() {
-            assert!(
-                err.contains(shell),
-                "Error should mention '{}': {}",
-                shell,
-                err
-            );
+            assert!(err.contains(shell), "Error should mention '{shell}'");
         }
     }
 

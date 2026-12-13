@@ -8,22 +8,19 @@
  * {"error":{"message":"Aborted(Error: LocalProductWasmForbidden). ...",
  * "type":"formal_ai_error"}}.
  */
-const { describe, it, expect, beforeAll, afterAll } = require('bun:test');
-const { spawnSync } = require('child_process');
-const http = require('http');
-const { resolveBounds, EXIT } = require('../src/lib/formal-ai-policy');
-const {
+import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import http from 'node:http';
+import { resolveBounds, EXIT } from '../src/lib/formal-ai-policy.js';
+import {
   ProtocolError,
   createClient,
   httpErrorDetails,
   sanitizeDiagnostic,
-} = require('../src/lib/formal-ai-client');
-const { runFormalAiTask } = require('../src/lib/formal-ai');
-const {
-  CAPTURED_500,
-  createFakeServer,
-} = require('./fixtures/formal-ai/replay.cjs');
-const {
+} from '../src/lib/formal-ai-client.js';
+import { runFormalAiTask } from '../src/lib/formal-ai.js';
+import { CAPTURED_500, createFakeServer } from './fixtures/formal-ai/replay.js';
+import {
   CLI,
   cleanup,
   cliEnv,
@@ -34,7 +31,7 @@ const {
   sentRequests,
   snapshot,
   tempDir,
-} = require('./fixtures/formal-ai/helpers.cjs');
+} from './fixtures/formal-ai/helpers.js';
 
 const CAUSE =
   'Aborted(Error: LocalProductWasmForbidden). Build with -sASSERTIONS for more info.';

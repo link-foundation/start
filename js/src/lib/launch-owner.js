@@ -1,5 +1,5 @@
 /** A dead launcher leaves a usable reservation, rather than a permanent gate. */
-const os = require('os');
+import os from 'node:os';
 
 function markLaunch(record) {
   record.options.launchPending = true;
@@ -22,4 +22,4 @@ function hasActiveLaunch(record) {
   }
 }
 
-module.exports = { markLaunch, hasActiveLaunch };
+export { markLaunch, hasActiveLaunch };

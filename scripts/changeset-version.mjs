@@ -28,7 +28,10 @@ const { $ } = await loadCommandStream(use);
 try {
   console.log('Running changeset version...');
   // checked(): command-stream resolves on a non-zero exit (#234).
-  await checked($`npx changeset version`, 'npx changeset version');
+  await checked(
+    $`bunx --bun --no-install changeset version`,
+    'bunx --bun --no-install changeset version'
+  );
 
   console.log('\nSynchronizing package-lock.json...');
   syncNpmLockVersion();

@@ -1,8 +1,8 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Issue #211 end-to-end: run scripts/version-and-commit.mjs in Rust
 // changelog mode against a local remote that rejects (or accepts) the push,
 // with a fake crates.io that already has 0.23.0 and 0.24.0. Needs network
-// for use-m. Run: node experiments/issue-211-version-and-commit-e2e.mjs
+// for use-m. Run: bun experiments/issue-211-version-and-commit-e2e.mjs
 import { execFileSync, spawn } from 'node:child_process';
 import {
   chmodSync,
@@ -35,7 +35,7 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 function run(cwd, env) {
   return new Promise((done) => {
     const child = spawn(
-      'node',
+      process.execPath,
       [script, '--mode', 'changelog', '--working-dir', 'rust', '--bump-type', 'minor'],
       { cwd, env: { ...process.env, ...env } }
     );

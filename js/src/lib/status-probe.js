@@ -6,12 +6,9 @@
  * repository line budget (issue #243).
  */
 
-const { getDockerCommand, getDockerSpawnOptions } = require('./docker-cleanup');
-const { normalizeDockerTimestamp } = require('./docker-post-mortem');
-const {
-  CONTAINER_STATE_REMOVED,
-  dockerInspect,
-} = require('./container-removal');
+import { getDockerCommand, getDockerSpawnOptions } from './docker-cleanup.js';
+import { normalizeDockerTimestamp } from './docker-post-mortem.js';
+import { CONTAINER_STATE_REMOVED, dockerInspect } from './container-removal.js';
 
 /**
  * Inspect the live state of a detached docker container by name.
@@ -153,7 +150,7 @@ function resolveOomObservation(record, dockerState) {
   return undefined;
 }
 
-module.exports = {
+export {
   backendExitCode,
   dockerProbeSpawnOptions,
   inspectDockerState,

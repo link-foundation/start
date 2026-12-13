@@ -1,21 +1,18 @@
-const { spawn, spawnSync } = require('child_process');
-const path = require('path');
-const {
+import { spawn, spawnSync } from 'node:child_process';
+import path from 'node:path';
+import {
   hasInteractiveTerminal,
   spawnInteractiveTerminal,
-} = require('./interactive-terminal');
-const {
+} from './interactive-terminal.js';
+import {
   appendLogFile,
   createShellLogFooterSnippet,
   FATAL_MARKER_TAIL_BYTES,
   readLogTail,
   shellQuote,
-} = require('./isolation-log-utils');
-const {
-  isOomKillOfCommand,
-  resolveMemoryExhaustion,
-} = require('./exit-reason');
-const {
+} from './isolation-log-utils.js';
+import { isOomKillOfCommand, resolveMemoryExhaustion } from './exit-reason.js';
+import {
   buildDockerPostMortemSnippet,
   buildDockerRemovalNoteSnippet,
   buildDockerStateSnippet,
@@ -26,13 +23,21 @@ const {
   formatContainerRemovalNote,
   normalizeDockerTimestamp,
   SHELL_VARS,
-} = require('./docker-post-mortem');
-const { buildDetachedFinalizeSnippet } = require('./detached-finalize');
-const {
+} from './docker-post-mortem.js';
+import {
+  buildDetachedFinalizeSnippet,
+  buildKeptReasonCommand,
+} from './detached-finalize.js';
+import {
   buildCgroupMemoryLogSnippet,
   buildCgroupSamplerStartSnippet,
   buildCgroupSamplerStopSnippet,
-} = require('./cgroup-memory');
+} from './cgroup-memory.js';
+import { snapshotImageCleanupSnippet } from './docker-snapshot-safety.js';
+import * as cpuMonitor from './cpu-penalty-monitor.js';
+import { deadlineScript } from './execution-deadline.js';
+import { buildExitEvidenceSnippet } from './exit-evidence.js';
+import { buildRecoverySnippet } from './execution-recovery.js';
 
 const DOCKER_CONTAINER_CLEANUP_POLICY = {
   DEFAULT: 'default',
@@ -314,7 +319,7 @@ function buildDockerKeptLogSnippet(
   attemptNumber
 ) {
   const quotedName = shellQuote(containerName);
-  const reason = require('./detached-finalize').buildKeptReasonCommand(
+  const reason = buildKeptReasonCommand(
     executionId,
     attemptNumber,
     quotedLogPath
@@ -380,14 +385,13 @@ function buildDetachedDockerCompletionScript(
   watcherOptions = {}
 ) {
   const quotedName = shellQuote(containerName);
-  const imageCleanup =
-    require('./docker-snapshot-safety').snapshotImageCleanupSnippet(
-      containerName,
-      logPath ? `>> ${shellQuote(logPath)} 2>&1` : '>/dev/null 2>&1'
-    );
+  const imageCleanup = snapshotImageCleanupSnippet(
+    containerName,
+    logPath ? `>> ${shellQuote(logPath)} 2>&1` : '>/dev/null 2>&1'
+  );
   // The container's cgroup disappears with it, so its memory counters are
   // sampled while it runs (issue #182).
-  const cpuMonitor = require('./cpu-penalty-monitor');
+
   const parts = [
     buildCgroupSamplerStartSnippet(containerName),
     'start_timed_out=false',
@@ -406,7 +410,6 @@ function buildDetachedDockerCompletionScript(
     ? 'kill -TERM "$start_deadline_pid" 2>/dev/null; wait "$start_deadline_pid" 2>/dev/null; if [ "$?" = 124 ]; then start_timed_out=true; fi'
     : ':';
   if (deadline) {
-    const { deadlineScript } = require('./execution-deadline');
     const elapsed = watcherOptions.startedAt
       ? Math.max(0, Date.now() - Date.parse(watcherOptions.startedAt)) || 0
       : 0;
@@ -442,7 +445,9 @@ function buildDetachedDockerCompletionScript(
       ? ` --since ${shellQuote(watcherOptions.since)}`
       : '';
     if (watcherOptions.attemptNumber) {
-      const capture = shellQuote(path.join(__dirname, 'detached-output.js'));
+      const capture = shellQuote(
+        path.join(import.meta.dirname, 'detached-output.js')
+      );
       parts.push(
         `docker logs -f --timestamps${since} ${quotedName} 2>&1 | ${shellQuote(process.execPath)} ${capture} ${quotedLogPath} ${watcherOptions.attemptNumber} ${shellQuote(watcherOptions.since)}`
       );
@@ -458,12 +463,7 @@ function buildDetachedDockerCompletionScript(
     parts.push(cpuMonitor.stopSnippet());
     parts.push(buildCgroupSamplerStopSnippet());
     parts.push(buildDockerStateSnippet(containerName));
-    parts.push(
-      require('./exit-evidence').buildExitEvidenceSnippet(
-        containerName,
-        quotedLogPath
-      )
-    );
+    parts.push(buildExitEvidenceSnippet(containerName, quotedLogPath));
     if (policy === DOCKER_CONTAINER_CLEANUP_POLICY.ALWAYS) {
       exited.push(remove);
     } else if (
@@ -515,8 +515,6 @@ function buildDetachedDockerCompletionScript(
     : ':';
   let recovery = '';
   if (executionId && watcherOptions.recoverOnKill) {
-    // Lazily required: the recovery module starts watchers itself.
-    const { buildRecoverySnippet } = require('./execution-recovery');
     recovery = `elif ${deadline ? '[ "$start_timed_out" != true ] && ' : ''}${buildRecoverySnippet(executionId)}; then :; `;
   }
   parts.push(
@@ -609,7 +607,7 @@ function spawnAttachedDocker(dockerArgs, logPath, env) {
   return child;
 }
 
-module.exports = {
+export {
   buildAttachedDockerKeptMessage,
   DOCKER_CONTAINER_CLEANUP_POLICY,
   SELF_ABORT_EXIT_CODES,

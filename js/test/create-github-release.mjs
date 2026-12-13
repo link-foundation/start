@@ -10,11 +10,11 @@ const repoRoot = resolve(testDir, '../..');
 const scriptPath = resolve(repoRoot, 'scripts/create-github-release.mjs');
 
 function createFakeGhBin(tempDir) {
-  const fakeGhJs = join(tempDir, 'fake-gh.cjs');
+  const fakeGhJs = join(tempDir, 'fake-gh.mjs');
   writeFileSync(
     fakeGhJs,
     `
-const fs = require('node:fs');
+import fs from 'node:fs';
 
 let input = '';
 process.stdin.setEncoding('utf8');
@@ -58,7 +58,7 @@ function runScript(mode) {
   const fakeGhJs = createFakeGhBin(tempDir);
 
   const result = spawnSync(
-    'node',
+    process.execPath,
     [
       scriptPath,
       '--release-version',

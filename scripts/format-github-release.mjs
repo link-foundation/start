@@ -2,7 +2,7 @@
 
 /**
  * Format GitHub release notes using the format-release-notes.mjs script
- * Usage: node scripts/format-github-release.mjs --release-version <version> --repository <repository> --commit-sha <commit_sha> [--prefix <prefix>]
+ * Usage: bun scripts/format-github-release.mjs --release-version <version> --repository <repository> --commit-sha <commit_sha> [--prefix <prefix>]
  *   release-version: Version number (e.g., 1.0.0)
  *   repository:      GitHub repository (e.g., owner/repo)
  *   commit_sha:      Commit SHA for PR detection
@@ -63,7 +63,7 @@ const { releaseVersion: version, repository, commitSha, prefix } = config;
 if (!version || !repository || !commitSha) {
   console.error('Error: Missing required arguments');
   console.error(
-    'Usage: node scripts/format-github-release.mjs --release-version <version> --repository <repository> --commit-sha <commit_sha> [--prefix <prefix>]'
+    'Usage: bun scripts/format-github-release.mjs --release-version <version> --repository <repository> --commit-sha <commit_sha> [--prefix <prefix>]'
   );
   process.exit(1);
 }
@@ -90,8 +90,8 @@ try {
   // Pass the trigger commit SHA for PR detection
   // This allows proper PR lookup even if the changelog doesn't have a commit hash
   await checked(
-    $`node scripts/format-release-notes.mjs --release-id ${releaseId} --release-version ${tag} --repository ${repository} --commit-sha ${commitSha}`,
-    'node scripts/format-release-notes.mjs'
+    $`bun scripts/format-release-notes.mjs --release-id ${releaseId} --release-version ${tag} --repository ${repository} --commit-sha ${commitSha}`,
+    'bun scripts/format-release-notes.mjs'
   );
   console.log(`\u2705 Formatted release notes for ${tag}`);
 } catch (error) {

@@ -133,15 +133,26 @@ fn shadow_cli_matches_shared_contract() {
         fs::create_dir_all(&config_dir).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        let config = json!({
-            "enabled": case["enabled"],
-            "targets": case["targets"],
-            "logDir": case["logDir"],
-            "prDir": (case["standalone"] != true).then_some("pr"),
-            "formalAiBaseUrl": format!("{base}/formal-ai/"),
-            "qwenBaseUrl": format!("{base}/qwen"),
-        });
-        fs::write(config_dir.join("shadow.json"), config.to_string()).unwrap();
+        fs::write(
+            config_dir.join("shadow.json"),
+            r#"{"enabled":true,"targets":["formal-ai"]}"#,
+        )
+        .unwrap();
+        let mut settings = case["config"]
+            .as_str()
+            .unwrap()
+            .replace("@BASE@", &base)
+            .into_bytes();
+        if let Some(bytes) = case["trailingBytes"].as_array() {
+            settings.extend(
+                bytes
+                    .iter()
+                    .map(|byte| u8::try_from(byte.as_u64().unwrap()).unwrap()),
+            );
+        }
+        if !settings.is_empty() {
+            fs::write(config_dir.join("shadow.lino"), settings).unwrap();
+        }
         let observed = root.join("observed.txt");
         let observed_by_server = observed.clone();
         let collection = root.join(case["expectedRoot"].as_str().unwrap());
@@ -156,6 +167,9 @@ fn shadow_cli_matches_shared_contract() {
         }
         if let Some(targets) = case["envTargets"].as_str() {
             start.env("START_SHADOW_TARGETS", targets);
+        }
+        if case["verbose"] == true {
+            start.env("START_VERBOSE", "1");
         }
         if case["flag"] == true {
             start.arg("--shadow");
@@ -172,6 +186,17 @@ fn shadow_cli_matches_shared_contract() {
             String::from_utf8_lossy(&output.stdout).contains(contents),
             "{name}"
         );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        for diagnostic in [
+            "[shadow] invalid shadow.lino; expected a shadow: definition",
+            "[shadow] could not read shadow.lino",
+        ] {
+            assert_eq!(
+                stderr.contains(diagnostic),
+                case["expectedDiagnostic"].as_str() == Some(diagnostic),
+                "{name}"
+            );
+        }
         assert!(observed.exists(), "{name}");
         calls.sort_by(|a, b| a.0.cmp(&b.0));
         let targets = case["expectedTargets"].as_array().unwrap();
@@ -213,6 +238,11 @@ fn shadow_cli_matches_shared_contract() {
             );
         }
     }
+}
+
+#[test]
+fn shadow_library_skips_a_nested_command() {
+    assert!(start_command::shadow_cli::start_shadow(true, true, &[]).is_none());
 }
 
 #[test]

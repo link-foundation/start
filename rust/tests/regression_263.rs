@@ -56,8 +56,8 @@ mod parsing {
     #[test]
     fn rejects_combinations_and_stray_detail_options() {
         let combined = parse_args(&args(&["--pause", NAME, "--stop", NAME])).unwrap_err();
-        assert!(combined.contains("Cannot combine"), "{combined}");
-        assert!(combined.contains("--pause, --unpause"), "{combined}");
+        assert!(combined.contains("Cannot combine"));
+        assert!(combined.contains("--pause, --unpause"));
         assert!(parse_args(&args(&["--pause", NAME, "--unpause", NAME]))
             .unwrap_err()
             .contains("Cannot combine"));

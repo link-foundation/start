@@ -3,48 +3,51 @@
  * Verifies that ExecutionStore can be imported via package exports
  */
 
-const { describe, it, expect } = require('bun:test');
+import { describe, it, expect } from 'bun:test';
+import {
+  ExecutionStore,
+  ExecutionRecord,
+  ExecutionStatus,
+  LockManager,
+  isClinkInstalled,
+  DEFAULT_APP_FOLDER,
+  LINO_DB_FILE,
+  LINKS_DB_FILE,
+  LOCK_FILE,
+} from 'start-command/execution-store';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
 
 describe('Public Exports', () => {
   describe('execution-store export', () => {
     it('should export ExecutionStore class', () => {
-      const { ExecutionStore } = require('../src/lib/execution-store');
       expect(ExecutionStore).toBeDefined();
       expect(typeof ExecutionStore).toBe('function');
     });
 
     it('should export ExecutionRecord class', () => {
-      const { ExecutionRecord } = require('../src/lib/execution-store');
       expect(ExecutionRecord).toBeDefined();
       expect(typeof ExecutionRecord).toBe('function');
     });
 
     it('should export ExecutionStatus enum', () => {
-      const { ExecutionStatus } = require('../src/lib/execution-store');
       expect(ExecutionStatus).toBeDefined();
       expect(ExecutionStatus.EXECUTING).toBe('executing');
       expect(ExecutionStatus.EXECUTED).toBe('executed');
     });
 
     it('should export LockManager class', () => {
-      const { LockManager } = require('../src/lib/execution-store');
       expect(LockManager).toBeDefined();
       expect(typeof LockManager).toBe('function');
     });
 
     it('should export isClinkInstalled function', () => {
-      const { isClinkInstalled } = require('../src/lib/execution-store');
       expect(isClinkInstalled).toBeDefined();
       expect(typeof isClinkInstalled).toBe('function');
     });
 
     it('should export configuration constants', () => {
-      const {
-        DEFAULT_APP_FOLDER,
-        LINO_DB_FILE,
-        LINKS_DB_FILE,
-        LOCK_FILE,
-      } = require('../src/lib/execution-store');
       expect(DEFAULT_APP_FOLDER).toBeDefined();
       expect(typeof DEFAULT_APP_FOLDER).toBe('string');
       expect(LINO_DB_FILE).toBe('executions.lino');
@@ -53,16 +56,6 @@ describe('Public Exports', () => {
     });
 
     it('should allow creating and using ExecutionStore instance', () => {
-      const os = require('os');
-      const path = require('path');
-      const fs = require('fs');
-
-      const {
-        ExecutionStore,
-        ExecutionRecord,
-        ExecutionStatus,
-      } = require('../src/lib/execution-store');
-
       // Create a temporary folder for testing
       const testFolder = path.join(
         os.tmpdir(),

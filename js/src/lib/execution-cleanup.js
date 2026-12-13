@@ -13,16 +13,17 @@
  * label of those containers, by the record, and by the `-resume-N` names of
  * the chain, removed newest first.
  */
-const { getDockerCommand } = require('./docker-cleanup');
-const { runCommand } = require('./execution-control');
-const { SNAPSHOT_IMAGE_LABEL } = require('./docker-snapshot-safety');
+import { getDockerCommand } from './docker-cleanup.js';
+import { runCommand } from './execution-control.js';
+import { SNAPSHOT_IMAGE_LABEL } from './docker-snapshot-safety.js';
+import { buildSnapshotImageName } from './execution-resume.js';
+import { isConfirmedPaused } from './execution-pause.js';
 
 const SNAPSHOT_IMAGE_PATTERN = /^start-command-resume\/[a-z0-9._-]+:\d+$/;
 const NOT_FOUND_PATTERN = /no such (container|image|object)/i;
 
 /** Docker image name for snapshot attempt `attempt` of `sessionName`. */
 function snapshotImageName(sessionName, attempt) {
-  const { buildSnapshotImageName } = require('./execution-resume');
   return buildSnapshotImageName(sessionName, attempt);
 }
 
@@ -153,7 +154,7 @@ function cleanupExecution(store, identifier, deps = {}) {
   }
   const runner = deps.runner || runCommand;
   const dryRun = deps.dryRun === true;
-  if (require('./execution-pause').isConfirmedPaused(record, runner)) {
+  if (isConfirmedPaused(record, runner)) {
     // A paused container keeps its process; never remove it (issue #263).
     return {
       success: false,
@@ -193,7 +194,7 @@ function cleanupExecution(store, identifier, deps = {}) {
   return { success: true, output };
 }
 
-module.exports = {
+export {
   SNAPSHOT_IMAGE_PATTERN,
   chainImages,
   cleanupExecution,

@@ -23,20 +23,20 @@
  * Fixed in: PR #87 adding explicit -i for bare shells in docker attached mode
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { isInteractiveShellCommand } = require('../src/lib/isolation');
-const {
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { isInteractiveShellCommand } from '../src/lib/isolation.js';
+import {
   isDockerAvailable,
   isDockerInstalled,
-} = require('../src/lib/docker-utils');
+} from '../src/lib/docker-utils.js';
+import path from 'node:path';
 
 // Helper: mirrors the command-args construction logic used in
 // runInDocker attached mode.
 // If this helper returns args containing '-c' for a bare shell command,
 // the shell-inside-shell bug is present.
 function buildCmdArgs(command, shellToUse = '/bin/bash') {
-  const path = require('path');
   const shellName = shellToUse.split('/').pop();
   const shellInteractiveFlag =
     shellName === 'bash' || shellName === 'zsh' ? '-i' : null;
@@ -280,7 +280,7 @@ describe('Post-fix regression hint: --norc suggestion (issue #84)', () => {
   //   isBareShell && code !== 0 && durationMs < 3000
 
   // Helper mirrors the hint construction logic in isolation.js runInDocker.
-  const path = require('path');
+
   function buildHint(command) {
     const shellName = command.trim().split(/\s+/)[0];
     const noRcFlag = path.basename(shellName) === 'zsh' ? '--no-rcs' : '--norc';

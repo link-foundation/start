@@ -28,11 +28,11 @@ function createCargoPackage(tempDir) {
 }
 
 function createFakeCargoBin(tempDir) {
-  const fakeCargoJs = join(tempDir, 'fake-cargo.cjs');
+  const fakeCargoJs = join(tempDir, 'fake-cargo.mjs');
   writeFileSync(
     fakeCargoJs,
     `
-const fs = require('node:fs');
+import fs from 'node:fs';
 fs.writeFileSync(process.env.FAKE_CARGO_ARGS_PATH, JSON.stringify(process.argv.slice(2)));
 fs.writeFileSync(process.env.FAKE_CARGO_ARGS_PATH + '.token', process.env.CARGO_REGISTRY_TOKEN || '');
 process.exit(Number(process.env.FAKE_CARGO_EXIT || 0));
@@ -88,10 +88,11 @@ function runScript({
   }
 
   return new Promise((resolveRun, rejectRun) => {
-    const child = spawn('node', [scriptPath, '--working-dir', packageDir], {
-      cwd: repoRoot,
-      env,
-    });
+    const child = spawn(
+      process.execPath,
+      [scriptPath, '--working-dir', packageDir],
+      { cwd: repoRoot, env }
+    );
 
     let stdout = '';
     let stderr = '';

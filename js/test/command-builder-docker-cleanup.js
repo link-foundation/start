@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { buildNextLevelCommand } = require('../src/lib/command-builder');
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
+import { toShellWords } from '../src/lib/shell-utils.js';
 
 describe('command-builder docker cleanup forwarding', () => {
   it('forwards cleanup policy flags when a remaining level uses docker', () => {
@@ -15,8 +16,16 @@ describe('command-builder docker cleanup forwarding', () => {
       'npm test'
     );
 
-    assert.match(command, /--isolated "docker"/);
-    assert.match(command, /--keep-container-on-fail/);
+    assert.deepEqual(toShellWords(command), [
+      '$',
+      '--isolated',
+      'docker',
+      '--image',
+      'alpine',
+      '--keep-container-on-fail',
+      '--',
+      'npm test',
+    ]);
   });
 
   it('does not forward docker cleanup flags after the docker level is consumed', () => {
@@ -29,8 +38,13 @@ describe('command-builder docker cleanup forwarding', () => {
       'npm test'
     );
 
-    assert.match(command, /--isolated "tmux"/);
-    assert.doesNotMatch(command, /--keep-container/);
+    assert.deepEqual(toShellWords(command), [
+      '$',
+      '--isolated',
+      'tmux',
+      '--',
+      'npm test',
+    ]);
   });
 
   it('forwards --init only to a remaining docker level (issue #244)', () => {
@@ -42,8 +56,16 @@ describe('command-builder docker cleanup forwarding', () => {
       },
       'npm test'
     );
-    assert.match(nested, /--isolated "docker"/);
-    assert.match(nested, / --init(?: |$)/);
+    assert.deepEqual(toShellWords(nested), [
+      '$',
+      '--isolated',
+      'docker',
+      '--image',
+      'alpine',
+      '--init',
+      '--',
+      'npm test',
+    ]);
 
     const consumed = buildNextLevelCommand(
       {
@@ -53,7 +75,12 @@ describe('command-builder docker cleanup forwarding', () => {
       },
       'npm test'
     );
-    assert.match(consumed, /--isolated "tmux"/);
-    assert.doesNotMatch(consumed, /--init/);
+    assert.deepEqual(toShellWords(consumed), [
+      '$',
+      '--isolated',
+      'tmux',
+      '--',
+      'npm test',
+    ]);
   });
 });

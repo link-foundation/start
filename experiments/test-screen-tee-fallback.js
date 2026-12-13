@@ -7,10 +7,10 @@
  * Issue #25: We don't get `Hello` output from `$ --isolated screen --verbose -- echo "hello"` command
  */
 
-const { execSync, spawnSync, spawn } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
+import { execSync, spawnSync, spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
 
 async function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));

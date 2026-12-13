@@ -3,33 +3,38 @@
  * readable stream snapshots instead of strings. `--use-command-stream` must
  * still write the command's output to its log file.
  */
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { pathToFileURL } = require('url');
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const CLI = path.join(__dirname, '../src/bin/cli.js');
+const CLI = path.join(import.meta.dirname, '../src/bin/cli.js');
+const contract = JSON.parse(
+  fs.readFileSync(
+    new URL('../../parity/fixtures/contracts.json', import.meta.url),
+    'utf8'
+  )
+)['command-stream'];
 
 describe('--use-command-stream log (#253)', () => {
   it('loads execution without compatibility and terminal modules', () => {
     const wrapper = pathToFileURL(
-      path.join(__dirname, '../src/lib/command-stream.js')
+      path.join(import.meta.dirname, '../src/lib/command-stream.js')
     ).href;
     const result = spawnSync(
-      'node',
+      process.execPath,
       [
-        '--input-type=module',
         '-e',
-        `import { registerHooks } from 'node:module';
+        `import { plugin } from 'bun';
          import assert from 'node:assert/strict';
          const extras = [];
-         registerHooks({ load(url, context, next) {
-           if (/command-stream\\/src\\/(shelljs|terminal|rust-repl)/.test(url)) extras.push(url);
-           return next(url, context);
+         const filter = /command-stream[/\\\\]src[/\\\\](shelljs|terminal|rust-repl)/;
+         plugin({ name: 'observe execution imports', setup(builder) {
+           builder.onLoad({ filter }, ({ path }) => { extras.push(path); });
          }});
-         const { default: wrapper } = await import(${JSON.stringify(wrapper)});
+         const wrapper = await import(${JSON.stringify(wrapper)});
          const core = await wrapper.getCommandStream();
          assert.equal(typeof core.$, 'function');
          assert.equal(typeof core.ProcessRunner, 'function');
@@ -43,41 +48,60 @@ describe('--use-command-stream log (#253)', () => {
   });
 
   it.skipIf(process.platform === 'win32')(
-    'writes stdout and stderr to the log file',
+    'streams piped input, retains both outputs, and reports a child failure',
     () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-253-'));
-      try {
-        const result = spawnSync(
-          process.execPath,
-          [
-            CLI,
-            '--use-command-stream',
-            '--',
-            'sh',
-            '-c',
-            'echo out-253; echo err-253 >&2',
-          ],
-          {
-            env: {
-              ...process.env,
-              START_APP_FOLDER: path.join(root, 'app'),
-              START_LOG_DIR: path.join(root, 'logs'),
-              START_DISABLE_AUTO_ISSUE: '1',
-              START_DISABLE_LOG_UPLOAD: '1',
-            },
-            encoding: 'utf8',
-            timeout: 30000,
-          }
-        );
-        expect(result.status).toBe(0);
-        expect(result.stderr).not.toContain('Could not append log file');
-        const logDir = path.join(root, 'logs', 'direct');
-        const [logName] = fs.readdirSync(logDir);
-        const log = fs.readFileSync(path.join(logDir, logName), 'utf8');
-        expect(log).toContain('out-253\n');
-        expect(log).toContain('err-253\n');
-      } finally {
-        fs.rmSync(root, { recursive: true, force: true });
+      for (const { options, environment } of contract.cases) {
+        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-253-'));
+        try {
+          const env = {
+            ...process.env,
+            START_APP_FOLDER: path.join(root, 'app'),
+            START_LOG_DIR: path.join(root, 'logs'),
+            START_DISABLE_TRACKING: '0',
+            START_DISABLE_AUTO_ISSUE: '1',
+            START_DISABLE_LOG_UPLOAD: '1',
+            START_SHADOW_MODE: '0',
+            START_USE_COMMAND_STREAM: environment,
+          };
+          delete env.START_EXECUTION_ID;
+          delete env.START_ATTEMPT;
+          const result = spawnSync(
+            process.execPath,
+            [CLI, ...options, ...contract.command],
+            {
+              env,
+              input: contract.stdin,
+              encoding: 'utf8',
+              timeout: 30000,
+            }
+          );
+          expect(result.error).toBeUndefined();
+          expect(result.status).toBe(contract.exitCode);
+          expect(result.stdout).toContain('Using command-stream library');
+          expect(result.stdout.split('\n')).toContain(contract.stdin.trimEnd());
+          expect(result.stderr).toBe(contract.stderr);
+          const logDir = path.join(root, 'logs', 'direct');
+          const [logName] = fs.readdirSync(logDir);
+          const log = fs.readFileSync(path.join(logDir, logName), 'utf8');
+          expect(log).toContain(`Execution Mode: ${contract.executionMode}\n`);
+          expect(log.split('\n')).toContain(contract.stdin.trimEnd());
+          expect(log.split('\n')).toContain(contract.stderr.trimEnd());
+          expect(log).toContain(`Exit Code: ${contract.exitCode}\n`);
+          const list = spawnSync(
+            process.execPath,
+            [CLI, '--list', '--output-format', 'json'],
+            { env, encoding: 'utf8', timeout: 30000 }
+          );
+          expect(list.status).toBe(0);
+          const { executions } = JSON.parse(list.stdout);
+          expect(executions).toHaveLength(1);
+          expect(executions[0].options.executionMode).toBe(
+            contract.executionMode
+          );
+          expect(executions[0].exitCode).toBe(contract.exitCode);
+        } finally {
+          fs.rmSync(root, { recursive: true, force: true });
+        }
       }
     },
     40000

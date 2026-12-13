@@ -1,13 +1,14 @@
 /** Keep the same memory and CPU monitors alive during an attached Docker run. */
-const { spawn, spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const crypto = require('crypto');
-const cgroup = require('./cgroup-memory');
-const cpu = require('./cpu-penalty-monitor');
-const evidence = require('./exit-evidence');
-const { shellQuote } = require('./isolation-log-utils');
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import * as cgroup from './cgroup-memory.js';
+import * as cpu from './cpu-penalty-monitor.js';
+import * as evidence from './exit-evidence.js';
+import { shellQuote } from './isolation-log-utils.js';
+import { getDockerCommand } from './docker-cleanup.js';
 
 function startAttachedDiagnostics(name, options) {
   const file = path.join(os.tmpdir(), `start-attached-${crypto.randomUUID()}`);
@@ -54,7 +55,7 @@ function startAttachedDiagnostics(name, options) {
       } catch {
         /* Optional diagnostics are best effort. */
       }
-      const docker = require('./docker-cleanup').getDockerCommand();
+      const docker = getDockerCommand();
       const limit = spawnSync(
         docker,
         ['inspect', '-f', '{{.HostConfig.Memory}}', name],
@@ -87,4 +88,4 @@ function startAttachedDiagnostics(name, options) {
   };
 }
 
-module.exports = { startAttachedDiagnostics };
+export { startAttachedDiagnostics };

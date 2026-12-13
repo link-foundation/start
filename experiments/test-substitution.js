@@ -4,15 +4,15 @@
  * Tests pattern matching with various inputs
  */
 
-const path = require('path');
+import path from 'node:path';
 
 // Import the substitution module
-const {
+import {
   parseLinoContent,
   matchAndSubstitute,
   loadDefaultSubstitutions,
   processCommand,
-} = require('../src/lib/substitution');
+} from '../js/src/lib/substitution.js';
 
 const testCases = [
   // NPM install patterns

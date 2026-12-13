@@ -6,10 +6,20 @@
  * exist locally, and pulling images with virtual command visualization.
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execSync, spawnSync } = require('child_process');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execSync, spawnSync } from 'node:child_process';
+import {
+  shellQuote,
+  appendLogFile,
+  getTimestamp,
+} from './isolation-log-utils.js';
+import {
+  createVirtualCommandBlock,
+  createVirtualCommandResult,
+  createTimelineSeparator,
+} from './output-blocks.js';
 
 /**
  * Get the default Docker image based on the host operating system
@@ -124,8 +134,6 @@ function dockerImageExists(image) {
  * @returns {{status: number, error?: Error}} Spawn result (status = docker exit code)
  */
 function runDockerPull(image, logPath) {
-  const { shellQuote } = require('./isolation-log-utils');
-
   // Without a log target, keep the original inherited-stdio behavior for
   // fancy real-time console output.
   if (!logPath) {
@@ -138,7 +146,6 @@ function runDockerPull(image, logPath) {
   // the console, and append it to the log so the image-preparation phase is
   // still recorded in the session log (issue #138), just not streamed live.
   if (process.platform === 'win32') {
-    const { appendLogFile } = require('./isolation-log-utils');
     const result = spawnSync('docker', ['pull', image], {
       stdio: ['pipe', 'pipe', 'pipe'],
       encoding: 'utf8',
@@ -210,13 +217,6 @@ function runDockerPull(image, logPath) {
  * @returns {{success: boolean, output: string}} Pull result
  */
 function dockerPullImage(image, logPath = null) {
-  const {
-    createVirtualCommandBlock,
-    createVirtualCommandResult,
-    createTimelineSeparator,
-  } = require('./output-blocks');
-  const { appendLogFile, getTimestamp } = require('./isolation-log-utils');
-
   // Print the virtual command line followed by empty line for visual separation
   console.log(createVirtualCommandBlock(`docker pull ${image}`));
   console.log();
@@ -341,7 +341,7 @@ function canRunLinuxDockerImages() {
   }
 }
 
-module.exports = {
+export {
   getDefaultDockerImage,
   dockerImageExists,
   dockerPullImage,

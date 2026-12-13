@@ -2,14 +2,14 @@
  * Tests for --attach (issue #162)
  */
 
-const { test, describe } = require('node:test');
-const assert = require('node:assert');
-const {
+import { test, describe } from 'bun:test';
+import assert from 'node:assert';
+import {
   buildAttachPlan,
   attachExecution,
   formatAttachResultAsLinksNotation,
-} = require('../src/lib/execution-attach');
-const { SessionState } = require('../src/lib/session-probe');
+} from '../src/lib/execution-attach.js';
+import { SessionState } from '../src/lib/session-probe.js';
 
 function makeRecord(options = {}, extra = {}) {
   return {

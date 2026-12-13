@@ -1,1 +1,1 @@
-cd js && npx lint-staged
+cd js && bunx --bun --no-install lint-staged

@@ -1,5 +1,104 @@
 {
   "version": 1,
+  "aliases": [
+    ["install lodash npm package", "npm install lodash"],
+    [
+      "install 4.17.21 version of lodash npm package",
+      "npm install lodash@4.17.21"
+    ],
+    ["install lodash npm package globally", "npm install -g lodash"],
+    [
+      "clone https://github.com/user/repo repository",
+      "git clone https://github.com/user/repo"
+    ],
+    ["checkout main branch", "git checkout main"],
+    ["create feature-x branch", "git checkout -b feature-x"],
+    ["list files", "ls -la"],
+    ["show current directory", "pwd"],
+    ["create my-project directory", "mkdir -p my-project"],
+    ["install requests python package", "pip install requests"]
+  ],
+  "executionHistory": [
+    [
+      "--session-id",
+      "23200000-0000-4000-8000-00000000000a",
+      "--",
+      "bun",
+      "test"
+    ],
+    ["--rename", "23200000-0000-4000-8000-00000000000a", "nightly"],
+    ["--continues", "nightly", "--", "bun", "test"],
+    ["--status", "nightly"]
+  ],
+  "appendAttemptReferences": [
+    {
+      "file": "README.md",
+      "text": "`--session-id <uuid> --append-attempt` runs the command as the next attempt"
+    },
+    {
+      "file": "js/README.md",
+      "text": "$ --session-id <uuid> --append-attempt -- <command>"
+    },
+    {
+      "file": "rust/README.md",
+      "text": "start --session-id <uuid> --append-attempt -- <command>"
+    }
+  ],
+  "dockerRuntimeReferences": [
+    {
+      "file": "README.md",
+      "text": "$ -i docker -d --label task.tool=codex --label task.url=https://github.com/o/r/issues/1 -- my-task"
+    },
+    {
+      "file": "README.md",
+      "text": "--network bridge --network my-sidecar-net -- ping -c 1 sidecar"
+    },
+    {
+      "file": "README.md",
+      "text": "$ -i docker --init -d --image alpine:3.23 -- my-long-running-task"
+    },
+    {
+      "file": "README.md",
+      "text": "docker inspect -f '{{.HostConfig.Init}}' <session>   # true"
+    }
+  ],
+  "uploadLog": ["--upload-log", "29d6c026-b168-44a6-8a3f-c3919c7e5327"],
+  "executionControls": {
+    "stop": ["--stop", "29d6c026-b168-44a6-8a3f-c3919c7e5327"],
+    "stopWithTimeout": [
+      "--stop",
+      "29d6c026-b168-44a6-8a3f-c3919c7e5327",
+      "--stop-timeout",
+      "120"
+    ],
+    "terminate": ["--terminate", "29d6c026-b168-44a6-8a3f-c3919c7e5327"],
+    "pause": [
+      "--pause",
+      "my-docker-session",
+      "--pause-reason",
+      "rate limit",
+      "--paused-by",
+      "hive-mind"
+    ],
+    "unpause": ["--unpause", "my-docker-session"],
+    "attach": ["--attach", "my-docker-session"],
+    "readOnly": ["--attach", "my-docker-session", "--read-only"],
+    "resume": ["--resume", "my-docker-session"],
+    "resumeWithCommand": ["--resume", "my-docker-session", "--", "bash"],
+    "resumeAll": ["--resume-all"]
+  },
+  "isolationLifecycle": [
+    {
+      "argv": ["-i", "screen", "-d", "--", "echo", "hello"],
+      "reference": "$ -i screen -d -- echo \"hello\"",
+      "message": "will exit automatically after command completes."
+    },
+    {
+      "argv": ["-i", "screen", "-d", "-k", "--", "echo", "hello"],
+      "reference": "$ -i screen -d -k -- echo \"hello\"",
+      "message": "will stay alive after command completes."
+    }
+  ],
   "examples": [
     {
       "id": "direct-echo",
@@ -34,7 +133,7 @@
           "argv": ["echo", "Hello World"]
         }
       },
-      "expectedNormalizedStdout": "\u2502 session   <uuid>\n\u2502 start     <timestamp>\n\u2502\n$ echo \"Hello World\"\n\nHello World\n\n\u2713\n\u2502 finish    <timestamp>\n\u2502 duration  <duration>\n\u2502 exit      0\n\u2502\n\u2502 log       <log-path>\n\u2502 session   <uuid>\n"
+      "expectedOutput": { "file": "docs/EXAMPLES.md", "language": "text" }
     },
     {
       "id": "docker-box-js",
@@ -97,6 +196,7 @@
     {
       "id": "status-json",
       "title": "Execution list as JSON",
+      "expectedOutput": { "file": "docs/EXAMPLES.md", "language": "json" },
       "references": [
         {
           "file": "README.md",

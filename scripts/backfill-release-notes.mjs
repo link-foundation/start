@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Back-fill the body of an existing GitHub Release from a changelog.
@@ -9,7 +9,7 @@
  * (RC-2).
  *
  * Usage:
- *   GH_TOKEN=… node scripts/backfill-release-notes.mjs \
+ *   GH_TOKEN=… bun scripts/backfill-release-notes.mjs \
  *     --repository link-foundation/start \
  *     --tag rust-v0.13.0 \
  *     --changelog-file rust/CHANGELOG.md \
@@ -73,7 +73,7 @@ dumpEnv(['GH_TOKEN', 'GITHUB_TOKEN']);
 
 if (!repository || !tag || !changelogFile || !badgeType || !packageName) {
   console.error(
-    'Usage: GH_TOKEN=… node scripts/backfill-release-notes.mjs --repository <owner/repo> --tag <tag> --changelog-file <path> --badge-type <npm|crates> --package-name <name> [--release-version <version>] [--dry-run]'
+    'Usage: GH_TOKEN=… bun scripts/backfill-release-notes.mjs --repository <owner/repo> --tag <tag> --changelog-file <path> --badge-type <npm|crates> --package-name <name> [--release-version <version>] [--dry-run]'
   );
   process.exit(1);
 }
