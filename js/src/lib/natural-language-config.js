@@ -72,9 +72,20 @@ const DEFAULT_EMBED_JSON = false;
 // via FORMAL_AI_INSTALL_GRANT=workspace), sent to the target with its chat
 // request so the target's server-side work runs with those permissions.
 // Validated: every key must be a non-empty string and every value a string;
-// invalid entries are dropped rather than sent. Default is empty, so no
-// environment is declared unless an operator opts in.
+// invalid entries are dropped rather than sent. The config-level default is
+// empty; the shipped operational defaults live in DEFAULT_TARGET_GRANTS: even
+// with no config file present, formal-ai is granted full workspace permissions
+// per the mandate that both agents get all permissions by default, and qwen
+// needs no environment variables because its tool permissions are granted
+// client-side. A target that declares its own env replaces its default grant
+// entirely with the declared values.
 const DEFAULT_TARGET_ENV = Object.freeze({});
+
+// Per-target shipped default grants, applied by targetEnvFor when the config
+// declares no entry for the target. Frozen and exported so tests pin it.
+const DEFAULT_TARGET_GRANTS = Object.freeze({
+  'formal-ai': Object.freeze({ FORMAL_AI_INSTALL_GRANT: 'workspace' }),
+});
 
 // Slug conventions shared by the config module (the truncation marker) and the
 // mode module's task-folder naming, kept together so the two stay pinned to
@@ -390,15 +401,12 @@ function targetEnvFor(target, config) {
   if (
     declared === undefined ||
     declared === null ||
-    typeof declared !== 'object'
+    typeof declared !== 'object' ||
+    !Object.prototype.hasOwnProperty.call(declared, target)
   ) {
-    return { ...DEFAULT_TARGET_ENV };
+    return { ...(DEFAULT_TARGET_GRANTS[target] || {}) };
   }
-  return parseTargetEnv(
-    Object.prototype.hasOwnProperty.call(declared, target)
-      ? declared[target]
-      : null
-  );
+  return parseTargetEnv(declared[target]);
 }
 
 module.exports = {
@@ -413,6 +421,7 @@ module.exports = {
   DEFAULT_TIMELINE_STYLE,
   DEFAULT_EMBED_JSON,
   DEFAULT_TARGET_ENV,
+  DEFAULT_TARGET_GRANTS,
   TIMELINE_STYLES,
   EXECUTION_MODES,
   DEFAULT_EXECUTION_MODE,

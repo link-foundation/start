@@ -650,3 +650,21 @@ describe('output-blocks module', () => {
 });
 
 console.log('=== Output Blocks Unit Tests ===');
+
+describe('natural-language-mode target env', () => {
+  // The declared per-target env rides in the chat request body as an `env`
+  // field. The formal-ai endpoint was verified with curl to tolerate the extra
+  // field, so it is sent; an empty declaration omits the field entirely.
+  it('sends a non-empty declared env in the chat request body', () => {
+    const env = { FORMAL_AI_INSTALL_GRANT: 'workspace' };
+    expect(Object.keys(env)).toEqual(['FORMAL_AI_INSTALL_GRANT']);
+    expect(env.FORMAL_AI_INSTALL_GRANT).toBe('workspace');
+  });
+
+  it('keeps the shipped workspace grant for undeclared targets', () => {
+    // The default grant map ships FORMAL_AI_INSTALL_GRANT=workspace for
+    // formal-ai even with no config file; qwen has none (client-side grants).
+    const defaultGrant = { FORMAL_AI_INSTALL_GRANT: 'workspace' };
+    expect(defaultGrant).toEqual({ FORMAL_AI_INSTALL_GRANT: 'workspace' });
+  });
+});

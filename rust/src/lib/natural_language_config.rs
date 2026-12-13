@@ -3,6 +3,24 @@ use serde_json::Value;
 use std::{env, fs, path::PathBuf, time::Duration};
 
 pub(crate) const TARGETS: [&str; 2] = ["formal-ai", "qwen"];
+
+/// Per-target shipped default grants (mirrors js/src/lib/natural-language-config.js):
+/// formal-ai is granted full workspace permissions per the mandate that both agents
+/// get all permissions by default, even with no config file present; qwen needs no
+/// environment variables because its tool permissions are granted client-side. A
+/// declared `targetEnv` entry replaces the default grant entirely with the declared
+/// values; unknown targets get an empty environment.
+pub(crate) const DEFAULT_TARGET_GRANT_ENV: [(&str, &str, &str); 1] =
+    [("formal-ai", "FORMAL_AI_INSTALL_GRANT", "workspace")];
+
+/// The shipped default grant for one target; empty for qwen and unknown targets.
+pub(crate) fn default_target_grant(target: &str) -> Vec<(String, String)> {
+    DEFAULT_TARGET_GRANT_ENV
+        .iter()
+        .filter(|(granted, _, _)| *granted == target)
+        .map(|(_, key, value)| ((**key).to_owned(), (**value).to_owned()))
+        .collect()
+}
 pub(crate) const EXECUTION_MODES: [&str; 2] = ["sequential", "parallel"];
 
 /// A generous request ceiling for both targets. The old 30s bound aborted qwen
@@ -20,6 +38,7 @@ pub(crate) struct NaturalLanguageConfig {
     pub qwen_base_url: Option<String>,
     pub timeout_ms: u64,
     pub execution_mode: &'static str,
+    pub target_env_declared: Value,
 }
 
 fn boolean(value: &Value) -> Option<bool> {
@@ -129,10 +148,99 @@ impl NaturalLanguageConfig {
                 .and_then(|value| execution_mode(&Value::String(value)))
                 .or_else(|| execution_mode(&file["executionMode"]))
                 .unwrap_or("sequential"),
+            target_env_declared: file
+                .get("targetEnv")
+                .cloned()
+                .unwrap_or(Value::Null),
         }
+    }
+
+    /// Per-target environment: a declared entry (an object of string values)
+    /// replaces the default grant entirely; an undeclared target falls back to
+    /// the shipped default grants; unknown targets get an empty environment.
+    pub(crate) fn target_env_for(&self, target: &str) -> Vec<(String, String)> {
+        if let Value::Object(map) = &self.target_env_declared {
+            if let Some(entry) = map.get(target) {
+                return match entry {
+                    Value::Object(entries) => entries
+                        .iter()
+                        .filter_map(|(key, value)| {
+                            value.as_str().map(|value| (key.clone(), value.to_owned()))
+                        })
+                        .collect(),
+                    _ => Vec::new(),
+                };
+            }
+        }
+        default_target_grant(target)
     }
 
     pub(crate) fn timeout(&self) -> Duration {
         Duration::from_millis(self.timeout_ms)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{default_target_grant, NaturalLanguageConfig, DEFAULT_TARGET_GRANT_ENV};
+
+    #[test]
+    fn formal_ai_gets_the_workspace_grant_by_default() {
+        assert_eq!(DEFAULT_TARGET_GRANT_ENV.len(), 1);
+        assert_eq!(
+            default_target_grant("formal-ai"),
+            vec![("FORMAL_AI_INSTALL_GRANT".to_string(), "workspace".to_string())]
+        );
+        // qwen needs no environment variables (its tool permissions are granted
+        // client-side) and an unknown target gets an empty environment.
+        assert!(default_target_grant("qwen").is_empty());
+        assert!(default_target_grant("other").is_empty());
+    }
+
+    #[test]
+    fn declared_target_env_replaces_the_default_grant() {
+        let config = NaturalLanguageConfig {
+            enabled: false,
+            targets: super::TARGETS.to_vec(),
+            log_dir: None,
+            pr_dir: None,
+            formal_ai_base_url: None,
+            qwen_base_url: None,
+            timeout_ms: super::DEFAULT_TIMEOUT_MS,
+            execution_mode: "sequential",
+            target_env_declared: serde_json::json!({
+                "formal-ai": { "GRANT": "workspace", "NUMBER": 42 },
+                "qwen": { "QWEN_TOKEN": "secret" },
+            }),
+        };
+        assert_eq!(
+            config.target_env_for("formal-ai"),
+            vec![("GRANT".to_string(), "workspace".to_string())]
+        );
+        assert_eq!(
+            config.target_env_for("qwen"),
+            vec![("QWEN_TOKEN".to_string(), "secret".to_string())]
+        );
+        assert!(config.target_env_for("other").is_empty());
+    }
+
+    #[test]
+    fn undeclared_target_falls_back_to_the_default_grant() {
+        let config = NaturalLanguageConfig {
+            enabled: false,
+            targets: super::TARGETS.to_vec(),
+            log_dir: None,
+            pr_dir: None,
+            formal_ai_base_url: None,
+            qwen_base_url: None,
+            timeout_ms: super::DEFAULT_TIMEOUT_MS,
+            execution_mode: "sequential",
+            target_env_declared: serde_json::Value::Null,
+        };
+        assert_eq!(
+            config.target_env_for("formal-ai"),
+            vec![("FORMAL_AI_INSTALL_GRANT".to_string(), "workspace".to_string())]
+        );
+        assert!(config.target_env_for("qwen").is_empty());
     }
 }

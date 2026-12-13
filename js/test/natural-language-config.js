@@ -246,9 +246,9 @@ describe('natural-language-config targetEnv', () => {
     expect(loadNaturalLanguageConfig(env).targetEnv).toEqual(
       DEFAULT_TARGET_ENV
     );
-    expect(targetEnvFor('formal-ai', loadNaturalLanguageConfig(env))).toEqual(
-      {}
-    );
+    expect(targetEnvFor('formal-ai', loadNaturalLanguageConfig(env))).toEqual({
+      FORMAL_AI_INSTALL_GRANT: 'workspace',
+    });
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
@@ -307,10 +307,15 @@ describe('natural-language-config targetEnv', () => {
   });
 
   it('grants full workspace permissions by default in the operational config', () => {
-    // The shipped operational config declares the workspace grant for formal-ai.
-    const cfg = loadNaturalLanguageConfig({});
+    // The shipped default grants apply even with no config file present; the
+    // isolated env keeps this hermetic (never reads the real ~/.config).
+    const { tmp, env } = isolatedEnv();
+    const cfg = loadNaturalLanguageConfig(env);
     expect(targetEnvFor('formal-ai', cfg)).toEqual({
       FORMAL_AI_INSTALL_GRANT: 'workspace',
     });
+    expect(targetEnvFor('qwen', cfg)).toEqual({});
+    expect(targetEnvFor('other', cfg)).toEqual({});
+    fs.rmSync(tmp, { recursive: true, force: true });
   });
 });

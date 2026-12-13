@@ -404,7 +404,10 @@ describe('natural-language-mode target env', () => {
     cleanup(logDir);
   });
 
-  it('omits the env field when a target declares none', async () => {
+  it('sends the shipped default grant when a target declares none', async () => {
+    // Undeclared targets fall back to the shipped default grants: formal-ai is
+    // granted full workspace permissions by default (qwen needs none because
+    // its tool permissions are granted client-side, so its env stays omitted).
     const tmp = tempDir();
     const logDir = tempDir();
     const realFetch = globalThis.fetch;
@@ -417,6 +420,34 @@ describe('natural-language-mode target env', () => {
       ...plainConfig(logDir),
       targets: ['formal-ai'],
       formalAiBaseUrl: 'http://formal-ai.test/v1',
+      timeoutMs: 5000,
+    };
+    await runNaturalLanguageMode({
+      request: 'no grant here',
+      config,
+      cwd: tmp,
+    });
+    expect(payloads[0].env).toEqual({ FORMAL_AI_INSTALL_GRANT: 'workspace' });
+    globalThis.fetch = realFetch;
+    cleanup(tmp);
+    cleanup(logDir);
+  });
+
+  it('omits the env field when a target has no default grant', async () => {
+    // qwen declares nothing and gets no default grant, so its env field is
+    // omitted entirely.
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const realFetch = globalThis.fetch;
+    const payloads = [];
+    globalThis.fetch = async (_url, init) => {
+      payloads.push(JSON.parse(init.body));
+      return stopResponse('done');
+    };
+    const config = {
+      ...plainConfig(logDir),
+      targets: ['qwen'],
+      qwenBaseUrl: 'http://qwen.test/v1',
       timeoutMs: 5000,
     };
     await runNaturalLanguageMode({
