@@ -486,9 +486,13 @@ controls terminal input when attaching.
 
 ```bash
 export API_TOKEN
-$ -i docker --image alpine --hardened --docker-user 1000:1000 \
-  --env API_TOKEN --env-file ./worker.env --timeout 15m -- ./work
+$ -i docker --image alpine:3.23 --hardened --docker-user 1000:1000 \
+  --env API_TOKEN --env-file ./worker.env --timeout 15m \
+  --volume "$PWD:/workspace:ro" -- /workspace/work
 ```
+
+Run the example from the directory containing `worker.env` and an executable
+`work` script that UID 1000 can read and execute.
 
 `--env NAME` reads the variable from the caller. `--env NAME=VALUE` supplies
 a value for the initial launch. Execution records and Docker command arguments

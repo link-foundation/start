@@ -16,6 +16,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { verifyHardenedDockerExample } from './doc-example-docker.mjs';
 import {
   waitForOutput,
   withAttachedTerminal,
@@ -877,6 +878,12 @@ for (const implementation of implementations) {
     }
     if (args.includes('--docker-runtime')) {
       verifyDockerRuntime(implementation, context, run);
+      verifyHardenedDockerExample({
+        implementation,
+        context,
+        run: (argv, scoped) => runCommand(implementation, argv, scoped),
+        assertReference: assertReferenceExists,
+      });
     }
     for (const example of manifest.examples) {
       runExample(example, implementation, run);
