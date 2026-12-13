@@ -32,6 +32,7 @@ import {
   verifyPipeExamples,
 } from './doc-example-arguments.mjs';
 import { verifyWorkspaceExamples } from './doc-example-workspace.mjs';
+import { verifyAutomaticReport } from './doc-example-failure.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const manifestPath = join(root, 'docs/examples/tested-examples.json');
@@ -158,6 +159,18 @@ function runExampleScript(implementation, context, script, extraEnv) {
   return checkedStdout(result, `${implementation} ${script}`);
 }
 
+function documentedOutput({ file, language }) {
+  const contents = readFileSync(join(root, file), 'utf8').replace(
+    /\r\n/g,
+    '\n'
+  );
+  const outputs = Array.from(
+    contents.matchAll(/^```([a-z]+)\n([\s\S]*?)^```$/gm)
+  ).filter(([, label]) => label === language);
+  assert.equal(outputs.length, 1, `Expected one ${language} block in ${file}`);
+  return outputs[0][2];
+}
+
 function runExample(example, implementation, run) {
   const commandSpec = example.commands?.[implementation];
   if (!commandSpec) {
@@ -165,7 +178,7 @@ function runExample(example, implementation, run) {
   }
 
   const actual = normalizeOutput(run(commandSpec.argv, commandSpec.stdin));
-  const expected = example.expectedNormalizedStdout;
+  const expected = documentedOutput(example.expectedOutput);
   if (actual !== expected) {
     throw new Error(
       `${example.id} output mismatch for ${implementation}\n\nExpected:\n${expected}\nActual:\n${actual}`
@@ -173,8 +186,12 @@ function runExample(example, implementation, run) {
   }
 }
 
-function verifyExecutionList(argv, run) {
-  assert.deepEqual(JSON.parse(run(argv)), { count: 0, executions: [] });
+function verifyExecutionList(example, run) {
+  const { argv } = example.parseOnly;
+  assert.deepEqual(
+    JSON.parse(run(argv)),
+    JSON.parse(documentedOutput(example.expectedOutput))
+  );
   assert.equal(
     run(['--list']).trimEnd(),
     'executions\n  count 0\n  records ()'
@@ -808,7 +825,7 @@ for (const implementation of implementations) {
   const run = (argv, stdin) => runCommand(implementation, argv, context, stdin);
   try {
     const list = manifest.examples.find(({ id }) => id === 'status-json');
-    verifyExecutionList(list.parseOnly.argv, run);
+    verifyExecutionList(list, run);
     console.log(
       `${implementation}: verified documented JSON list and default Links Notation queries`
     );
@@ -880,8 +897,16 @@ for (const implementation of implementations) {
       });
       verifyAppendAttempt(run, implementation);
       verifyLogUpload(implementation, toolsContext);
+      verifyAutomaticReport({
+        context,
+        cli: commandForImplementation(implementation),
+        sanitizer: join(root, 'js/node_modules/.bin/sensitive-data-sanitizer'),
+      });
       console.log(
-        `${implementation}: verified ${pipeCount} documented stdin and pipeline commands`
+        `${implementation}: verified automatic reporting without npm`
+      );
+      console.log(
+        `${implementation}: verified ${pipeCount} documented shell commands through Bash`
       );
     }
     if (args.includes('--docker-default-image')) {

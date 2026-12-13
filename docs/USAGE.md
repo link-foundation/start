@@ -313,7 +313,8 @@ $ printf '<%s>\n' \*.txt    # The command receives *.txt literally
 
 ### Problem: Command with Internal Quotes
 
-**Symptom:** `$ 'echo "hello 'world'"'` causes syntax errors
+**Symptom:** `$ 'echo "hello 'world'"'` prints `hello world`. The outer shell
+consumes the inner apostrophes before Start receives the script.
 
 **Solution:** Use different quote styles or escape:
 

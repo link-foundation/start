@@ -133,7 +133,7 @@
           "argv": ["echo", "Hello World"]
         }
       },
-      "expectedNormalizedStdout": "\u2502 session   <uuid>\n\u2502 start     <timestamp>\n\u2502\n$ echo \"Hello World\"\n\nHello World\n\n\u2713\n\u2502 finish    <timestamp>\n\u2502 duration  <duration>\n\u2502 exit      0\n\u2502\n\u2502 log       <log-path>\n\u2502 session   <uuid>\n"
+      "expectedOutput": { "file": "docs/EXAMPLES.md", "language": "text" }
     },
     {
       "id": "docker-box-js",
@@ -196,6 +196,7 @@
     {
       "id": "status-json",
       "title": "Execution list as JSON",
+      "expectedOutput": { "file": "docs/EXAMPLES.md", "language": "json" },
       "references": [
         {
           "file": "README.md",

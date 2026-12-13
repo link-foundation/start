@@ -45,6 +45,17 @@ cat data.json
   };
   git(['init', '-q']);
   git(['add', 'file.txt']);
+  git([
+    '-c',
+    'user.name=Example Author',
+    '-c',
+    'user.email=author@example.invalid',
+    '-c',
+    'commit.gpgsign=false',
+    'commit',
+    '-qm',
+    'example baseline',
+  ]);
   writeFileSync(
     join(cwd, 'file.txt'),
     'pattern\nerror\nerror again\nreview me\n'
@@ -76,35 +87,35 @@ export function verifyPipeExamples({ context, cli, assertReferenceExists }) {
   preparePipeFixtures(cwd, env);
   const examples = 'docs/EXAMPLES.md';
   const pipes = 'docs/PIPES.md';
+  const usage = 'docs/USAGE.md';
   const pipeline = `$ 'printf "%s\\n" "quoted pipeline" | cat'`;
-  assertReferenceExists({ file: 'docs/USAGE.md', text: pipeline });
   const expectedSize = new RegExp(`^ *${home.length + 1}\\r?$`, 'm');
   const expectedWc = new RegExp(`^ *1 +1 +${home.length + 1}\\r?$`, 'm');
   const tableExamples = [`$ 'echo $HOME | wc'`, '$ "echo $HOME | wc"'];
   const commands = [
     [examples, "printf 'from stdin\\n' | $ cat", /^from stdin\r?$/m],
-    [examples, pipeline, /^quoted pipeline\r?$/m],
+    [[examples, usage], pipeline, /^quoted pipeline\r?$/m],
     [pipes, "$ 'cat file.txt | grep pattern | wc -l'", /^ *1\r?$/m],
     [pipes, `$ 'cat file.txt | grep "error" | wc -l'`, /^ *2\r?$/m],
-    [pipes, `$ 'echo "hello 'world'"'`, /^hello world\r?$/m],
-    [pipes, `$ "echo \\"hello 'world'\\""`, /^hello 'world'\r?$/m],
+    [[pipes, usage], `$ 'echo "hello 'world'"'`, /^hello world\r?$/m],
+    [[pipes, usage], `$ "echo \\"hello 'world'\\""`, /^hello 'world'\r?$/m],
     [pipes, `echo "hello 'world'" | $ cat`, /^hello 'world'\r?$/m],
     [pipes, `$ 'echo "$HOME" | wc -c'`, expectedSize],
     [pipes, 'echo "$HOME" | $ wc -c', expectedSize],
-    [pipes, 'echo "hi" | $ agent', /^fixture agent\nhi$/m],
-    [pipes, `$ 'echo "hi" | agent'`, /^fixture agent\nhi$/m],
+    [[pipes, usage], 'echo "hi" | $ agent', /^fixture agent\nhi$/m],
+    [[pipes, usage], `$ 'echo "hi" | agent'`, /^fixture agent\nhi$/m],
     [
       pipes,
       '$ echo "hi" | agent',
       /^fixture agent\n│ session +[a-f0-9-]+\n[\s\S]*^hi$/m,
     ],
     [
-      pipes,
+      [pipes, usage],
       'echo "Explain this code" | $ agent',
       /^fixture agent\nExplain this code$/m,
     ],
     [
-      pipes,
+      [pipes, usage],
       'cat file.txt | $ processor',
       /^fixture processor\npattern\nerror\nerror again\nreview me$/m,
     ],
@@ -125,7 +136,7 @@ export function verifyPipeExamples({ context, cli, assertReferenceExists }) {
       /^fixture validator\n\{"valid":true\}$/m,
     ],
     [
-      pipes,
+      [pipes, usage],
       'git diff | $ reviewer',
       /^fixture reviewer\ndiff --git a\/file\.txt b\/file\.txt\n[\s\S]*^\+review me$/m,
     ],
@@ -153,6 +164,21 @@ export function verifyPipeExamples({ context, cli, assertReferenceExists }) {
       text.replace('|', '\\|'),
     ]),
   ];
+  const usageCommands = [
+    [`$ 'echo "hello" | wc -c'`, /^ *6\r?$/m],
+    ['$ "echo $HOME | wc -c"', expectedSize],
+    ['$ "echo \\$HOME | wc -c"', expectedSize],
+    ['echo "hello" | $ grep "h"', /^hello\r?$/m],
+    [
+      'git log | $ reviewer',
+      /^fixture reviewer\ncommit [a-f0-9]+\n[\s\S]*^ {4}example baseline$/m,
+    ],
+    ["$ 'cat file.txt | grep pattern'", /^pattern\r?$/m],
+    ['$ echo "hello world"', /^hello world\r?$/m],
+    ['$ echo "$HOME"', /^\/start-example-home\r?$/m],
+    ["$ echo a '&&' echo b", /^a && echo b\r?$/m],
+    [`$ $'echo "hello \\'world\\'"'`, /^hello 'world'\r?$/m],
+  ];
   const documented = readFileSync(join(import.meta.dir, '..', pipes), 'utf8');
   const tested = new Set(commands.map(([, text]) => text));
   for (const [, block] of documented.matchAll(
@@ -164,8 +190,13 @@ export function verifyPipeExamples({ context, cli, assertReferenceExists }) {
       }
     }
   }
-  for (const [file, text, expected, reference = text] of commands) {
-    assertReferenceExists({ file, text: reference });
+  for (const [files, text, expected, reference = text] of [
+    ...commands,
+    ...usageCommands.map(([example, expected]) => [usage, example, expected]),
+  ]) {
+    for (const file of [files].flat()) {
+      assertReferenceExists({ file, text: reference });
+    }
     const result = spawnSync('bash', ['-o', 'pipefail', '-c', text], {
       cwd,
       env,
@@ -177,7 +208,7 @@ export function verifyPipeExamples({ context, cli, assertReferenceExists }) {
     assert.equal(result.status, 0, `${text}\n${result.stderr}`);
     assert.match(result.stdout, expected, text);
   }
-  return commands.length;
+  return commands.length + usageCommands.length;
 }
 
 export function verifyArgumentExamples({
@@ -241,6 +272,8 @@ export function verifyArgumentExamples({
   });
   assert.match(run([quotedScript]), /^hello 'world'\r?$/m);
   const help = run([]);
+  assert.equal(run(['--help']), help);
+  assert.equal(run(['-h']), help);
   for (const example of [
     '--isolated-user -- whoami',
     '--isolated-user --keep-user -- whoami',
