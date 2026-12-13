@@ -74,10 +74,6 @@ import { validateLabel } from './docker-labels.js';
 import { parse, validate } from './docker-runtime-args.js';
 import { parseDeadline } from './execution-deadline.js';
 
-// Debug mode from environment
-const DEBUG =
-  process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
-
 /**
  * Valid isolation environments
  */
@@ -179,35 +175,24 @@ function parseArgs(args) {
     ...launchIdentityOptions.createLaunchIdentityOptionDefaults(),
   };
 
-  let commandArgs = [];
-  let i = 0;
-
-  // Find the separator '--' or detect where command starts
+  // The separator bounds option values. An earlier command word ends wrapper
+  // parsing, so a later separator is part of the child argument vector.
   const separatorIndex = args.indexOf('--');
-
-  if (separatorIndex !== -1) {
-    // Pattern 1: explicit separator
-    const wrapperArgs = args.slice(0, separatorIndex);
-    commandArgs = args.slice(separatorIndex + 1);
-
-    parseWrapperArgs(wrapperArgs, wrapperOptions);
-  } else {
-    // Pattern 2: parse until we hit a non-option argument
-    while (i < args.length) {
-      const arg = args[i];
-
-      if (arg.startsWith('-')) {
-        const consumed = parseOption(args, i, wrapperOptions);
-        if (consumed === 0) {
-          throw new Error(`Unknown wrapper option: ${arg}`);
-        }
-        i += consumed;
-      } else {
-        // Non-option argument, rest is command
-        commandArgs = args.slice(i);
-        break;
-      }
+  const wrapperArgs =
+    separatorIndex === -1 ? args : args.slice(0, separatorIndex);
+  let commandArgs = separatorIndex === -1 ? [] : args.slice(separatorIndex + 1);
+  let i = 0;
+  while (i < wrapperArgs.length) {
+    const arg = wrapperArgs[i];
+    if (!arg.startsWith('-')) {
+      commandArgs = args.slice(i);
+      break;
     }
+    const consumed = parseOption(wrapperArgs, i, wrapperOptions);
+    if (consumed === 0) {
+      throw new Error(`Unknown wrapper option: ${arg}`);
+    }
+    i += consumed;
   }
 
   // Validate options
@@ -220,29 +205,6 @@ function parseArgs(args) {
     command: buildCommandString(commandArgs),
     rawCommand: commandArgs,
   };
-}
-
-/**
- * Parse wrapper arguments
- * @param {string[]} args - Wrapper arguments
- * @param {object} options - Options object to populate
- */
-function parseWrapperArgs(args, options) {
-  let i = 0;
-  while (i < args.length) {
-    const consumed = parseOption(args, i, options);
-    if (consumed === 0) {
-      if (args[i].startsWith('-')) {
-        throw new Error(`Unknown wrapper option: ${args[i]}`);
-      }
-      if (DEBUG) {
-        console.warn(`Unknown wrapper option: ${args[i]}`);
-      }
-      i++;
-    } else {
-      i += consumed;
-    }
-  }
 }
 
 /**

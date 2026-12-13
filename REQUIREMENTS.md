@@ -136,6 +136,9 @@ Support two patterns for passing wrapper options:
 - `$ [wrapper-options] -- [command] [command-options]` (explicit separator)
 - `$ [wrapper-options] command [command-options]` (options before command)
 
+Pass every argument after the command name through to the child, including
+`--` and options whose names match wrapper options.
+
 #### 6.2 Isolation Options
 
 - `--isolated, -i <backend>`: Run command in isolated environment

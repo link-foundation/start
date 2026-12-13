@@ -7,7 +7,7 @@
   "files": {
     "js/src/bin/cli.js": "ec601d0d2e6de465d5d9ec1fc05e8ad69f9aab59 1d37b09759ad142ddaecf42a5dcde3cb17cf1ab9",
     "js/src/lib/args-parser-queries.js": "f610c3f3303621252b7341181b4ba73446c94908 c6a86c0e5c946e2a98f40c223317502589b6dacc",
-    "js/src/lib/args-parser.js": "2d3a7c5b7c7fd6497239c96864065d8c62ed8f3f d220096b5f758b69468e26c864f580635fcc8b4c",
+    "js/src/lib/args-parser.js": "2d3a7c5b7c7fd6497239c96864065d8c62ed8f3f 4f116bbd17f7fd62b78384491281e2ddd9ab68d6",
     "js/src/lib/atomic-write.js": "4ae185e9baea18a433674c41af128860a1460104 9077385671f44a278a2f641596d06fcb87c42be8",
     "js/src/lib/attached-diagnostics.js": "36528a36294982f3f774a656197f3f5de8acbfc5 8775d261d4dee6f14c7197fc7a71f5f730606642",
     "js/src/lib/cgroup-memory.js": "f6ea1885fa5ce3e5547df89b0d980c16998761e4 bea629f1f6535a29fb79a05df50a8be365d38703",
@@ -91,7 +91,7 @@
     "js/src/lib/version-gate.js": "cf65bad90b4dfb8c6a1297ff52bd502a6b297ff1 559a37550fc90b5c2c7e2fb1492a509e1f71460f",
     "js/src/lib/version.js": "38658595701ab65f8a95fa947079c700d47de98f 25f7db20d7cfe206a38f655253b24d1c8214dfb1",
     "js/test/args-parser-control.js": "530472147e72585c689302d95d0634802453f38a ab8b4b197b776b271d24c23f922a3ae2854a6efe",
-    "js/test/args-parser.js": "3882ddbdace055281173ed2c97023749ef5f72fc 7bbff6cb2fff6062e388e59070546fcf767fc622",
+    "js/test/args-parser.js": "3882ddbdace055281173ed2c97023749ef5f72fc 68596c917f6121fa99bcb0a13a5274a1efc47d1a",
     "js/test/cli.js": "f86f71618e035a9b55dc1c74e17b3396d55e974b 38c2f6c5f4c145781dee254ae045a8aa67c5ce1d",
     "js/test/docker-autoremove.js": "fc3ffa09bb09709baad9c805705e7d5b1f3d8149 07b1d497bcef854a795e62f9340220fcfc221e92",
     "js/test/docker-command-handoff.js": "05f68cae6fd820b832419dc5f1f52f7aad5dc540 a074f82da7bd4460a2b7cddd12404bf57b374924",

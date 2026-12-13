@@ -232,6 +232,26 @@
       }
     },
     {
+      "name": "implicit command boundary preserves child options and separator",
+      "argv": ["-i", "(screen)", "echo", "--detached", "--", "a b", ""],
+      "command": "echo --detached -- 'a b' ''",
+      "rawCommand": ["echo", "--detached", "--", "a b", ""],
+      "options": {
+        "isolated": "screen",
+        "detached": false
+      }
+    },
+    {
+      "name": "explicit command boundary preserves the child's separator",
+      "argv": ["-i", "(screen)", "--", "echo", "--detached", "--", "a b", ""],
+      "command": "echo --detached -- 'a b' ''",
+      "rawCommand": ["echo", "--detached", "--", "a b", ""],
+      "options": {
+        "isolated": "screen",
+        "detached": false
+      }
+    },
+    {
       "name": "explicit snapshot refresh",
       "argv": [
         "--resume",

@@ -38,8 +38,6 @@
 //! --resume <uuid-or-session-name>  Restart a stopped detached execution (optionally `-- <command>`)
 //! --resume-all                     Re-attach or reconcile every execution still marked running
 
-use std::env;
-
 use crate::args_parser_queries::{parse_query_option, validate_query_options};
 use crate::docker_recovery_options::{
     parse_docker_recovery_option, validate_docker_recovery_options,
@@ -298,6 +296,8 @@ pub struct ParsedArgs {
 /// Parse command line arguments into wrapper options and command
 pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
     let mut wrapper_options = WrapperOptions::default();
+    // Let the separator bound option values. Once a command begins, pass
+    // everything from that command onward to the child.
     let separator = args.iter().position(|a| a == "--");
     let wrapper_args = &args[..separator.unwrap_or(args.len())];
     let mut command_args = separator.map_or(&[][..], |index| &args[index + 1..]);
@@ -305,25 +305,16 @@ pub fn parse_args(args: &[String]) -> Result<ParsedArgs, String> {
     let mut i = 0;
     while i < wrapper_args.len() {
         let arg = &wrapper_args[i];
-        if separator.is_none() && !arg.starts_with('-') {
-            command_args = &wrapper_args[i..];
+        if !arg.starts_with('-') {
+            command_args = &args[i..];
             break;
         }
-        match parse_option(wrapper_args, i, &mut wrapper_options)? {
-            0 => {
-                if arg.starts_with('-') {
-                    return Err(format!("Unknown wrapper option: {arg}"));
-                }
-                if env::var("START_DEBUG").is_ok_and(|v| v == "1" || v == "true") {
-                    eprintln!("Unknown wrapper option: {arg}");
-                }
-                i += 1;
-            }
-            consumed => {
-                parsed_options.push(&wrapper_args[i..i + consumed]);
-                i += consumed;
-            }
+        let consumed = parse_option(wrapper_args, i, &mut wrapper_options)?;
+        if consumed == 0 {
+            return Err(format!("Unknown wrapper option: {arg}"));
         }
+        parsed_options.push(&wrapper_args[i..i + consumed]);
+        i += consumed;
     }
 
     let (next_isolation_args, nested_docker_env) =
