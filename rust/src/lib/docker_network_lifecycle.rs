@@ -4,7 +4,7 @@ use std::env;
 use std::process::Command;
 
 use crate::docker_cleanup::{docker_command, docker_networks};
-use crate::isolation::IsolationOptions;
+use crate::isolation::{capture_isolation_client, IsolationOptions};
 
 /// Opt-in tracing, off by default: the multi-network attachment sequence
 /// (`docker create` -> `docker network connect` -> `docker start`) previously
@@ -20,33 +20,36 @@ fn debug_log(message: &str) {
     }
 }
 
-fn run_docker_command(args: &[&str], env: &[String]) -> Result<String, String> {
+fn run_docker_command(
+    args: &[&str],
+    env: &[String],
+    use_command_stream: bool,
+) -> Result<String, String> {
     debug_log(&format!("$ docker {}", args.join(" ")));
     let mut command = Command::new(docker_command());
     crate::docker_launch_options::set_client_environment(&mut command, env);
-    let output = command.args(args).output().map_err(|error| {
-        debug_log(&format!("spawn failed: {error}"));
-        error.to_string()
-    })?;
+    let output =
+        capture_isolation_client(command.args(args), use_command_stream).map_err(|error| {
+            debug_log(&format!("spawn failed: {error}"));
+            error.to_string()
+        })?;
+    let stdout = output.stdout.trim();
+    let stderr = output.stderr.trim();
     if is_debug() {
         debug_log(&format!(
-            "exit={} stdout={:?} stderr={:?}",
-            output.status,
-            String::from_utf8_lossy(&output.stdout).trim(),
-            String::from_utf8_lossy(&output.stderr).trim()
+            "exit={} stdout={stdout:?} stderr={stderr:?}",
+            output.code
         ));
     }
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());
+    if output.code == 0 {
+        return Ok(stdout.to_string());
     }
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     Err(if !stderr.is_empty() {
-        stderr
+        stderr.to_string()
     } else if !stdout.is_empty() {
-        stdout
+        stdout.to_string()
     } else {
-        format!("docker {} exited with {}", args[0], output.status)
+        format!("docker {} exited with code {}", args[0], output.code)
     })
 }
 
@@ -64,7 +67,11 @@ fn connect_additional_networks(
         }
     ));
     for network in networks {
-        run_docker_command(&["network", "connect", network, container_name], &[])?;
+        run_docker_command(
+            &["network", "connect", network, container_name],
+            &[],
+            options.use_command_stream,
+        )?;
     }
     Ok(())
 }
@@ -74,7 +81,7 @@ pub(crate) fn create_and_connect(
     container_name: &str,
     options: &IsolationOptions,
 ) -> Result<String, String> {
-    let container_id = run_docker_command(create_args, &options.env)?;
+    let container_id = run_docker_command(create_args, &options.env, options.use_command_stream)?;
     connect_additional_networks(container_name, options)?;
     Ok(container_id)
 }
@@ -84,7 +91,7 @@ pub(crate) fn connect_and_start(
     options: &IsolationOptions,
 ) -> Result<(), String> {
     connect_additional_networks(container_name, options)?;
-    run_docker_command(&["start", container_name], &[])?;
+    run_docker_command(&["start", container_name], &[], options.use_command_stream)?;
     Ok(())
 }
 

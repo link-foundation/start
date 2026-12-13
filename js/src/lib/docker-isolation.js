@@ -220,8 +220,10 @@ async function runInDocker(command, options = {}) {
 
       if (needsNetworkSetup) {
         try {
-          connectAdditionalDockerNetworks(containerName, options);
-          runDockerCommand(['start', containerName]);
+          await connectAdditionalDockerNetworks(containerName, options);
+          await runDockerCommand(['start', containerName], {
+            useCommandStream: options.useCommandStream,
+          });
         } catch (error) {
           if (!containerExistedBeforeLaunch) {
             removeDockerContainer(containerName, options.logPath);
@@ -311,10 +313,13 @@ async function runInDocker(command, options = {}) {
       let createdId;
       if (needsCreate) {
         try {
-          createdId = runDockerCommand(dockerArgs, dockerEnv);
+          createdId = await runDockerCommand(dockerArgs, {
+            env: dockerEnv,
+            useCommandStream: options.useCommandStream,
+          });
           launchEnvironment.cleanup();
           if (needsNetworkSetup) {
-            connectAdditionalDockerNetworks(containerName, options);
+            await connectAdditionalDockerNetworks(containerName, options);
           }
         } catch (error) {
           if (!containerExistedBeforeLaunch) {

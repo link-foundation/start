@@ -57,7 +57,7 @@ fn prepare_stream_client(
     Ok(Some((runtime, runner)))
 }
 
-pub(super) fn capture_isolation_client(
+pub(crate) fn capture_isolation_client(
     command: &mut Command,
     use_command_stream: bool,
 ) -> io::Result<CommandResult> {

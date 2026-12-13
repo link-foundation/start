@@ -15,6 +15,7 @@ use crate::args_parser::generate_session_name;
 pub use crate::docker_cleanup::build_docker_runtime_args;
 use crate::docker_launch_options::{nested_environment, NESTED_DOCKER_ENV};
 use crate::exit_reason::child_status_code;
+pub(crate) use isolation_shell::capture_isolation_client;
 use isolation_shell::run_isolation_client;
 /// Result of an isolation run
 #[derive(Debug, Default, Clone)]

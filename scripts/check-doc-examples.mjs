@@ -16,7 +16,10 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { verifyHardenedDockerExample } from './doc-example-docker.mjs';
+import {
+  verifyDockerRuntime,
+  verifyHardenedDockerExample,
+} from './doc-example-docker.mjs';
 import {
   waitForOutput,
   withAttachedTerminal,
@@ -731,86 +734,6 @@ async function verifyExecutionControls(implementation, context) {
   }
 }
 
-function verifyDockerRuntime(implementation, context, run) {
-  for (const reference of manifest.dockerRuntimeReferences) {
-    assertReferenceExists(reference);
-  }
-  const name = `${basename(context.cwd)}-sidecar`.toLowerCase();
-  const network = `${name}-net`;
-  const docker = (argv) =>
-    spawnSync('docker', argv, { ...context, encoding: 'utf8' });
-  const execute = (argv) =>
-    checkedStdout(docker(argv), `docker ${argv.join(' ')}`).trim();
-  execute(['network', 'create', '--internal', network]);
-  try {
-    run([
-      '-i',
-      'docker',
-      '--init',
-      '-d',
-      '--session',
-      name,
-      '--image',
-      'alpine:3.23',
-      '--network',
-      network,
-      '--network-alias',
-      'sidecar',
-      '--label',
-      'task.tool=codex',
-      '--label',
-      'task.url=https://github.com/o/r/issues/1',
-      '--',
-      'sleep',
-      '30',
-    ]);
-    assert.equal(
-      execute(['inspect', '-f', '{{.HostConfig.Init}}', name]),
-      'true'
-    );
-    assert.equal(execute(['exec', name, 'cat', '/proc/1/comm']), 'docker-init');
-    assert.equal(
-      execute(['inspect', '-f', '{{index .Config.Labels "task.url"}}', name]),
-      'https://github.com/o/r/issues/1'
-    );
-    assert.ok(
-      execute([
-        'ps',
-        '--filter',
-        'label=task.tool=codex',
-        '--format',
-        '{{.Names}}',
-      ])
-        .split('\n')
-        .includes(name)
-    );
-    assert.match(
-      run([
-        '--isolated',
-        'docker',
-        '--image',
-        'alpine:3.23',
-        '--network',
-        'bridge',
-        '--network',
-        network,
-        '--',
-        'ping',
-        '-c',
-        '1',
-        'sidecar',
-      ]),
-      /1 packets transmitted, 1 packets received, 0% packet loss/
-    );
-    console.log(
-      `${implementation}: verified documented Docker labels, init, and private sidecar routing`
-    );
-  } finally {
-    docker(['rm', '-f', name]);
-    docker(['network', 'rm', network]);
-  }
-}
-
 async function verifyParseOnly(example) {
   if (!example.parseOnly) {
     return;
@@ -877,7 +800,15 @@ for (const implementation of implementations) {
       await verifyExecutionControls(implementation, context);
     }
     if (args.includes('--docker-runtime')) {
-      verifyDockerRuntime(implementation, context, run);
+      for (const reference of manifest.dockerRuntimeReferences) {
+        assertReferenceExists(reference);
+      }
+      verifyDockerRuntime({
+        implementation,
+        context,
+        run,
+        cli: commandForImplementation(implementation),
+      });
       verifyHardenedDockerExample({
         implementation,
         context,
