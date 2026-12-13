@@ -36,7 +36,11 @@ the per-agent wall-clock budget elapses (24 hours by default; there is no round
 cap, so a long multi-step task is never cut off by an arbitrary count). Every
 round, planned call, and executed result is logged byte-exact, and the CLI
 reports the client-side execution record — the truth about what actually ran —
-independent of the target's narrative.
+independent of the target's narrative. The command succeeds when the final agent
+authority settles: an ok receipt with a final answer instead of an exhausted
+time budget, and either no tool calls at all or at least one successful call.
+Exploratory tool failures inside the authority's run are dataset backlog, not
+command failures — the corrector recovers from them.
 
 Agent targets are opt-in (`agentTargets` / `START_NL_AGENT_TARGETS`); the shared
 golden contract pins the plain question-answering request shape, so the default

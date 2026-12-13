@@ -15,7 +15,11 @@ the task with the agentic tool set advertised: the target plans tool calls
 in the working directory and feeds back until the target stops planning, so
 `$ <task>` does the work, not just describes it. Every round and every
 executed call is logged byte-exact, and the CLI reports the client-side
-execution record. The request timeout for both targets is raised from 30 s to
+execution record. The command succeeds when the final agent authority settles:
+an ok receipt with a final answer instead of an exhausted time budget, and
+either no tool calls at all or at least one successful call — exploratory
+failures inside the authority's run are dataset backlog, not command failures.
+The request timeout for both targets is raised from 30 s to
 5 minutes (300000 ms), configurable via `START_NL_TIMEOUT_MS` / `timeoutMs`,
 so complex agentic tasks can finish.
 

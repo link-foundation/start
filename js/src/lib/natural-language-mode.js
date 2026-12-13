@@ -40,10 +40,9 @@ const SLUG_BYTE_LIMIT = 255;
 const TRUNCATION_MARKER = '-_-';
 
 // Agentic execution bounds. The plan-execute-feed loop is bounded only by the
-// per-agent wall-clock budget (DEFAULT_AGENT_TIME_BUDGET_MS, 24h by default):
-// a confused planner cannot spin forever, but a long multi-step task is never
-// cut off by an arbitrary round count. The command timeout and output cap keep
-// each executed step bounded and the logs readable.
+// per-agent wall-clock budget (DEFAULT_AGENT_TIME_BUDGET_MS, 24h by default);
+// a confused planner cannot spin forever. The command timeout and output cap
+// keep each executed step bounded and the logs readable.
 const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
 const MAX_TOOL_OUTPUT_BYTES = 256 * 1024;
 
@@ -423,10 +422,9 @@ function executeToolCall(
     let result;
     try {
       // Natural-language mode exists to run the shell command the agent planned
-      // from the user's own request; executing it is the feature's explicit
-      // purpose, so the shell is intentional, not an injection vulnerability.
-      // The command is never interpolated into a larger script — it is the whole
-      // argv passed to a fixed `/bin/sh -c`, bounded by a timeout and a cwd.
+      // from the user's own request, so the shell is intentional: the command
+      // is never interpolated into a larger script — it is the whole argv passed
+      // to a fixed `/bin/sh -c`, bounded by a timeout and a cwd.
       // codeql[js/command-line-injection]
       result = spawnSync('/bin/sh', ['-c', command], {
         cwd,
@@ -589,7 +587,7 @@ function assistantMessageOf(body) {
  * @param {number} [options.timeBudgetMs] - Per-agent wall-clock budget for the loop
  * @param {string} [options.cwd] - Working directory tool calls run in
  * @param {Function} [options.note] - Progress note sink
- * @returns {Promise<object>} {receipt, rounds, executed}
+ * @returns {Promise<object>} {receipt, rounds, executed, settled}
  */
 async function runAgentTarget(baseUrl, target, request, options = {}) {
   const {
@@ -602,9 +600,10 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   const messages = [{ role: 'user', content: request }];
   const rounds = [];
   const executed = [];
-  // The loop always runs at least once and assigns receipt before it is read,
-  // so no initializer is needed.
+  // The loop always runs at least once and assigns receipt before it is read.
   let receipt;
+  // Settled: ok receipt with no tool calls; else unsettled.
+  let settled = false;
   const startedAt = Date.now();
   let roundNumber = 0;
   for (;;) {
@@ -629,6 +628,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     };
     rounds.push(round);
     if (!receipt.ok || calls.length === 0) {
+      settled = receipt.ok && calls.length === 0;
       break;
     }
     messages.push({
@@ -686,7 +686,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       content: continuationNudge(target, request),
     });
   }
-  return { receipt, rounds, executed };
+  return { receipt, rounds, executed, settled };
 }
 
 /**
@@ -941,6 +941,7 @@ async function runNaturalLanguageMode(options) {
         error: receipt.error,
         text: responseText(receipt.body),
         ranAsAgent: Boolean(receipt.agent),
+        settled: receipt.agent?.settled ?? false,
         executed: receipt.agent?.executed ?? [],
       });
     } catch (error) {
@@ -948,20 +949,20 @@ async function runNaturalLanguageMode(options) {
     }
   }
 
-  // Corrector semantics: targets run in configured order (Formal AI first,
-  // then Qwen), and the last target that ran as an agent is the final
-  // authority — it sees the workspace the earlier targets left and corrects or
-  // completes the work. The command succeeds when the final authority
-  // succeeded: its receipt is ok and every tool call it executed succeeded.
-  // Earlier targets' failures are logged receipts — the dataset backlog — not
-  // command failures, because the corrector exists precisely for them. When
-  // no agent target ran (endpoints unconfigured, or plain targets only), the
-  // established contract holds: target-level errors are logged receipts, and
-  // only rejected targets or failed tool calls fail the command.
+  // Corrector semantics: targets run in configured order and the last agent
+  // target is the final authority. It succeeds when settled: an ok receipt
+  // with a final answer (not an exhausted budget), and either no tool calls
+  // or at least one successful one. Exploratory and earlier-target failures
+  // are dataset backlog, not command failures. With no agent target, the
+  // established contract holds: only rejected targets or failed tool calls
+  // fail the command.
   const authority = [...results].reverse().find((result) => result.ranAsAgent);
   const executed = results.flatMap((result) => result.executed ?? []);
+  const authorityWorked =
+    (authority?.executed ?? []).length === 0 ||
+    (authority?.executed ?? []).some((entry) => entry.ok);
   const succeeded = authority
-    ? authority.ok && (authority.executed ?? []).every((entry) => entry.ok)
+    ? authority.ok && authority.settled === true && authorityWorked
     : failures === 0 && executed.every((entry) => entry.ok);
 
   return {

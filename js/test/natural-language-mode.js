@@ -712,6 +712,55 @@ describe('natural-language-mode agent target integration', () => {
     fs.rmSync(logDir, { recursive: true, force: true });
   });
 
+  it('a settled authority that recovers from exploratory failures succeeds', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    // Qwen (the corrector) fails an exploratory read, retries with a write
+    // that succeeds, then settles. The earlier failure is dataset backlog —
+    // the command succeeds because the authority settled with sound work.
+    globalThis.fetch = async (url, init) => {
+      const payload = JSON.parse(init.body);
+      if (payload.model === 'formal-ai') {
+        return payload.messages.length === 1
+          ? toolCallRound('f1', 'read_file', { path: 'absent.txt' })
+          : stopRound('formal-ai could not read absent.txt');
+      }
+      if (payload.messages.length === 1) {
+        return toolCallRound('q1', 'read_file', { path: 'absent.txt' });
+      }
+      if (payload.messages.length === 4) {
+        return toolCallRound('q2', 'write_file', {
+          path: 'note.txt',
+          content: 'ran',
+        });
+      }
+      return stopRound('wrote note.txt');
+    };
+    const config = {
+      enabled: true,
+      targets: ['formal-ai', 'qwen'],
+      agentTargets: ['formal-ai', 'qwen'],
+      logDir,
+      formalAiBaseUrl: 'http://formal-ai.test/v1',
+      qwenBaseUrl: 'http://qwen.test/v1',
+      timeoutMs: 5000,
+    };
+    const summary = await runNaturalLanguageMode({
+      request: 'write note.txt',
+      config,
+      cwd: tmp,
+    });
+    expect(summary.authority).toBe('qwen');
+    expect(summary.succeeded).toBe(true);
+    const qwen = summary.results.find((result) => result.target === 'qwen');
+    expect(qwen.settled).toBe(true);
+    expect(qwen.executed.some((entry) => !entry.ok)).toBe(true);
+    expect(qwen.executed.some((entry) => entry.ok)).toBe(true);
+    expect(fs.readFileSync(path.join(tmp, 'note.txt'), 'utf8')).toBe('ran');
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(logDir, { recursive: true, force: true });
+  });
+
   it('the final agent authority failing fails the command', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
