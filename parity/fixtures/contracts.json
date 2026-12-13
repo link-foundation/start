@@ -94,6 +94,8 @@
         "--isolated",
         "(docker)",
         "--image=(\"registry.example:5000/image:tag\")",
+        "--init",
+        "--keep-container-on-fail",
         "--",
         "echo",
         "hello"
@@ -102,7 +104,9 @@
       "rawCommand": ["echo", "hello"],
       "options": {
         "isolated": "docker",
-        "image": "registry.example:5000/image:tag"
+        "image": "registry.example:5000/image:tag",
+        "init": true,
+        "keepContainerOnFail": true
       }
     },
     {

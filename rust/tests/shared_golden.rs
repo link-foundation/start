@@ -106,7 +106,8 @@ fn cli_parsing_matches_shared_goldens() {
             "forceSnapshot": options.snapshot.force,
             "removeOriginal": options.remove_original, "cleanup": options.cleanup,
             "cleanupDryRun": options.cleanup_dry_run, "cleanupTarget": options.cleanup_target,
-            "init": options.init, "useFormalAi": options.use_formal_ai, "shadow": options.shadow,
+            "init": options.init, "keepContainerOnFail": options.keep_container_on_fail,
+            "useFormalAi": options.use_formal_ai, "shadow": options.shadow,
             "stop": options.stop, "stopTimeout": options.stop_timeout,
             "timeoutMs": options.timeout_ms, "env": options.env});
         if let Some(launch) = json!(options.docker_launch).as_object() {

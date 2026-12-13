@@ -825,7 +825,8 @@
           "js/test/command-builder-docker-cleanup.js",
           "js/test/regression-230.js",
           "js/test/regression-265.js",
-          "js/test/regression-281.js"
+          "js/test/regression-281.js",
+          "js/test/shared-golden.js"
         ]
       },
       "rust": {
@@ -836,7 +837,8 @@
         "tests": [
           "rust/tests/cleanup.rs",
           "rust/tests/regression_230.rs",
-          "rust/tests/regression_265.rs"
+          "rust/tests/regression_265.rs",
+          "rust/tests/shared_golden.rs"
         ]
       },
       "manualRust": [
