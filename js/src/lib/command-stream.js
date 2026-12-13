@@ -33,6 +33,17 @@ async function getCommandStream() {
   return commandStream;
 }
 
+function canUseCommandStream(useCommandStream) {
+  const trace = process.env.COMMAND_STREAM_TRACE;
+  // The library traces constructor options before applying trace: false.
+  // Isolation arguments and environment can contain private values.
+  return (
+    useCommandStream &&
+    (trace === 'false' ||
+      (trace !== 'true' && process.env.COMMAND_STREAM_VERBOSE !== 'true'))
+  );
+}
+
 /** Launch an isolation client with its exact argument vector. */
 async function launchIsolationClient(
   file,
@@ -44,7 +55,7 @@ async function launchIsolationClient(
     stdin = interactive ? 'inherit' : 'ignore',
   } = {}
 ) {
-  if (!useCommandStream) {
+  if (!canUseCommandStream(useCommandStream)) {
     if (interactive) {
       return new Promise((resolve, reject) => {
         const child = spawn(file, args, { env, stdio: 'inherit' });
@@ -75,6 +86,7 @@ async function launchIsolationClient(
     stderr: 'inherit',
     mirror: false,
     capture: false,
+    trace: false,
   };
   // The asynchronous command-stream launcher checks all three descriptors
   // for a terminal. The synchronous exact-argv path can inherit redirected
@@ -90,6 +102,32 @@ async function launchIsolationClient(
       ? command(file, ...args).sync(options)
       : await exec(file, args, options);
   return resolveChildExitCode(result.code);
+}
+
+async function captureIsolationClient(file, args, { env, useCommandStream }) {
+  if (!canUseCommandStream(useCommandStream)) {
+    return spawnSync(file, args, {
+      env,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  }
+  const { exec } = await getCommandStream();
+  if (DEBUG) {
+    console.error(`[command-stream] Launching ${file}`);
+  }
+  const result = await exec(file, args, {
+    env,
+    stdin: 'ignore',
+    mirror: false,
+    capture: true,
+    trace: false,
+  });
+  return {
+    status: resolveChildExitCode(result.code),
+    stdout: outputText(result.stdout),
+    stderr: outputText(result.stderr),
+  };
 }
 
 /** Execute inside a caller-owned PTY, with the three terminal FDs inherited. */
@@ -339,6 +377,7 @@ async function runWithHandlers(command, handlers = {}, options = {}) {
 export {
   getCommandStream,
   launchIsolationClient,
+  captureIsolationClient,
   multiplexerTerminalArgs,
   outputText,
   execCommand,

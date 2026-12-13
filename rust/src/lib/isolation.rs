@@ -656,7 +656,7 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
         add_ssh_environment(&mut ssh, options);
         ssh.args(&ssh_args);
         let status = if options.use_command_stream {
-            run_isolation_client(&ssh, false, command_stream::StdinOption::Inherit)
+            run_isolation_client(&mut ssh, false, command_stream::StdinOption::Inherit)
         } else {
             ssh.status().map(child_status_code)
         };
@@ -708,7 +708,7 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
         }
         ssh.args(["--", &endpoint, &remote]);
         let status = if options.use_command_stream && !interactive {
-            run_isolation_client(&ssh, false, command_stream::StdinOption::Inherit)
+            run_isolation_client(&mut ssh, false, command_stream::StdinOption::Inherit)
         } else {
             crate::interactive_terminal::run(&mut ssh, options.log_path.as_deref(), None)
                 .map(child_status_code)

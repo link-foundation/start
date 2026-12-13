@@ -575,18 +575,19 @@ fn docker_resume_reloads_environment_and_keeps_hardening() {
     let env_file = home.0.path().join("worker.env");
     std::fs::write(&env_file, "FROM_FILE=first-file\n").unwrap();
     let launched = home.cli_env(&[
-        "-i", "docker", "-d", "--keep-container", "--image", IMAGE, "--session", &name.0,
+        "--use-command-stream", "-i", "docker", "-d", "--keep-container", "--image", IMAGE, "--session", &name.0,
         "--hardened", "--cap-add", "CHOWN", "--pids-limit", "32", "--docker-user", "12345:12345",
         "--env", "FROM_HOST", "--env", "INLINE=one=draft", "--env", "PATH=/usr/bin:/bin",
         "--env", "start.test-with-dash=docker-compatible",
         "--env-file", env_file.to_str().unwrap(), "--",
         r#"test "$(id -u)" = 12345 && touch /tmp/probe && ! touch /probe && printf "%s:%s:%s\n" "$FROM_HOST" "$INLINE" "$FROM_FILE""#,
-    ], &[("FROM_HOST", "first-host")]);
+    ], &[("FROM_HOST", "first-host"), ("START_DEBUG", "1"), ("COMMAND_STREAM_TRACE", "false")]);
     assert!(
         launched.status.success(),
         "{}",
         String::from_utf8_lossy(&launched.stderr)
     );
+    assert!(String::from_utf8_lossy(&launched.stderr).contains("[command-stream] Launching docker"));
     assert_eq!(docker(&["wait", &name.0]).1, "0");
     assert!(docker(&["inspect", "-f", "{{json .Config.Env}}", &name.0])
         .1

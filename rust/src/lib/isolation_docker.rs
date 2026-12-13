@@ -141,11 +141,14 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
 
         let mut launch = Command::new(crate::docker_cleanup::docker_command());
         crate::docker_launch_options::set_client_environment(&mut launch, &launch_options.env);
-        let output = launch.args(&args).output();
+        let output = isolation_shell::capture_isolation_client(
+            launch.args(&args),
+            options.use_command_stream,
+        );
         drop(env_file);
         match output {
-            Ok(output) if output.status.success() => {
-                let container_id = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            Ok(output) if output.code == 0 => {
+                let container_id = output.stdout.trim().to_owned();
 
                 if needs_network_setup {
                     let setup_result = connect_and_start(&container_name, options);
@@ -217,7 +220,7 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
                 }
             }
             Ok(output) => {
-                let stderr = String::from_utf8_lossy(&output.stderr);
+                let stderr = output.stderr;
                 if !container_existed_before_launch
                     && crate::docker_cleanup::read_docker_container_status(&container_name)
                         .as_deref()

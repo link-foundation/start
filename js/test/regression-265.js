@@ -500,6 +500,7 @@ describe('Docker hardening, environment and deadlines', () => {
       try {
         const launched = cli(
           [
+            '--use-command-stream',
             '-i',
             'docker',
             '-d',
@@ -529,9 +530,14 @@ describe('Docker hardening, environment and deadlines', () => {
             'test "$(id -u)" = 12345 && touch /tmp/probe && ! touch /probe && printf "%s:%s:%s\\n" "$FROM_HOST" "$INLINE" "$FROM_FILE"',
           ],
           root,
-          { FROM_HOST: 'first-host' }
+          {
+            FROM_HOST: 'first-host',
+            START_DEBUG: '1',
+            COMMAND_STREAM_TRACE: 'false',
+          }
         );
         expect(launched.status).toBe(0);
+        expect(launched.stderr).toContain('[command-stream] Launching docker');
         expect(docker('wait', name).out).toBe('0');
         expect(
           docker('inspect', '-f', '{{json .Config.Env}}', name).out

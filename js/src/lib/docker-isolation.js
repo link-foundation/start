@@ -1,7 +1,7 @@
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { buildRecoverySelectorArgs } from './execution-recovery.js';
 import { generateSessionName } from './args-parser.js';
+import { captureIsolationClient } from './command-stream.js';
 import {
   buildDockerRuntimeArgs,
   dockerClientEnv,
@@ -193,10 +193,9 @@ async function runInDocker(command, options = {}) {
         console.log(`[DEBUG] docker cleanup policy: ${cleanupPolicy}`);
       }
 
-      const dockerResult = spawnSync('docker', dockerArgs, {
+      const dockerResult = await captureIsolationClient('docker', dockerArgs, {
         env: dockerEnv,
-        encoding: 'utf8',
-        stdio: ['pipe', 'pipe', 'pipe'],
+        useCommandStream: options.useCommandStream,
       });
 
       launchEnvironment.cleanup();

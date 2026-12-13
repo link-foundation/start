@@ -5,14 +5,45 @@ use std::io;
 use std::process::{Command, Stdio};
 
 use super::{is_debug, IsolationOptions};
+use crate::exit_reason::child_status_code;
+use command_stream::{CommandResult, ProcessRunner, RunOptions, StdinOption};
 
 const SHELL_NAMES: [&str; 8] = ["bash", "zsh", "sh", "fish", "ksh", "csh", "tcsh", "dash"];
 
-pub(super) fn run_isolation_client(
+fn prepare_stream_client(
     command: &Command,
-    quiet: bool,
-    stdin: command_stream::StdinOption,
-) -> io::Result<i32> {
+    capture: bool,
+    stdin: StdinOption,
+) -> io::Result<Option<(tokio::runtime::Runtime, ProcessRunner)>> {
+    if command_stream::trace::is_trace_enabled() {
+        return Ok(None);
+    }
+    let mut options = RunOptions {
+        mirror: false,
+        capture,
+        interactive: matches!(stdin, StdinOption::Inherit),
+        stdin,
+        cwd: command.get_current_dir().map(std::path::Path::to_path_buf),
+        trace: false,
+        ..Default::default()
+    };
+    for (name, value) in command.get_envs() {
+        let Some(name) = name.to_str() else {
+            return Ok(None);
+        };
+        match value {
+            Some(value) => {
+                let Some(value) = value.to_str() else {
+                    return Ok(None);
+                };
+                options
+                    .env
+                    .get_or_insert_with(Default::default)
+                    .insert(name.to_owned(), value.to_owned());
+            }
+            None => options.env_remove.push(name.to_owned()),
+        }
+    }
     if is_debug() {
         eprintln!(
             "[command-stream] Launching {}",
@@ -22,27 +53,41 @@ pub(super) fn run_isolation_client(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .build()?;
+    let runner = ProcessRunner::from_argv(command.get_program(), command.get_args(), options);
+    Ok(Some((runtime, runner)))
+}
+
+pub(super) fn capture_isolation_client(
+    command: &mut Command,
+    use_command_stream: bool,
+) -> io::Result<CommandResult> {
+    if use_command_stream {
+        if let Some((runtime, mut runner)) =
+            prepare_stream_client(command, true, StdinOption::Null)?
+        {
+            return runtime.block_on(runner.run()).map_err(io::Error::other);
+        }
+    }
+    let output = command.output()?;
+    Ok(CommandResult::new(
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+        child_status_code(output.status),
+    ))
+}
+
+pub(super) fn run_isolation_client(
+    command: &mut Command,
+    quiet: bool,
+    stdin: StdinOption,
+) -> io::Result<i32> {
+    let Some((runtime, mut runner)) = prepare_stream_client(command, quiet, stdin)? else {
+        if quiet {
+            command.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+        return command.status().map(child_status_code);
+    };
     runtime.block_on(async {
-        let env = command
-            .get_envs()
-            .filter_map(|(name, value)| {
-                Some((name.to_str()?.to_owned(), value?.to_str()?.to_owned()))
-            })
-            .collect();
-        let options = command_stream::RunOptions {
-            mirror: false,
-            capture: quiet,
-            interactive: matches!(stdin, command_stream::StdinOption::Inherit),
-            stdin,
-            env: Some(env),
-            trace: false,
-            ..Default::default()
-        };
-        let mut runner = command_stream::ProcessRunner::from_argv(
-            command.get_program(),
-            command.get_args(),
-            options,
-        );
         if quiet {
             return runner
                 .run()
@@ -55,11 +100,7 @@ pub(super) fn run_isolation_client(
         let mut child = runner
             .child()
             .ok_or_else(|| io::Error::other("command-stream did not start a child"))?;
-        child
-            .native_mut()
-            .wait()
-            .await
-            .map(crate::exit_reason::child_status_code)
+        child.native_mut().wait().await.map(child_status_code)
     })
 }
 
