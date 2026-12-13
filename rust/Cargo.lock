@@ -143,9 +143,9 @@ dependencies = [
 
 [[package]]
 name = "command-stream"
-version = "2.3.0"
+version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "624a5c476b2f74025624b966522dce2c31b78c574dd1842cd2fe0f1344b0d18e"
+checksum = "0bd2af30a0a1a913db48020903e2cbfe0980813227cbf632a90aeb324730733e"
 dependencies = [
  "async-trait",
  "font8x8",

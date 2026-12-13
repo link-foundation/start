@@ -22,7 +22,7 @@ path = "src/lib/mod.rs"
 base64 = "0.23.1"
 sha1 = "0.11.0"
 chrono = "0.4.46"
-command-stream = { version = "2.3.0", default-features = false }
+command-stream = { version = "3.0.0", default-features = false }
 dirs = "7.0.0"
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
