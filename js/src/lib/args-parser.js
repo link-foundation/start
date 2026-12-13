@@ -928,7 +928,10 @@ function validateFormalAi(options) {
  */
 function generateSessionName(prefix = 'start') {
   const timestamp = Date.now();
-  const random = Math.random().toString(36).substring(2, 8);
+  const random = crypto
+    .randomInt(36 ** 6)
+    .toString(36)
+    .padStart(6, '0');
   return `${prefix}-${timestamp}-${random}`;
 }
 

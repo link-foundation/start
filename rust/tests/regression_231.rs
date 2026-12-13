@@ -238,8 +238,7 @@ fn parses_alias_and_rename_with_their_two_arguments() {
         .unwrap();
     assert!(
         combined.contains("--alias, or --rename in the same invocation"),
-        "{}",
-        combined
+        "Expected a conflict between aliasing and status"
     );
 }
 

@@ -1,6 +1,7 @@
 /** Log utility functions for isolation runners */
 
 import { spawn } from 'node:child_process';
+import { randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,7 +38,9 @@ function getTimestamp() {
  */
 function generateLogFilename(environment) {
   const timestamp = Date.now();
-  const random = Math.random().toString(36).substring(2, 8);
+  const random = randomInt(36 ** 6)
+    .toString(36)
+    .padStart(6, '0');
   return `start-command-${environment}-${timestamp}-${random}.log`;
 }
 

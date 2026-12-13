@@ -7,6 +7,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
+import { generateSessionName } from '../src/lib/args-parser.js';
 import {
   getTimestamp,
   generateLogFilename,
@@ -67,6 +68,15 @@ describe('isolation-log-utils', () => {
       const f2 = generateLogFilename('screen');
       // Due to random component, should be different
       assert.notStrictEqual(f1, f2);
+    });
+
+    it('does not use Math.random for session names or log filenames', (t) => {
+      t.mock.method(Math, 'random', () => 0);
+      assert.match(generateSessionName('screen'), /^screen-\d+-[a-z0-9]{6}$/);
+      assert.match(
+        generateLogFilename('screen'),
+        /^start-command-screen-\d+-[a-z0-9]{6}\.log$/
+      );
     });
 
     it('should handle different environment names', () => {

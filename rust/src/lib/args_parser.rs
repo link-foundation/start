@@ -928,41 +928,18 @@ pub fn validate_options(options: &mut WrapperOptions) -> Result<(), String> {
 
 /// Generate a unique session name
 pub fn generate_session_name(prefix: Option<&str>) -> String {
-    use std::cell::RefCell;
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    thread_local! {
-        static STATE: RefCell<u64> = RefCell::new(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos() as u64
-        );
-    }
-
-    fn next_random() -> u64 {
-        STATE.with(|state| {
-            let mut s = state.borrow_mut();
-            *s ^= *s << 13;
-            *s ^= *s >> 7;
-            *s ^= *s << 17;
-            *s
-        })
-    }
-
     let prefix = prefix.unwrap_or("start");
     let timestamp = chrono::Utc::now().timestamp_millis();
-    let random: String = (0..6)
-        .map(|_| {
-            let idx = (next_random() % 36) as u8;
-            if idx < 10 {
-                (b'0' + idx) as char
-            } else {
-                (b'a' + idx - 10) as char
-            }
-        })
-        .collect();
-    format!("{}-{}-{}", prefix, timestamp, random)
+    let alphabet = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    // The first 48 bits of a v4 UUID are random and exclude its version and variant.
+    let mut random = uuid::Uuid::new_v4().as_u128() >> 80;
+    let mut suffix = ['0'; 6];
+    for digit in suffix.iter_mut().rev() {
+        *digit = alphabet[(random % 36) as usize] as char;
+        random /= 36;
+    }
+    let suffix: String = suffix.into_iter().collect();
+    format!("{prefix}-{timestamp}-{suffix}")
 }
 
 /// Check if any isolation options are present

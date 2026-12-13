@@ -44,25 +44,8 @@ pub fn get_timestamp() -> String {
 
 /// Generate unique log filename
 pub fn generate_log_filename(environment: &str) -> String {
-    let timestamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis();
-    let random: String = (0..6)
-        .map(|_| {
-            let idx = (std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-                % 36) as u8;
-            if idx < 10 {
-                (b'0' + idx) as char
-            } else {
-                (b'a' + idx - 10) as char
-            }
-        })
-        .collect();
-    format!("start-command-{}-{}-{}.log", environment, timestamp, random)
+    let name = crate::args_parser::generate_session_name(Some(environment));
+    format!("start-command-{name}.log")
 }
 
 /// Root directory for start-command temporary files.

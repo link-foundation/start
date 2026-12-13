@@ -2279,6 +2279,7 @@
         "tests": [
           "js/test/status-query.js",
           "js/test/session-probe.js",
+          "js/test/isolation-log-utils.js",
           "js/test/exit-reason.js",
           "js/test/regression-209.js",
           "js/test/regression-225.js",
