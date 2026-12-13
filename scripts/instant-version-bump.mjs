@@ -14,6 +14,7 @@
 
 import { readFileSync, writeFileSync } from 'fs';
 import { loadCommandStream } from './load-command-stream.mjs';
+import { syncNpmLockVersion } from './npm-lock-version.mjs';
 import { checked } from './release-git.mjs';
 
 // Load use-m dynamically
@@ -125,10 +126,7 @@ try {
 
   // Synchronize package-lock.json
   console.log('\nSynchronizing package-lock.json...');
-  await checked(
-    $`npm install --package-lock-only`,
-    'npm install --package-lock-only'
-  );
+  syncNpmLockVersion();
 
   console.log('\n✅ Instant version bump complete');
   console.log(`Version: ${oldVersion} → ${newVersion}`);

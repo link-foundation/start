@@ -102,6 +102,7 @@ fn cli_parsing_matches_shared_goldens() {
             "snapshotDiskWait": seconds(options.snapshot.disk_wait),
             "removeOriginalAfter": seconds(options.snapshot.remove_original_after),
             "snapshotSizeHint": options.snapshot.size_hint, "snapshotPrepare": options.snapshot.prepare,
+            "forceSnapshot": options.snapshot.force,
             "removeOriginal": options.remove_original, "cleanup": options.cleanup,
             "cleanupDryRun": options.cleanup_dry_run, "cleanupTarget": options.cleanup_target,
             "init": options.init, "useFormalAi": options.use_formal_ai,

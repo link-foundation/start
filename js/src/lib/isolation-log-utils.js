@@ -5,6 +5,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { describeExitCode, resolveChildExitCode } = require('./exit-reason');
+const {
+  hasInteractiveTerminal,
+  spawnInteractiveTerminal,
+} = require('./interactive-terminal');
 
 function getTempRoot() {
   return process.env.START_TEMP_ROOT || path.join(os.tmpdir(), 'start-command');
@@ -186,9 +190,16 @@ function wrapCommandWithLogFooter(command, options = {}) {
  */
 function runAsIsolatedUser(cmd, username) {
   return new Promise((resolve) => {
-    const child = spawn('sudo', ['-n', '-u', username, 'sh', '-c', cmd], {
-      stdio: 'inherit',
-    });
+    const args = ['-n', '-u', username, 'sh', '-c', cmd];
+    let child;
+    try {
+      child = hasInteractiveTerminal()
+        ? spawnInteractiveTerminal('sudo', args)
+        : spawn('sudo', args, { stdio: 'inherit' });
+    } catch (error) {
+      resolve({ success: false, message: error.message, exitCode: 1 });
+      return;
+    }
 
     child.on('exit', (code, signal) => {
       const exitCode = resolveChildExitCode(code, signal);

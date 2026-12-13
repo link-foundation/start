@@ -89,6 +89,7 @@ pub fn run_screen_with_log_capture(
     managed_completion: bool,
 ) -> IsolationResult {
     let (shell, shell_arg) = get_shell();
+    let interactive = crate::interactive_terminal::available();
     let screen_temp_dir = get_temp_dir(&["isolation", "screen"]);
     let log_file = log_path
         .map(|p| p.to_path_buf())
@@ -108,19 +109,18 @@ pub fn run_screen_with_log_capture(
     let effective_command = wrap_command_with_user(command, user);
 
     // Check if command is an interactive shell (bare shell invocation)
-    let is_bare_shell = command.trim() == "bash"
-        || command.trim() == "zsh"
-        || command.trim() == "sh"
-        || command.trim() == "/bin/bash"
-        || command.trim() == "/bin/zsh"
-        || command.trim() == "/bin/sh";
+    let is_bare_shell = !interactive
+        && matches!(
+            command.trim(),
+            "bash" | "zsh" | "sh" | "/bin/bash" | "/bin/zsh" | "/bin/sh"
+        );
 
     // Wrap command to capture exit code in a sidecar file
     let final_command = if is_bare_shell {
         effective_command.clone()
     } else {
         format!(
-            "{}; echo $? > \"{}\"",
+            "( {}\n); printf '%s\\n' $? > \"{}\"",
             effective_command,
             exit_code_file.display()
         )
@@ -134,8 +134,9 @@ pub fn run_screen_with_log_capture(
     // - `deflog on` enables logging for any subsequently created windows
     let screenrc_path = screen_temp_dir.join(format!("screenrc-{}", session_name));
     let screenrc_content = format!(
-        "logfile {}\nlogfile flush 0\ndeflog on\n",
-        log_file.display()
+        "logfile {}\nlogfile flush 0\ndeflog on\n{}",
+        log_file.display(),
+        if interactive { "altscreen on\n" } else { "" },
     );
     if let Err(e) = fs::write(&screenrc_path, &screenrc_content) {
         if is_debug() {
@@ -161,9 +162,10 @@ pub fn run_screen_with_log_capture(
     // The -L flag is available on ALL screen versions (including 4.00.03).
     // Combined with `logfile <path>` in screenrc, -L logs to our custom path
     // instead of the default `screenlog.0`.
+    let mode = if interactive { "-US" } else { "-dmS" };
     let screen_args: Vec<String> = if is_bare_shell {
         let mut args = vec![
-            "-dmS".to_string(),
+            mode.to_string(),
             session_name.to_string(),
             "-L".to_string(),
             "-c".to_string(),
@@ -173,7 +175,7 @@ pub fn run_screen_with_log_capture(
         args
     } else {
         vec![
-            "-dmS".to_string(),
+            mode.to_string(),
             session_name.to_string(),
             "-L".to_string(),
             "-c".to_string(),
@@ -194,13 +196,51 @@ pub fn run_screen_with_log_capture(
         );
     }
 
-    // Each `screen -dmS` server inherits this env (START_*, issue #230).
-    let status = Command::new("screen")
+    let mut screen = Command::new("screen");
+    screen
         .args(&screen_args)
-        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+        .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    if interactive {
+        let client = crate::interactive_terminal::run(
+            &mut screen,
+            None,
+            Some(crate::interactive_terminal::FrameLog {
+                path: log_file.clone(),
+                offset: log_start_offset as u64,
+                pipe_completion: None,
+            }),
+        );
+        let code = fs::read_to_string(&exit_code_file)
+            .ok()
+            .and_then(|code| code.trim().parse::<i32>().ok())
+            .unwrap_or_else(|| {
+                client
+                    .as_ref()
+                    .map(|status| status.code().unwrap_or(1))
+                    .unwrap_or(1)
+            });
+        let _ = fs::remove_file(&screenrc_path);
+        let _ = fs::remove_file(&exit_code_file);
+        if should_cleanup_log_file {
+            let _ = fs::remove_file(&log_file);
+        }
+        return IsolationResult {
+            success: code == 0,
+            session_name: Some(session_name.to_string()),
+            message: match client {
+                Ok(_) => format!(
+                    "Screen session \"{}\" exited with code {}",
+                    session_name, code
+                ),
+                Err(error) => format!("Failed to start screen session: {}", error),
+            },
+            exit_code: Some(code),
+            ..Default::default()
+        };
+    }
+
+    // Each detached GNU Screen server inherits START_* (issue #230).
+    let status = screen.stdout(Stdio::null()).stderr(Stdio::null()).status();
 
     if !status.is_ok_and(|status| status.success()) {
         // Clean up temp files on error

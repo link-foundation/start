@@ -20,6 +20,7 @@
 const { describe, it } = require('node:test');
 const assert = require('assert');
 const { execSync, spawnSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
 const {
   isCommandAvailable,
@@ -46,6 +47,7 @@ function runCli(args, options = {}) {
         ...process.env,
         START_DISABLE_AUTO_ISSUE: '1',
         START_DISABLE_TRACKING: '1',
+        ...options.env,
       },
       maxBuffer: 1024 * 1024, // 1MB
     }
@@ -479,28 +481,37 @@ describe('Echo Integration Tests - Issue #55', () => {
 
       it('should show session name in detached tmux mode for reattaching', () => {
         const sessionName = `test-tmux-reattach-${Date.now()}`;
-        const target = `=${sessionName}`;
+        const directory = fs.mkdtempSync('/tmp/start-tmux-');
+        const env = { ...process.env, TMUX_TMPDIR: directory, TMUX: '' };
         try {
+          for (let iteration = 0; iteration < 3; iteration++) {
+            const fast = runCli(
+              `--isolated tmux -d --session ${sessionName}-fast-${iteration} -- echo hi`,
+              { env }
+            );
+            assert.ok(fast.success, `${fast.output}\n${fast.stderr || ''}`);
+          }
           const result = runCli(
             `--isolated tmux -d --keep-alive --session ${sessionName} -- echo hi`,
-            { timeout: 10000 }
+            { env }
           );
-          assert.ok(
-            result.success,
-            `Command failed (${result.exitCode}): ${result.output}\n${result.stderr}`
-          );
+          assert.ok(result.success, `${result.output}\n${result.stderr || ''}`);
           assert.ok(
             result.output.includes(`│ tmux      ${sessionName}`),
             'Should show the full tmux session name for reattaching'
           );
-          const session = spawnSync('tmux', ['has-session', '-t', target], {
-            encoding: 'utf8',
-          });
-          assert.strictEqual(session.status, 0, session.stderr);
+          const live = spawnSync(
+            'tmux',
+            ['has-session', '-t', `=${sessionName}`],
+            {
+              env,
+              encoding: 'utf8',
+            }
+          );
+          assert.strictEqual(live.status, 0, live.stderr);
         } finally {
-          spawnSync('tmux', ['kill-session', '-t', target], {
-            stdio: 'ignore',
-          });
+          spawnSync('tmux', ['kill-server'], { env });
+          fs.rmSync(directory, { recursive: true, force: true });
         }
 
         console.log(

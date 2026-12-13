@@ -362,6 +362,11 @@ function attachExitReason(record, logTail) {
     oomKilled: record.oomKilled,
     cgroupMemory: record.cgroupMemory,
     exitEvidence: record.options?.exitEvidence,
+    stopRequestedAt: record.options?.stopRequestedAt,
+    finishedAt:
+      record.endTimeSource === END_TIME_SOURCE.DOCKER_FINISHED_AT
+        ? record.endTime
+        : null,
   });
 
   if (!exitReason) {

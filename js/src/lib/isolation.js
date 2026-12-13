@@ -1,7 +1,13 @@
 /** Isolation Runners for start-command (screen, tmux, docker, ssh) */
 
 const { execFileSync, execSync, spawn, spawnSync } = require('child_process');
+const fs = require('fs');
+const path = require('path');
 const { generateSessionName } = require('./args-parser');
+const {
+  hasInteractiveTerminal,
+  spawnInteractiveTerminal,
+} = require('./interactive-terminal');
 // Debug mode from environment
 const DEBUG =
   process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
@@ -15,6 +21,7 @@ const {
 } = require('./screen-isolation');
 const {
   appendLogFile,
+  getTempDir,
   shellQuote,
   wrapCommandWithLogFooter,
 } = require('./isolation-log-utils');
@@ -265,6 +272,33 @@ function runInScreen(command, options = {}) {
   }
 }
 
+function prepareDetachedTmuxSession(sessionName) {
+  // Create an idle pane first so a lost launch acknowledgement can be retried
+  // without running the application twice. The placeholder also expires if
+  // this process cannot finish setting up the pane.
+  const args = ['new-session', '-d', '-s', sessionName, 'sleep', '30'];
+  const options = { encoding: 'utf8', stdio: ['inherit', 'inherit', 'pipe'] };
+  let result = spawnSync('tmux', args, options);
+  if (
+    result.status === 1 &&
+    result.stderr?.trim() === 'server exited unexpectedly'
+  ) {
+    if (DEBUG) {
+      console.error('[DEBUG] Retrying tmux session creation after server exit');
+    }
+    result = spawnSync('tmux', args, options);
+  }
+  if (result.stderr) {
+    process.stderr.write(result.stderr);
+  }
+  if (result.status !== 0) {
+    throw (
+      result.error ||
+      new Error(result.stderr?.trim() || 'tmux could not create the session')
+    );
+  }
+}
+
 /**
  * Run command in tmux
  * @param {string} command - Command to execute
@@ -301,61 +335,54 @@ function runInTmux(command, options = {}) {
   }
 
   const sessionName = options.session || generateSessionName('tmux');
-  const shellInfo = getShell();
-  const { shell } = shellInfo;
+  const { shell, shellArg } = getShell();
 
   // Wrap command with user switch if specified
-  let effectiveCommand = wrapCommandWithUser(command, options.user);
+  const effectiveCommand = wrapCommandWithUser(command, options.user);
 
   try {
     if (options.detached) {
-      if (options.keepAlive && !options.managedCompletion) {
-        effectiveCommand = `${effectiveCommand}; exec ${shell}`;
-      }
-
       if (DEBUG) {
         console.log(
-          `[DEBUG] Running: tmux new-session -d -s "${sessionName}" "${effectiveCommand}"`
+          `[DEBUG] Preparing detached tmux session "${sessionName}" for "${effectiveCommand}"`
         );
         console.log(`[DEBUG] keepAlive: ${options.keepAlive || false}`);
       }
 
-      if (options.logPath) {
-        const loggedCommand = options.managedCompletion
-          ? `exec ${effectiveCommand}`
-          : wrapCommandWithLogFooter(effectiveCommand, {
-              shell,
-              keepAlive: options.keepAlive,
-            });
-        execFileSync('tmux', ['new-session', '-d', '-s', sessionName, shell], {
-          stdio: 'inherit',
-        });
-        execFileSync(
-          'tmux',
-          [
+      prepareDetachedTmuxSession(sessionName);
+      const target = `=${sessionName}:`;
+      const launch = ['respawn-pane', '-k', '-t', target];
+      try {
+        if (options.logPath) {
+          const loggedCommand = options.managedCompletion
+            ? `exec ${effectiveCommand}`
+            : wrapCommandWithLogFooter(effectiveCommand, {
+                shell,
+                keepAlive: options.keepAlive,
+              });
+          // Keep the logger setup and application launch in the same tmux queue.
+          launch.unshift(
             'pipe-pane',
             '-t',
-            sessionName,
+            target,
             '-o',
             `cat >> ${shellQuote(options.logPath)}`,
-          ],
-          { stdio: 'inherit' }
-        );
-        execFileSync(
-          'tmux',
-          ['send-keys', '-t', sessionName, loggedCommand, 'C-m'],
-          {
-            stdio: 'inherit',
-          }
-        );
-      } else {
-        execFileSync(
-          'tmux',
-          ['new-session', '-d', '-s', sessionName, effectiveCommand],
-          {
-            stdio: 'inherit',
-          }
-        );
+            ';'
+          );
+          launch.push(shell, shellArg, loggedCommand);
+        } else {
+          launch.push(
+            options.keepAlive && !options.managedCompletion
+              ? `${effectiveCommand}; exec ${shellQuote(shell)}`
+              : effectiveCommand
+          );
+        }
+        execFileSync('tmux', launch, { stdio: 'inherit' });
+      } catch (error) {
+        spawnSync('tmux', ['kill-session', '-t', `=${sessionName}`], {
+          stdio: 'ignore',
+        });
+        throw error;
       }
 
       let message = `Command started in detached tmux session: ${sessionName}`;
@@ -379,15 +406,56 @@ function runInTmux(command, options = {}) {
       }
 
       return new Promise((resolve) => {
-        const child = spawn(
-          'tmux',
-          ['new-session', '-s', sessionName, effectiveCommand],
-          {
-            stdio: 'inherit',
+        const interactive = hasInteractiveTerminal();
+        const exitDir = interactive
+          ? fs.mkdtempSync(path.join(getTempDir('isolation', 'tmux'), 'exit-'))
+          : null;
+        const exitFile = exitDir && path.join(exitDir, 'code');
+        const drainedFile = exitDir && path.join(exitDir, 'drained');
+        const paneLog =
+          interactive && (options.logPath || path.join(exitDir, 'output'));
+        const offset =
+          paneLog && fs.existsSync(paneLog) ? fs.statSync(paneLog).size : 0;
+        const paneCommand = interactive
+          ? `tmux set-option status off; tmux pipe-pane ${shellQuote(`cat >> ${shellQuote(paneLog)}; : > ${shellQuote(drainedFile)}`)}; ` +
+            `( ${effectiveCommand}\n); printf '%s\\n' $? > ${shellQuote(exitFile)}`
+          : effectiveCommand;
+        const args = ['new-session', '-s', sessionName, paneCommand];
+        let child;
+        try {
+          child = interactive
+            ? spawnInteractiveTerminal('tmux', args, {
+                frameLog: {
+                  path: paneLog,
+                  start: offset,
+                  pipeCompletion: { exitFile, drainedFile },
+                },
+              })
+            : spawn('tmux', args, { stdio: 'inherit' });
+        } catch (error) {
+          if (exitDir) {
+            fs.rmSync(exitDir, { recursive: true, force: true });
           }
-        );
+          throw error;
+        }
 
-        child.on('exit', (code) => {
+        child.on('exit', (clientCode) => {
+          let code = clientCode;
+          if (exitFile) {
+            try {
+              const status = Number.parseInt(
+                fs.readFileSync(exitFile, 'utf8'),
+                10
+              );
+              if (!Number.isNaN(status)) {
+                code = status;
+              }
+            } catch {
+              // The client may have detached while the pane was still running.
+            } finally {
+              fs.rmSync(exitDir, { recursive: true, force: true });
+            }
+          }
           resolve({
             success: code === 0,
             sessionName,
@@ -501,7 +569,12 @@ function runInSsh(command, options = {}) {
         : useExplicitShell
           ? [sshTarget, useExplicitShell, ...extraFlags, '-c', command]
           : [sshTarget, command];
-      const sshArgs = [...sendEnv, ...remoteArgs];
+      const interactive = hasInteractiveTerminal();
+      const sshArgs = [
+        ...(interactive ? ['-t'] : []),
+        ...sendEnv,
+        ...remoteArgs,
+      ];
 
       if (DEBUG) {
         console.log(`[DEBUG] Running: ssh ${sshArgs.join(' ')}`);
@@ -509,10 +582,15 @@ function runInSsh(command, options = {}) {
       }
 
       return new Promise((resolve) => {
-        const child = spawn('ssh', sshArgs, {
-          stdio: 'inherit',
-          env: options.nestedDockerEnv,
-        });
+        const child = interactive
+          ? spawnInteractiveTerminal('ssh', sshArgs, {
+              env: options.nestedDockerEnv,
+              logPath: options.logPath,
+            })
+          : spawn('ssh', sshArgs, {
+              stdio: 'inherit',
+              env: options.nestedDockerEnv,
+            });
 
         child.on('exit', (code) => {
           resolve({

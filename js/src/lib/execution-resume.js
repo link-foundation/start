@@ -249,8 +249,6 @@ function buildResumePlan(
   if (backend === 'docker' && probe.state === SessionState.STOPPED) {
     if (
       !opts.forceSnapshot &&
-      !opts.env?.length &&
-      !opts.envFiles?.length &&
       !opts.readOnlyRootfs &&
       (!newCommand || opts.commandHandoff)
     ) {
@@ -544,7 +542,9 @@ async function resumeExecution(store, identifier, deps = {}) {
       ...opts,
       ...(resources ? { resourceLimits: resources.resourceLimits } : {}),
       ...(requestedLabels.length ? { labels } : {}),
-      ...(labelsChanged ? { forceSnapshot: true } : {}),
+      ...(labelsChanged || deps.snapshotOptions?.force
+        ? { forceSnapshot: true }
+        : {}),
     },
   };
   const plan = buildResumePlan(

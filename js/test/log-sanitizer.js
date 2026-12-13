@@ -111,6 +111,23 @@ describe('log sanitization', () => {
       ),
       `Rust must require the minimum sanitizer version declared in package.json (${major}.${minor}.${patch})`
     );
+    const bundled = resolveSanitizerCommand({});
+    const version = execFileSync(
+      bundled.command,
+      [...bundled.args, '--version'],
+      {
+        encoding: 'utf8',
+        env: testEnv(),
+      }
+    ).trim();
+    const installed = version.match(/^(\d+)\.(\d+)\.(\d+)$/);
+    assert.ok(installed, `Unexpected bundled sanitizer version ${version}`);
+    assert.strictEqual(installed[1], major);
+    assert.ok(
+      Number(installed[2]) > Number(minor) ||
+        (installed[2] === minor && Number(installed[3]) >= Number(patch)),
+      `Bundled sanitizer ${version} is older than ${major}.${minor}.${patch}`
+    );
   });
 
   it('keeps every line from issue #249 and public account details', () => {

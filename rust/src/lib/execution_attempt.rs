@@ -106,6 +106,9 @@ pub fn archive_attempt(record: &mut ExecutionRecord) {
     if let Some(evidence) = record.options.get("exitEvidence") {
         snapshot["exitEvidence"] = evidence.clone();
     }
+    if let Some(requested) = record.options.get("stopRequestedAt") {
+        snapshot["stopRequestedAt"] = requested.clone();
+    }
     record.attempt_history.push(snapshot);
     record.end_time_source = None;
     record.observed_at = None;

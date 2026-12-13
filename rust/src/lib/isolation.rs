@@ -7,8 +7,9 @@
 //! - ssh: Remote SSH execution
 
 use std::env;
+use std::io::{self, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Command, ExitStatus, Stdio};
 
 use crate::args_parser::generate_session_name;
 pub use crate::docker_cleanup::build_docker_runtime_args;
@@ -249,6 +250,27 @@ fn run_screen_command(
     }
 }
 
+fn prepare_detached_tmux_session(session: &str) -> io::Result<ExitStatus> {
+    // Keep retries separate from the user's command. An abandoned idle pane
+    // exits on its own if the launcher cannot complete setup.
+    let mut create = Command::new("tmux");
+    create
+        .args(["new-session", "-d", "-s", session, "sleep", "30"])
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit());
+    let mut result = create.output()?;
+    if result.status.code() == Some(1)
+        && String::from_utf8_lossy(&result.stderr).trim() == "server exited unexpectedly"
+    {
+        if matches!(env::var("START_DEBUG").as_deref(), Ok("1" | "true")) {
+            eprintln!("[DEBUG] Retrying tmux session creation after server exit");
+        }
+        result = create.output()?;
+    }
+    let _ = io::stderr().write_all(&result.stderr);
+    Ok(result.status)
+}
+
 /// Run command in tmux
 pub fn run_in_tmux(command: &str, options: &IsolationOptions) -> IsolationResult {
     if options.timeout_ms.is_some() {
@@ -280,7 +302,7 @@ fn run_tmux_command(
         .clone()
         .unwrap_or_else(|| generate_session_name(Some("tmux")));
 
-    let (shell, _) = get_shell();
+    let (shell, shell_arg) = get_shell();
     let effective_command = wrap_command_with_user(command, options.user.as_deref());
 
     if options.detached {
@@ -293,34 +315,40 @@ fn run_tmux_command(
                 options.keep_alive,
             )
         } else if options.keep_alive {
-            format!("{}; exec {}", effective_command, shell)
+            format!(
+                "{}; exec {}",
+                effective_command,
+                isolation_log::shell_quote(&shell)
+            )
         } else {
             effective_command.clone()
         };
 
-        let status = if let Some(log_path) = options.log_path.as_ref() {
-            let start_status = Command::new("tmux")
-                .args(["new-session", "-d", "-s", &session_name, &shell])
-                .status();
-            if start_status.as_ref().is_ok_and(|s| s.success()) {
+        let status = prepare_detached_tmux_session(&session_name).and_then(|created| {
+            if !created.success() {
+                return Ok(created);
+            }
+            let target = format!("={}:", session_name);
+            let mut launch = Command::new("tmux");
+            if let Some(log_path) = options.log_path.as_ref() {
                 let pipe_command = format!(
                     "cat >> {}",
-                    crate::isolation::isolation_log::shell_quote(&log_path.to_string_lossy())
+                    isolation_log::shell_quote(&log_path.to_string_lossy())
                 );
-                let _ = Command::new("tmux")
-                    .args(["pipe-pane", "-t", &session_name, "-o", &pipe_command])
-                    .status();
-                Command::new("tmux")
-                    .args(["send-keys", "-t", &session_name, &final_command, "C-m"])
-                    .status()
-            } else {
-                start_status
+                launch.args(["pipe-pane", "-t", &target, "-o", &pipe_command, ";"]);
             }
-        } else {
-            Command::new("tmux")
-                .args(["new-session", "-d", "-s", &session_name, &final_command])
-                .status()
-        };
+            launch.args(["respawn-pane", "-k", "-t", &target]);
+            if options.log_path.is_some() {
+                launch.args([&shell, &shell_arg]);
+            }
+            let status = launch.arg(&final_command).status();
+            if !status.as_ref().is_ok_and(|status| status.success()) {
+                let _ = Command::new("tmux")
+                    .args(["kill-session", "-t", &format!("={session_name}")])
+                    .output();
+            }
+            status
+        });
 
         match status {
             Ok(s) if s.success() => {
@@ -352,20 +380,21 @@ fn run_tmux_command(
         }
     } else {
         // Attached mode
-        let output = Command::new("tmux")
-            .args(["new-session", "-s", &session_name, &effective_command])
-            .status();
+        let output = run_attached_tmux(
+            &session_name,
+            &effective_command,
+            options.log_path.as_deref(),
+        );
 
         match output {
-            Ok(status) => IsolationResult {
-                success: status.success(),
+            Ok(code) => IsolationResult {
+                success: code == 0,
                 session_name: Some(session_name.clone()),
                 message: format!(
                     "Tmux session \"{}\" exited with code {}",
-                    session_name,
-                    status.code().unwrap_or(-1)
+                    session_name, code
                 ),
-                exit_code: status.code(),
+                exit_code: Some(code),
                 ..Default::default()
             },
             Err(e) => IsolationResult {
@@ -376,6 +405,56 @@ fn run_tmux_command(
             },
         }
     }
+}
+
+fn run_attached_tmux(
+    session: &str,
+    command: &str,
+    log: Option<&std::path::Path>,
+) -> std::io::Result<i32> {
+    use crate::exit_reason::child_status_code;
+    use crate::interactive_terminal;
+    use isolation_log::shell_quote;
+
+    if !interactive_terminal::available() {
+        return Command::new("tmux")
+            .args(["new-session", "-s", session, command])
+            .status()
+            .map(child_status_code);
+    }
+    let dir = tempfile::tempdir()?;
+    let code = dir.path().join("code");
+    let drained = dir.path().join("drained");
+    let temporary_log = dir.path().join("output");
+    let log = log.unwrap_or(&temporary_log);
+    let offset = std::fs::metadata(log).map_or(0, |info| info.len());
+    let pipe = shell_quote(&format!(
+        "cat >> {}; : > {}",
+        shell_quote(&log.to_string_lossy()),
+        shell_quote(&drained.to_string_lossy())
+    ));
+    let command = format!(
+        "tmux set-option status off; tmux pipe-pane {}; ( {}\n); printf '%s\\n' $? > {}",
+        pipe,
+        command,
+        shell_quote(&code.to_string_lossy())
+    );
+    let status = interactive_terminal::run(
+        Command::new("tmux").args(["new-session", "-s", session, &command]),
+        None,
+        Some(interactive_terminal::FrameLog {
+            path: log.to_path_buf(),
+            offset,
+            pipe_completion: Some(interactive_terminal::PipeCompletion {
+                exit_file: code.clone(),
+                drained_file: drained,
+            }),
+        }),
+    )?;
+    Ok(std::fs::read_to_string(code)
+        .ok()
+        .and_then(|code| code.trim().parse().ok())
+        .unwrap_or_else(|| child_status_code(status)))
 }
 
 /// Run command over SSH
@@ -476,7 +555,15 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
             eprintln!("[DEBUG] shell: {}", shell_to_use);
         }
 
-        let status = Command::new("ssh").args(&ssh_cmd_args).status();
+        let mut ssh = Command::new("ssh");
+        if crate::interactive_terminal::available() {
+            ssh.arg("-t");
+        }
+        let status = crate::interactive_terminal::run(
+            ssh.args(&ssh_cmd_args),
+            options.log_path.as_deref(),
+            None,
+        );
 
         match status {
             Ok(s) => IsolationResult {
@@ -668,9 +755,11 @@ pub fn run_isolated(backend: &str, command: &str, options: &IsolationOptions) ->
 
 /// Run command as an isolated user (without isolation backend)
 pub fn run_as_isolated_user(command: &str, username: &str) -> IsolationResult {
-    let status = Command::new("sudo")
-        .args(["-n", "-u", username, "sh", "-c", command])
-        .status();
+    let status = crate::interactive_terminal::run(
+        Command::new("sudo").args(["-n", "-u", username, "sh", "-c", command]),
+        None,
+        None,
+    );
 
     match status {
         Ok(s) => IsolationResult {

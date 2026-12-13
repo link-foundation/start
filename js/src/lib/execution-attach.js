@@ -13,6 +13,10 @@ const { escapeForLinksNotation } = require('./output-blocks');
 const { getDockerCommand, getDockerSpawnOptions } = require('./docker-cleanup');
 const { runCommand } = require('./execution-control');
 const {
+  hasInteractiveTerminal,
+  saveTerminalSettings,
+} = require('./interactive-terminal');
+const {
   SessionState,
   pausedSessionError,
   probeSession,
@@ -31,16 +35,24 @@ function runInteractive(command, args, plan = {}) {
   const options = {
     stdio: plan.interactive ? 'inherit' : ['ignore', 'inherit', 'inherit'],
   };
-  const result = spawnSync(
-    command,
-    args,
-    command === getDockerCommand() ? getDockerSpawnOptions(options) : options
-  );
-  return {
-    success: !result.error && result.status === 0,
-    status: result.status,
-    error: result.error ? result.error.message : null,
-  };
+  const restoreSettings =
+    plan.interactive && command === 'screen' && hasInteractiveTerminal()
+      ? saveTerminalSettings()
+      : null;
+  try {
+    const result = spawnSync(
+      command,
+      args,
+      command === getDockerCommand() ? getDockerSpawnOptions(options) : options
+    );
+    return {
+      success: !result.error && result.status === 0,
+      status: result.status,
+      error: result.error ? result.error.message : null,
+    };
+  } finally {
+    restoreSettings?.();
+  }
 }
 
 function logFollowPlan(record, backend, sessionName) {

@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 /// Parsed snapshot resume options; `None` when the flag was not given.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SnapshotResumeOptions {
+    pub force: bool,
     pub wait: Option<f64>,
     pub disk_wait: Option<f64>,
     pub remove_original_after: Option<f64>,
@@ -100,6 +101,10 @@ fn store(flag: &str, value: &str, options: &mut SnapshotResumeOptions) -> Result
 /// `args[index]` is not one.
 pub fn parse(args: &[String], index: usize, options: &mut WrapperOptions) -> Result<usize, String> {
     let arg = args[index].as_str();
+    if arg == "--force-snapshot" {
+        options.snapshot.force = true;
+        return Ok(1);
+    }
     let (flag, inline) = match arg.split_once('=') {
         Some((flag, value)) => (flag, Some(value)),
         None => (arg, None),
@@ -136,6 +141,9 @@ pub fn validate_with_env(
 ) -> Result<(), String> {
     let snapshot = &mut options.snapshot;
     if options.resume.is_none() {
+        if snapshot.force {
+            return Err("--force-snapshot is only valid with --resume".into());
+        }
         let given = [
             snapshot.wait.is_some(),
             snapshot.disk_wait.is_some(),
@@ -174,6 +182,7 @@ pub fn validate_with_env(
 
 /// Add the options to the resume `overrides` object.
 pub fn insert_overrides(options: &SnapshotResumeOptions, overrides: &mut Value) {
+    overrides["forceSnapshot"] = json!(options.force);
     overrides["snapshotWait"] = json!(options.wait);
     overrides["snapshotDiskWait"] = json!(options.disk_wait);
     overrides["removeOriginalAfter"] = json!(options.remove_original_after);

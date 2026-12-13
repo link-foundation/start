@@ -74,13 +74,14 @@ describe('shared JavaScript and Rust golden contracts', () => {
         return;
       }
       const parsed = parseWithoutHostDefaults(fixture.argv);
-      assert.equal(parsed.command, fixture.command);
-      assert.deepEqual(parsed.rawCommand, fixture.rawCommand);
+      assert.equal(parsed.command, fixture.command, fixture.name);
+      assert.deepEqual(parsed.rawCommand, fixture.rawCommand, fixture.name);
       for (const [key, value] of Object.entries(fixture.options)) {
         // Rust observes an explicit option list (rust/tests/shared_golden.rs),
         // so a fixture may only name options both editions define (#255).
-        assert.ok(key in parsed.wrapperOptions, `unknown option ${key}`);
-        assert.deepEqual(parsed.wrapperOptions[key], value, key);
+        const label = `${fixture.name} (${key})`;
+        assert.ok(key in parsed.wrapperOptions, `unknown option ${label}`);
+        assert.deepEqual(parsed.wrapperOptions[key], value, label);
       }
       if (fixture.dockerResourceLimits) {
         const {

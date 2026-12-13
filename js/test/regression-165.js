@@ -253,9 +253,11 @@ describe('Issue #165: kept-container footer', () => {
     }
   });
 
-  it('keeps the plain reason for other exit codes and for a real OOM kill', () => {
+  it('labels the fallback OOM flag when attribution is unavailable', () => {
     expect(evaluateReason(1, 'false')).toBe('exitCode=1 oomKilled=false');
-    expect(evaluateReason(137, 'true')).toBe('exitCode=137 oomKilled=true');
+    expect(evaluateReason(137, 'true')).toBe(
+      'exitCode=137 oomKilled=true (container-wide, sticky flag without exit-time attribution)'
+    );
   });
 
   it('embeds the reason computation in the detached completion script', () => {

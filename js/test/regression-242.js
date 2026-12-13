@@ -200,7 +200,7 @@ posix('issue #242: sampler lifecycle against a mounted docker.sock', () => {
       { START_COMMAND_CGROUP_SAMPLE_INTERVAL_SECONDS: '1' },
       'sleep 2'
     );
-    expect(output).toMatch(/^sample=67108864 1048576 0 0 0 \d+$/m);
+    expect(output).toMatch(/^sample=67108864 1048576 0 0 0 \d+ 0$/m);
     expect(output).toContain(
       'Memory:     memory.max=67108864 memory.peak=1048576 oom=0 oom_kill=0'
     );

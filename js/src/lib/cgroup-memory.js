@@ -164,10 +164,11 @@ function buildCgroupSamplerStartSnippet(containerName) {
       // too. The first counter is a baseline, including after watcher restart;
       // only changes between adjacent samples supply exit-time evidence.
       `__scs_record() { set -f; set -- $1; set +f; case "$3:$4" in *[!0-9:]*|:*|*:) return 1;; esac; ` +
-      `__scs_now=$(date +%s); __scs_previous=''; __scs_changed=0; __scs_previous_at=0; ` +
-      `[ ! -r "$${v.file}" ] || read -r __scs_p __scs_p __scs_p __scs_previous __scs_changed __scs_previous_at __scs_p < "$${v.file}"; ` +
+      `__scs_now=$(date +%s); __scs_previous=''; __scs_changed=0; __scs_previous_at=0; __scs_first=0; ` +
+      `[ ! -r "$${v.file}" ] || read -r __scs_p __scs_p __scs_p __scs_previous __scs_changed __scs_previous_at __scs_first __scs_p < "$${v.file}"; ` +
       'if [ -n "$__scs_previous" ] && [ "$4" -gt "$__scs_previous" ] 2>/dev/null && [ "$((__scs_now-__scs_previous_at))" -le 3 ]; then __scs_changed=$__scs_now; fi; ' +
-      `printf '%s %s %s %s %s %s %s\\n' "$1" "$2" "$3" "$4" "$__scs_changed" "$__scs_now" "$__scs_dir" > "$${v.file}.tmp" && mv -f "$${v.file}.tmp" "$${v.file}"; }; ` +
+      'if [ "$4" -gt 0 ] && [ "$__scs_first" = 0 ]; then __scs_first=$__scs_now; fi; ' +
+      `printf '%s %s %s %s %s %s %s %s\\n' "$1" "$2" "$3" "$4" "$__scs_changed" "$__scs_now" "$__scs_first" "$__scs_dir" > "$${v.file}.tmp" && mv -f "$${v.file}.tmp" "$${v.file}"; }; ` +
       `__scs_dir=$(__start_command_cgroup_dir ${name}); ` +
       // The namespace is fixed at container creation, including when reads fail.
       `__scs_ns=$(docker inspect -f '{{.HostConfig.CgroupnsMode}}' ${name} 2>/dev/null); __scs_stream=1; __scs_reader=''; ` +
@@ -219,15 +220,16 @@ function buildCgroupSamplerStopSnippet() {
     `wait "$${v.sampler}" 2>/dev/null`,
     `${v.sample}=$(cat "$${v.file}" 2>/dev/null)`,
     `__start_command_memory_unavailable=$(cat "$${v.file}.reason" 2>/dev/null)`,
-    `__scs_dir=$(printf '%s' "$${v.sample}" | cut -s -d ' ' -f 7-)`,
+    `__scs_dir=$(printf '%s' "$${v.sample}" | cut -s -d ' ' -f 8-)`,
     `if [ -n "$__scs_dir" ] && __scs_line=$(__start_command_cgroup_read "$__scs_dir"); then ` +
       `__scs_old=$(printf '%s' "$${v.sample}" | cut -d ' ' -f 4); __scs_at=$(printf '%s' "$${v.sample}" | cut -d ' ' -f 6); ` +
-      `__scs_changed=$(printf '%s' "$${v.sample}" | cut -d ' ' -f 5); __scs_now=$(date +%s); ` +
+      `__scs_changed=$(printf '%s' "$${v.sample}" | cut -d ' ' -f 5); __scs_first=$(printf '%s' "$${v.sample}" | cut -d ' ' -f 7); __scs_now=$(date +%s); ` +
       `__scs_new=$(printf '%s' "$__scs_line" | cut -d ' ' -f 4); ` +
       `if [ "$__scs_new" -gt "$__scs_old" ] 2>/dev/null && [ "$((__scs_now-__scs_at))" -le 3 ]; then __scs_changed=$__scs_now; fi; ` +
-      `${v.sample}="$(printf '%s' "$__scs_line" | cut -d ' ' -f 1-4) $__scs_changed $__scs_now"; fi`,
+      'if [ "$__scs_new" -gt 0 ] && [ "$__scs_first" = 0 ]; then __scs_first=$__scs_now; fi; ' +
+      `${v.sample}="$(printf '%s' "$__scs_line" | cut -d ' ' -f 1-4) $__scs_changed $__scs_now $__scs_first"; fi`,
     `rm -f "$${v.file}" "$${v.file}.tmp" "$${v.file}.reason"`,
-    `${v.sample}=$(printf '%s' "$${v.sample}" | cut -d ' ' -f 1-6)`,
+    `${v.sample}=$(printf '%s' "$${v.sample}" | cut -d ' ' -f 1-7)`,
   ].join('; ');
 }
 

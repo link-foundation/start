@@ -319,17 +319,19 @@ function formatControlResultAsLinksNotation(result) {
 }
 
 /**
- * Whether a deliberate stop must be recorded: with launch-time kill recovery
- * (issue #176), and for a paused container, whose stop is never a crash
- * (issue #263).
+ * Record deliberate stops for Docker attribution, kill recovery and paused
+ * sessions.
  */
 function tracksStopIntent(options) {
-  return Boolean(options.onKillResume) || options.paused === true;
+  return (
+    options.isolated === 'docker' ||
+    Boolean(options.onKillResume) ||
+    options.paused === true
+  );
 }
 
 /**
- * Record that a stop was requested, for sessions with launch-time kill
- * recovery (issue #176) or a recorded pause (issue #263).
+ * Save the stop timestamp before sending a signal.
  * @param {object} store - Execution store
  * @param {object} record - Execution record
  * @returns {string|undefined} The previous marker, to restore on failure
@@ -353,9 +355,17 @@ function restoreStopRequested(store, record, previous) {
   if (!tracksStopIntent(record.options || {})) {
     return;
   }
-  record.options = { ...record.options, stopRequestedAt: previous };
   try {
-    store.save(record);
+    // The watcher may already have saved terminal state while Docker stopped.
+    const current = store.get(record.uuid);
+    if (current?.options?.stopRequestedAt === record.options.stopRequestedAt) {
+      if (previous === undefined) {
+        delete current.options.stopRequestedAt;
+      } else {
+        current.options.stopRequestedAt = previous;
+      }
+      store.save(current);
+    }
   } catch {
     // Best effort, see markStopRequested.
   }

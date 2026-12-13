@@ -497,8 +497,6 @@ pub fn build_resume_plan_with_limits(
         return Ok(match new_command {
             None | Some(_)
                 if !record_flag(record, "forceSnapshot")
-                    && record_strings(record, "env").is_empty()
-                    && record_strings(record, "envFiles").is_empty()
                     && !record_flag(record, "readOnlyRootfs")
                     && (new_command.is_none() || record_flag(record, "commandHandoff")) =>
             {

@@ -6,7 +6,7 @@
  *
  * This script:
  * 1. Runs `changeset version` to update package versions
- * 2. Runs `npm install` to synchronize package-lock.json with the new versions
+ * 2. Updates the root package version in package-lock.json
  *
  * Uses link-foundation libraries:
  * - use-m: Dynamic package loading without package.json dependencies
@@ -14,6 +14,7 @@
  */
 
 import { loadCommandStream } from './load-command-stream.mjs';
+import { syncNpmLockVersion } from './npm-lock-version.mjs';
 import { checked } from './release-git.mjs';
 
 // Load use-m dynamically
@@ -30,10 +31,7 @@ try {
   await checked($`npx changeset version`, 'npx changeset version');
 
   console.log('\nSynchronizing package-lock.json...');
-  await checked(
-    $`npm install --package-lock-only`,
-    'npm install --package-lock-only'
-  );
+  syncNpmLockVersion();
 
   console.log('\n✅ Version bump complete with synchronized package-lock.json');
 } catch (error) {

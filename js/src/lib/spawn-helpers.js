@@ -13,6 +13,10 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
 const { resolveChildExitCode } = require('./exit-reason');
+const {
+  hasInteractiveTerminal,
+  spawnInteractiveTerminal,
+} = require('./interactive-terminal');
 
 function ensureParentDirectory(filePath) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -51,6 +55,9 @@ function appendLog(logFilePath, content) {
  * @param {Function} options.onError - Callback for errors (errorMessage, endTime, durationMs)
  */
 async function runWithBunSpawn(options) {
+  if (hasInteractiveTerminal()) {
+    return runWithNodeSpawn(options);
+  }
   const {
     shell,
     shellArgs,
@@ -258,11 +265,22 @@ function runWithNodeSpawn(options) {
   writeInitialLog(logFilePath, logContent, appendToLog);
 
   // Execute the command with captured output
-  const child = spawn(shell, shellArgs, {
-    stdio: ['inherit', 'pipe', 'pipe'],
-    shell: false,
-    ...(env ? { env } : {}),
-  });
+  let child;
+  try {
+    child = hasInteractiveTerminal()
+      ? spawnInteractiveTerminal(shell, shellArgs, {
+          env,
+          logPath: logFilePath,
+        })
+      : spawn(shell, shellArgs, {
+          stdio: ['inherit', 'pipe', 'pipe'],
+          shell: false,
+          ...(env ? { env } : {}),
+        });
+  } catch (error) {
+    child = new (require('events').EventEmitter)();
+    globalThis.queueMicrotask(() => child.emit('error', error));
+  }
 
   // Update execution record with PID and save initial state
   if (executionRecord && store) {
@@ -279,7 +297,7 @@ function runWithNodeSpawn(options) {
   }
 
   // Capture stdout
-  child.stdout.on('data', (data) => {
+  child.stdout?.on('data', (data) => {
     const text = data.toString();
     process.stdout.write(text);
     appendLog(logFilePath, text);
@@ -287,7 +305,7 @@ function runWithNodeSpawn(options) {
   });
 
   // Capture stderr
-  child.stderr.on('data', (data) => {
+  child.stderr?.on('data', (data) => {
     const text = data.toString();
     process.stderr.write(text);
     appendLog(logFilePath, text);

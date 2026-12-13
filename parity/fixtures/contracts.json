@@ -19,6 +19,30 @@
       }
     },
     {
+      "name": "explicit snapshot refresh",
+      "argv": [
+        "--resume",
+        "fixture-session",
+        "--force-snapshot"
+      ],
+      "command": "",
+      "rawCommand": [],
+      "options": {
+        "resume": "fixture-session",
+        "forceSnapshot": true
+      }
+    },
+    {
+      "name": "snapshot refresh requires resume",
+      "argv": [
+        "--force-snapshot",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "error": "--force-snapshot is only valid with --resume"
+    },
+    {
       "name": "explicit tmux separator",
       "argv": [
         "--isolated=tmux",
@@ -1175,6 +1199,15 @@
               "mainOom": false,
               "daemonRestart": true
             }
+          },
+          {
+            "number": 4,
+            "status": "executed",
+            "exitCode": 137,
+            "oomKilled": true,
+            "endTime": "2026-12-09T18:00:25.123Z",
+            "endTimeSource": "docker-finished-at",
+            "stopRequestedAt": "2026-12-09T18:00:14.870Z"
           }
         ]
       },
@@ -1208,6 +1241,16 @@
             "daemonRestart": true
           },
           "exitReason": "killed (docker daemon restart)"
+        },
+        {
+          "number": 4,
+          "status": "executed",
+          "exitCode": 137,
+          "oomKilled": true,
+          "endTime": "2026-12-09T18:00:25.123Z",
+          "endTimeSource": "docker-finished-at",
+          "stopRequestedAt": "2026-12-09T18:00:14.870Z",
+          "exitReason": "stopped by request (SIGKILL)"
         }
       ]
     }

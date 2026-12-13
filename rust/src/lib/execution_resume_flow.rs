@@ -158,15 +158,16 @@ pub fn resume_execution_with_resources<R: CommandRunner, H: ResumeHooks>(
             .options
             .insert("labels".into(), json!(merged));
     }
-    if planning_record.options.get("labels") != record.options.get("labels") {
-        if record_option(&record, "isolated") != Some("docker") {
-            return ExecutionResumeResult {
-                success: false,
-                output: None,
-                error: Some("Docker labels require a Docker execution when resuming.".into()),
-                exit_code: None,
-            };
-        }
+    let labels_changed = planning_record.options.get("labels") != record.options.get("labels");
+    if labels_changed && record_option(&record, "isolated") != Some("docker") {
+        return ExecutionResumeResult {
+            success: false,
+            output: None,
+            error: Some("Docker labels require a Docker execution when resuming.".into()),
+            exit_code: None,
+        };
+    }
+    if labels_changed || overrides.get("forceSnapshot").and_then(Value::as_bool) == Some(true) {
         planning_record
             .options
             .insert("forceSnapshot".into(), json!(true));
@@ -347,6 +348,7 @@ pub fn resume_execution_with_resources<R: CommandRunner, H: ResumeHooks>(
                     disk_wait_seconds: settings.disk_wait_seconds,
                     disk_poll_seconds: settings.disk_poll_seconds,
                     notify: &notify,
+                    local_disk: true,
                     ..Default::default()
                 };
                 let message =

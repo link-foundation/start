@@ -167,24 +167,23 @@ function finalizeDetachedExecution(options = {}) {
     record.cgroupMemory = cgroupMemory;
   }
 
-  const evidence = require('./exit-evidence');
-  const logged = evidence.fromLog(
-    record.logPath
-      ? require('./execution-attempt').readAttemptLogTail(record, 65536)
-      : null
+  const { FATAL_MARKER_TAIL_BYTES } = require('./isolation-log-utils');
+  const logTail = record.logPath
+    ? require('./execution-attempt').readAttemptLogTail(
+        record,
+        FATAL_MARKER_TAIL_BYTES
+      )
+    : null;
+  record.options.exitEvidence = completionEvidence(
+    logTail,
+    record.exitCode,
+    record.oomKilled,
+    options.cgroupMemory,
+    options.finishedAt
   );
-  record.options.exitEvidence = {
-    daemonRestart: logged.daemonRestart,
-    ...evidence.sourceOf(logged),
-    mainOom:
-      !logged.daemonRestart &&
-      (logged.mainOom ||
-        (evidence.recentOomDelta(options.cgroupMemory, options.finishedAt) &&
-          record.oomKilled === true &&
-          (record.exitCode === 137 || record.exitCode < 0))),
-  };
   const exitReason =
-    resolveReason(record) || (finishedAt ? null : WATCHER_LOST_CONTAINER);
+    resolveReason(record, logTail) ||
+    (finishedAt ? null : WATCHER_LOST_CONTAINER);
   if (exitReason) {
     record.exitReason = exitReason;
   }
@@ -224,26 +223,143 @@ function finalizeDetachedExecution(options = {}) {
  * Derive the `exitReason` hint from the same evidence `--status` would use.
  * Kept in a helper so a failure to read the log never aborts finalization.
  * @param {Object} record - Execution record being finalized
+ * @param {string|null} logTail - Attempt-scoped output
  * @returns {string|null} Reason hint, or null
  */
-function resolveReason(record) {
+function resolveReason(record, logTail) {
   try {
     const { resolveExitReason } = require('./exit-reason');
-    const { FATAL_MARKER_TAIL_BYTES } = require('./isolation-log-utils');
-    const { readAttemptLogTail } = require('./execution-attempt');
-    const logTail = record.logPath
-      ? readAttemptLogTail(record, FATAL_MARKER_TAIL_BYTES)
-      : null;
     return resolveExitReason({
       exitCode: record.exitCode,
       logTail,
       oomKilled: record.oomKilled,
       cgroupMemory: record.cgroupMemory,
       exitEvidence: record.options?.exitEvidence,
+      stopRequestedAt: record.options?.stopRequestedAt,
+      finishedAt:
+        record.endTimeSource === END_TIME_SOURCE.DOCKER_FINISHED_AT
+          ? record.endTime
+          : null,
     });
   } catch {
     return null;
   }
+}
+
+function completionEvidence(logTail, code, oomKilled, sample, finishedAt) {
+  const { fromLog, recentOomDelta, sourceOf } = require('./exit-evidence');
+  const logged = fromLog(logTail);
+  return {
+    daemonRestart: logged.daemonRestart,
+    ...sourceOf(logged),
+    mainOom:
+      !logged.daemonRestart &&
+      (logged.mainOom ||
+        (normalizeBoolean(oomKilled) === true &&
+          (code === 137 || code === null || code < 0) &&
+          recentOomDelta(sample, finishedAt))),
+  };
+}
+
+function formatKeptReason({
+  exitCode,
+  oomKilled,
+  logTail,
+  sample,
+  finishedAt,
+  stopRequestedAt,
+}) {
+  const {
+    OOM_FLAG_BLIND_NOTE,
+    SELF_ABORT_EXIT_CODES,
+    STICKY_OOM_NOTE,
+  } = require('./docker-cleanup');
+  const { isOomKillOfCommand, resolveExitReason } = require('./exit-reason');
+  const code = describeExitCode(exitCode).code;
+  const input = {
+    exitCode: code,
+    oomKilled: normalizeBoolean(oomKilled),
+    logTail,
+    exitEvidence: completionEvidence(
+      logTail,
+      code,
+      oomKilled,
+      sample,
+      finishedAt
+    ),
+    stopRequestedAt,
+    finishedAt,
+  };
+  const attribution = resolveExitReason(input);
+  const sticky = input.oomKilled && !isOomKillOfCommand(input);
+  const oomNote = sticky ? ` (${STICKY_OOM_NOTE})` : '';
+  const memoryNote =
+    !input.oomKilled && SELF_ABORT_EXIT_CODES.includes(code)
+      ? ` (${OOM_FLAG_BLIND_NOTE})`
+      : '';
+  const firstOom = Number(
+    String(sample || '')
+      .trim()
+      .split(/\s+/)[6]
+  );
+  const firstObserved =
+    firstOom > 0 && firstOom < 8640000000000
+      ? `; cgroup OOM kill first observed at ${new Date(firstOom * 1000).toISOString()}`
+      : '';
+  return `exitCode=${exitCode}${attribution ? ` (${attribution})` : ''} oomKilled=${oomKilled}${oomNote}${memoryNote}${firstObserved}`;
+}
+
+function buildKeptReasonCommand(executionId, attemptNumber, quotedLogPath) {
+  return (
+    `${shellQuote(process.execPath)} ${shellQuote(__filename)} --kept-reason ` +
+    `${shellQuote(executionId || '')} ${shellQuote(attemptNumber || '')} ${quotedLogPath} ` +
+    `"$${SHELL_VARS.exit}" "$${SHELL_VARS.oom}" "$${SHELL_VARS.finished}" "$${CGROUP_SHELL_VARS.sample}" 2>/dev/null`
+  );
+}
+
+function printKeptReason([
+  executionId,
+  attemptNumber,
+  logPath,
+  exitCode,
+  oomKilled,
+  finishedAt,
+  sample,
+]) {
+  const {
+    FATAL_MARKER_TAIL_BYTES,
+    readLogTail,
+  } = require('./isolation-log-utils');
+  let record;
+  if (executionId && process.env.START_DISABLE_TRACKING !== 'true') {
+    const { ExecutionStore } = require('./execution-store');
+    const folder = process.env.START_APP_FOLDER;
+    const stored = new ExecutionStore(
+      folder ? { appFolder: path.resolve(folder) } : {}
+    ).get(executionId);
+    if (
+      stored &&
+      (!attemptNumber || stored.attempt?.number === Number(attemptNumber))
+    ) {
+      record = stored;
+    }
+  }
+  const logTail = record
+    ? require('./execution-attempt').readAttemptLogTail(
+        record,
+        FATAL_MARKER_TAIL_BYTES
+      )
+    : readLogTail(logPath, FATAL_MARKER_TAIL_BYTES);
+  console.log(
+    formatKeptReason({
+      exitCode,
+      oomKilled,
+      logTail,
+      finishedAt,
+      sample,
+      stopRequestedAt: record?.options?.stopRequestedAt,
+    })
+  );
 }
 
 /**
@@ -347,6 +463,10 @@ function buildDetachedFinalizeSnippet(executionId, attemptNumber = null) {
  * @returns {void}
  */
 function main(argv) {
+  if (argv[0] === '--kept-reason') {
+    printKeptReason(argv.slice(1));
+    return;
+  }
   const [
     executionId,
     exitCode,
@@ -396,7 +516,9 @@ module.exports = {
   END_TIME_SOURCE,
   WATCHER_LOST_CONTAINER,
   buildDetachedFinalizeSnippet,
+  buildKeptReasonCommand,
   finalizeDetachedExecution,
+  formatKeptReason,
   main,
   reconcileFinalizedRecord,
 };

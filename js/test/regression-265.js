@@ -459,6 +459,25 @@ describe('issue #265: real docker', () => {
           '137'
         );
         expect(docker('logs', name).out).not.toContain('cleanup-done');
+        const store = new ExecutionStore({ appFolder: path.join(root, 'app') });
+        const record = store
+          .getAll()
+          .find((item) => item.options.sessionName === name);
+        const reason = 'stopped by request (SIGKILL)';
+        const footer = `Reason: exitCode=137 (${reason}) oomKilled=false`;
+        const deadline = Date.now() + 10000;
+        // Check the watcher before a status query can reconcile the same exit.
+        while (
+          Date.now() < deadline &&
+          store.get(record.uuid)?.exitReason !== reason
+        ) {
+          spawnSync('sleep', ['0.1']);
+        }
+        expect(store.get(record.uuid)?.exitReason).toBe(reason);
+        expect(fs.readFileSync(record.logPath, 'utf8')).toContain(footer);
+        const status = cli(['--status', name, '--output-format', 'json'], root);
+        expect(status.status).toBe(0);
+        expect(JSON.parse(status.stdout).exitReason).toBe(reason);
       } finally {
         docker('rm', '-f', name);
         fs.rmSync(root, { recursive: true, force: true });
@@ -531,7 +550,7 @@ describe('Docker hardening, environment and deadlines', () => {
         expect(launched.stdout).not.toContain('one=draft');
 
         fs.writeFileSync(envFile, 'FROM_FILE=second-file\n');
-        const restart = cli(['--resume', name], root, {
+        const restart = cli(['--resume', name, '--force-snapshot'], root, {
           FROM_HOST: 'second-host',
           INLINE: 'second-inline',
           PATH: process.env.PATH,
@@ -551,6 +570,60 @@ describe('Docker hardening, environment and deadlines', () => {
       } finally {
         docker('rm', '-f', resumed, name);
         docker('image', 'rm', `start-command-resume/${name}:1`);
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    },
+    90000
+  );
+
+  it.skipIf(!dockerReady)(
+    'resumes a writable container in place with its creation environment',
+    () => {
+      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-277-'));
+      const name = `t277-env-${process.pid}`;
+      const envFile = path.join(root, 'worker.env');
+      fs.writeFileSync(envFile, 'FROM_FILE=original\n');
+      try {
+        const launched = cli(
+          [
+            '-i',
+            'docker',
+            '-d',
+            '--keep-container',
+            '--image',
+            IMAGE,
+            '--session',
+            name,
+            '--env',
+            'FROM_HOST',
+            '--env-file',
+            envFile,
+            '--',
+            'printf "saved" > /test-277',
+          ],
+          root,
+          { FROM_HOST: 'original' }
+        );
+        expect(launched.status, launched.stderr).toBe(0);
+        expect(docker('wait', name).out).toBe('0');
+        const original = docker('inspect', '-f', '{{.Id}}', name).out;
+        fs.writeFileSync(envFile, 'FROM_FILE=edited\n');
+        const restart = cli(
+          [
+            '--resume',
+            name,
+            '--',
+            'printf "%s:%s:%s:%s\\n" "$(cat /test-277)" "$FROM_HOST" "$FROM_FILE" "$START_ATTEMPT"',
+          ],
+          root,
+          { FROM_HOST: 'edited' }
+        );
+        expect(restart.status, restart.stderr).toBe(0);
+        expect(docker('wait', name).out).toBe('0');
+        expect(docker('inspect', '-f', '{{.Id}}', name).out).toBe(original);
+        expect(docker('logs', name).out).toContain('saved:original:original:2');
+      } finally {
+        docker('rm', '-f', name);
         fs.rmSync(root, { recursive: true, force: true });
       }
     },

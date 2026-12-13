@@ -85,6 +85,7 @@ pub mod formal_ai_files;
 pub mod formal_ai_policy;
 pub mod formal_ai_runtime;
 pub mod formal_ai_tool;
+pub mod interactive_terminal;
 pub mod isolation;
 pub mod isolation_metadata;
 pub mod launch_identity;

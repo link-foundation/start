@@ -33,6 +33,8 @@ tempfile = "3.27.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
+vt100 = "0.18.1"
+vte = "0.15.0"
 
 # Keep each compiler process small; CI also disables incremental artifacts.
 [profile.dev]

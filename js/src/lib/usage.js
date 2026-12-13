@@ -78,6 +78,7 @@ Options:
                         (append -- <command> to run a different command there)
   --remove-original    With legacy snapshot resume, remove the stopped original after launch
   --remove-original-after <s>  Remove it only if the replacement still runs after <s> seconds
+  --force-snapshot      Recreate a stopped Docker container and reload its --env and --env-file values
   --snapshot-wait <s>   Wait up to <s> seconds for another snapshot on this host (exit 75 after)
   --snapshot-disk-wait <s>  Wait up to <s> seconds for free disk instead of refusing (exit 75 after)
   --snapshot-size-hint <bytes>  Use this writable-layer size instead of docker inspect --size

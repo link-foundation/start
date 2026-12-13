@@ -28,13 +28,14 @@ use crate::execution_attempt::{append_lifecycle, read_attempt_activity, read_att
 use crate::execution_store::{
     ExecutionRecord, ExecutionStatus, ExecutionStore, ExecutionStoreOptions,
 };
-use crate::exit_reason::{describe_exit_code_str, resolve_exit_reason};
+use crate::exit_reason::{describe_exit_code_str, resolve_record_exit_reason};
 use crate::isolation::isolation_log::{shell_quote, FATAL_MARKER_TAIL_BYTES};
 
 /// Hidden argument the detached watcher re-invokes this binary with.
 /// Not part of the public CLI surface: it is an implementation detail of the
 /// watcher, and `--help` stays free of it.
 pub const INTERNAL_FINALIZE_FLAG: &str = "--internal-finalize-detached-docker";
+pub const INTERNAL_KEPT_REASON: &str = "--internal-docker-kept-reason";
 
 /// `end_time` came from `docker inspect .State.FinishedAt` — the container's
 /// own clock, the only real finish time available.
@@ -252,18 +253,15 @@ fn finalize_with_deadline(
         record.cgroup_memory = Some(cgroup_memory);
     }
     let tail = read_attempt_log_tail(&record, FATAL_MARKER_TAIL_BYTES);
-    let (logged_main, daemon) = crate::exit_evidence::from_log(tail.as_deref());
-    let main = !daemon
-        && (logged_main
-            || (record.oom_killed == Some(true)
-                && record.exit_code.is_some_and(|code| code == 137 || code < 0)
-                && crate::exit_evidence::recent_oom_delta(
-                    &facts.cgroup_memory,
-                    &facts.finished_at,
-                )));
     record.options.insert(
         "exitEvidence".into(),
-        crate::exit_evidence::evidence_json(tail.as_deref(), main),
+        completion_evidence(
+            tail.as_deref(),
+            record.exit_code,
+            record.oom_killed == Some(true),
+            &facts.cgroup_memory,
+            &facts.finished_at,
+        ),
     );
     let reason =
         resolve_reason(&record).or_else(|| lost.then(|| WATCHER_LOST_CONTAINER.to_string()));
@@ -302,6 +300,95 @@ fn finalize_with_deadline(
     }
 }
 
+fn completion_evidence(
+    tail: Option<&str>,
+    code: Option<i32>,
+    oom_killed: bool,
+    sample: &str,
+    finished: &str,
+) -> Value {
+    let (main, daemon) = crate::exit_evidence::from_log(tail);
+    let sampled = oom_killed
+        && code.is_none_or(|code| code == 137 || code < 0)
+        && crate::exit_evidence::recent_oom_delta(sample, finished);
+    crate::exit_evidence::evidence_json(tail, !daemon && (main || sampled))
+}
+
+pub fn print_kept_reason(args: &[String]) {
+    let [id, attempt, log, exit, oom, finished, sample] = args else {
+        return;
+    };
+    let record =
+        if !id.is_empty() && std::env::var("START_DISABLE_TRACKING").as_deref() != Ok("true") {
+            let store = ExecutionStore::with_options(ExecutionStoreOptions {
+                app_folder: std::env::var("START_APP_FOLDER").ok().map(PathBuf::from),
+                ..ExecutionStoreOptions::default()
+            });
+            store.get(id).filter(|record| {
+                attempt.is_empty()
+                    || record
+                        .attempt
+                        .as_ref()
+                        .is_some_and(|current| attempt.parse() == Ok(current.number))
+            })
+        } else {
+            None
+        };
+    let mut tail = match record.as_ref() {
+        Some(record) => read_attempt_log_tail(record, FATAL_MARKER_TAIL_BYTES),
+        None => crate::isolation::isolation_log::read_log_tail(log, FATAL_MARKER_TAIL_BYTES),
+    };
+    let code = describe_exit_code_str(exit).code;
+    let evidence = completion_evidence(tail.as_deref(), code, oom == "true", sample, finished);
+    let main = evidence["mainOom"] == true && code.is_none_or(|code| code == 137 || code < 0);
+    let marker = if evidence["daemonRestart"] == true {
+        Some(crate::exit_evidence::DAEMON_RESTART)
+    } else if main {
+        Some(crate::exit_evidence::MAIN_OOM)
+    } else {
+        None
+    };
+    if let Some(marker) = marker {
+        tail.get_or_insert_with(String::new)
+            .push_str(&format!("\n{}", marker));
+    }
+    let requested = record
+        .as_ref()
+        .and_then(|record| record.options.get("stopRequestedAt"))
+        .and_then(Value::as_str);
+    let reason = crate::exit_reason::resolve_exit_reason_with_stop(
+        code,
+        tail.as_deref(),
+        requested,
+        Some(finished),
+    );
+    print!("exitCode={}", exit);
+    if let Some(reason) = reason {
+        print!(" ({})", reason);
+    }
+    print!(" oomKilled={}", oom);
+    if oom == "true" && !main {
+        print!(" ({})", crate::docker_cleanup::STICKY_OOM_NOTE);
+    } else if oom != "true"
+        && code.is_some_and(|code| crate::docker_cleanup::SELF_ABORT_EXIT_CODES.contains(&code))
+    {
+        print!(" ({})", crate::docker_cleanup::OOM_FLAG_BLIND_NOTE);
+    }
+    if let Some(first) = sample
+        .split_whitespace()
+        .nth(6)
+        .and_then(|field| field.parse::<i64>().ok())
+        .filter(|seconds| *seconds > 0)
+        .and_then(|seconds| chrono::DateTime::from_timestamp(seconds, 0))
+    {
+        print!(
+            "; cgroup OOM kill first observed at {}",
+            first.to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        );
+    }
+    println!();
+}
+
 /// Derive the `exit_reason` hint from the same evidence `--status` would use.
 fn resolve_reason(record: &ExecutionRecord) -> Option<String> {
     let tail = if record.log_path.is_empty() {
@@ -310,12 +397,7 @@ fn resolve_reason(record: &ExecutionRecord) -> Option<String> {
         read_attempt_log_tail(record, FATAL_MARKER_TAIL_BYTES)
     };
     let tail = crate::exit_evidence::record_tail(record, tail);
-    resolve_exit_reason(
-        record.exit_code,
-        tail.as_deref(),
-        record.oom_killed,
-        record.cgroup_memory.and_then(|memory| memory.oom_kills),
-    )
+    resolve_record_exit_reason(record, tail.as_deref())
 }
 
 /// Reconcile an in-memory record with one the detached watcher already

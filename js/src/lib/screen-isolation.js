@@ -1,7 +1,8 @@
 /** Screen-specific isolation helpers extracted from isolation.js */
 
-const { execSync, spawnSync } = require('child_process');
+const { execSync, spawn, spawnSync } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const {
   ensureParentDirectory,
@@ -9,6 +10,11 @@ const {
   wrapCommandWithLogFooter,
 } = require('./isolation-log-utils');
 const { toShellWords } = require('./shell-utils');
+const {
+  hasInteractiveTerminal,
+  restoreTerminalFrame,
+  saveTerminalSettings,
+} = require('./interactive-terminal');
 
 const setTimeout = globalThis.setTimeout;
 
@@ -167,6 +173,7 @@ function runScreenWithLogCapture(
   managedCompletion = false
 ) {
   const { shell, shellArg } = shellInfo;
+  const interactive = hasInteractiveTerminal();
   const screenTempDir = getTempDir('isolation', 'screen');
   const logFile =
     logPath || path.join(screenTempDir, `screen-output-${sessionName}.log`);
@@ -187,9 +194,9 @@ function runScreenWithLogCapture(
       // Wrap command to capture exit code in a sidecar file.
       // We save $? after the command completes so we can report the real exit code
       // instead of always assuming 0 (previous behavior).
-      const isBareShell = isInteractiveShellCommand(command);
+      const isBareShell = !interactive && isInteractiveShellCommand(command);
       if (!isBareShell) {
-        effectiveCommand = `${effectiveCommand}; echo $? > "${exitCodeFile}"`;
+        effectiveCommand = `( ${effectiveCommand}\n); printf '%s\\n' $? > "${exitCodeFile}"`;
       }
 
       // Create temporary screenrc with logging configuration.
@@ -203,6 +210,7 @@ function runScreenWithLogCapture(
         `logfile ${logFile}`,
         'logfile flush 0',
         'deflog on',
+        ...(interactive ? ['altscreen on'] : []),
         '',
       ].join('\n');
 
@@ -236,7 +244,7 @@ function runScreenWithLogCapture(
       // instead of the default `screenlog.0`.
       const screenArgs = isBareShell
         ? [
-            '-dmS',
+            interactive ? '-US' : '-dmS',
             sessionName,
             '-L',
             '-c',
@@ -244,7 +252,7 @@ function runScreenWithLogCapture(
             ...toShellWords(command),
           ]
         : [
-            '-dmS',
+            interactive ? '-US' : '-dmS',
             sessionName,
             '-L',
             '-c',
@@ -261,20 +269,6 @@ function runScreenWithLogCapture(
         console.error(`[screen-isolation] screenrc: ${screenrcContent.trim()}`);
         console.error(`[screen-isolation] Log file: ${logFile}`);
         console.error(`[screen-isolation] Exit code file: ${exitCodeFile}`);
-      }
-
-      // Use spawnSync with array args (not execSync string) to avoid quoting issues (issue #25)
-      // Each `screen -dmS` server inherits this env (START_*, issue #230).
-      const result = spawnSync('screen', screenArgs, {
-        stdio: 'inherit',
-        env: { ...process.env, ...env },
-      });
-
-      if (result.error) {
-        throw result.error;
-      }
-      if (result.status !== 0) {
-        throw new Error(`screen exited with code ${result.status}`);
       }
 
       // Helper to read log file output and write to stdout.
@@ -334,9 +328,9 @@ function runScreenWithLogCapture(
       };
 
       // Read exit code from sidecar file
-      const readExitCode = () => {
+      const readExitCode = (fallback = 0) => {
         if (isBareShell) {
-          return 0; // Can't capture exit code for interactive shells
+          return fallback;
         }
         try {
           const content = fs.readFileSync(exitCodeFile, 'utf8').trim();
@@ -344,14 +338,14 @@ function runScreenWithLogCapture(
           if (isDebug()) {
             console.error(`[screen-isolation] Captured exit code: ${code}`);
           }
-          return isNaN(code) ? 0 : code;
+          return isNaN(code) ? fallback : code;
         } catch {
           if (isDebug()) {
             console.error(
               `[screen-isolation] Could not read exit code file, defaulting to 0`
             );
           }
-          return 0;
+          return fallback;
         }
       };
 
@@ -368,6 +362,63 @@ function runScreenWithLogCapture(
           }
         }
       };
+
+      const screenEnv = { ...process.env, ...env };
+      if (interactive) {
+        const restoreSettings = saveTerminalSettings();
+        try {
+          // Screen handles resize directly. Restore the caller's settings
+          // independently of the client's terminal cleanup.
+          const child = spawn('screen', screenArgs, {
+            env: screenEnv,
+            stdio: 'inherit',
+          });
+          process.once('exit', restoreSettings);
+          let launchError;
+          child.once('error', (error) => {
+            launchError = error;
+          });
+          child.once('close', async (clientCode, signal) => {
+            process.off('exit', restoreSettings);
+            restoreSettings();
+            if (!launchError) {
+              await restoreTerminalFrame({
+                path: logFile,
+                start: logStartOffset,
+              });
+            }
+            const signalNumber = os.constants.signals[signal];
+            const exitCode = readExitCode(
+              clientCode ?? (signalNumber ? 128 + signalNumber : 1)
+            );
+            cleanupTempFiles();
+            resolve({
+              success: exitCode === 0,
+              sessionName,
+              message:
+                launchError?.message ||
+                `Screen session "${sessionName}" exited with code ${exitCode}`,
+              exitCode,
+            });
+          });
+        } catch (error) {
+          cleanupTempFiles();
+          throw error;
+        }
+        return;
+      }
+
+      // Each detached GNU Screen server inherits START_* (issue #230).
+      const result = spawnSync('screen', screenArgs, {
+        stdio: 'inherit',
+        env: screenEnv,
+      });
+      if (result.error || result.status !== 0) {
+        cleanupTempFiles();
+        throw (
+          result.error || new Error(`screen exited with code ${result.status}`)
+        );
+      }
 
       // Poll for session completion
       const checkInterval = 100; // ms

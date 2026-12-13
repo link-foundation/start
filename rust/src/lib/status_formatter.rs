@@ -10,7 +10,8 @@ use crate::execution_attempt::{read_attempt_activity, read_attempt_log_tail};
 use crate::execution_control::collect_process_ids;
 use crate::execution_store::{ExecutionRecord, ExecutionStatus, ExecutionStore};
 use crate::exit_reason::{
-    describe_exit_code, resolve_exit_reason, resolve_memory_exhaustion, CGROUP_OOM_EXIT_REASON,
+    describe_exit_code, resolve_memory_exhaustion, resolve_record_exit_reason,
+    CGROUP_OOM_EXIT_REASON,
 };
 use crate::isolation::isolation_log::FATAL_MARKER_TAIL_BYTES;
 use crate::output_blocks::{escape_for_links_notation, format_value_for_links_notation};
@@ -60,9 +61,7 @@ fn attach_exit_diagnostics(mut enriched: ExecutionRecord, tail: Option<&str>) ->
     let oom_kills = enriched.cgroup_memory.and_then(|memory| memory.oom_kills);
     // A record finalized before #180 may carry the cgroup OOM reason for an
     // ordinary exit (the sticky flag was blamed for exit 0/1): re-derive it.
-    if let Some(reason) =
-        resolve_exit_reason(enriched.exit_code, tail, enriched.oom_killed, oom_kills)
-    {
+    if let Some(reason) = resolve_record_exit_reason(&enriched, tail) {
         enriched.exit_reason = Some(reason);
     } else if enriched.exit_reason.as_deref() == Some(CGROUP_OOM_EXIT_REASON) {
         enriched.exit_reason = None;
@@ -122,6 +121,20 @@ fn enrich_attempt_history(record: &ExecutionRecord) -> Vec<Value> {
                 .and_then(Value::as_str)
                 .map(str::to_string);
             historical.options.remove("exitEvidence");
+            historical.options.remove("stopRequestedAt");
+            historical.end_time = attempt
+                .get("endTime")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            historical.end_time_source = attempt
+                .get("endTimeSource")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if let Some(requested) = attempt.get("stopRequestedAt") {
+                historical
+                    .options
+                    .insert("stopRequestedAt".into(), requested.clone());
+            }
             if let Some(evidence) = attempt.get("exitEvidence") {
                 historical
                     .options
