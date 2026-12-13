@@ -33,11 +33,16 @@ async function getCommandStream() {
   return commandStream;
 }
 
-/** Launch a multiplexer with its complete shell script as a single argument. */
-async function launchMultiplexer(
+/** Launch an isolation client with its exact argument vector. */
+async function launchIsolationClient(
   file,
   args,
-  { useCommandStream, env, interactive = false } = {}
+  {
+    useCommandStream,
+    env,
+    interactive = false,
+    stdin = interactive ? 'inherit' : 'ignore',
+  } = {}
 ) {
   if (!useCommandStream) {
     if (interactive) {
@@ -65,16 +70,23 @@ async function launchMultiplexer(
   const options = {
     env,
     interactive,
-    stdin: interactive ? 'inherit' : 'ignore',
+    stdin,
     stdout: 'inherit',
     stderr: 'inherit',
     mirror: false,
     capture: false,
   };
   // The asynchronous command-stream launcher checks all three descriptors
-  // for a terminal. The synchronous exact-argv path also supports redirects.
+  // for a terminal. The synchronous exact-argv path can inherit redirected
+  // descriptors without pumping or detaching them from the caller.
   const result =
-    interactive && !process.stderr.isTTY
+    stdin === 'inherit' &&
+    !(
+      interactive &&
+      process.stdin.isTTY &&
+      process.stdout.isTTY &&
+      process.stderr.isTTY
+    )
       ? command(file, ...args).sync(options)
       : await exec(file, args, options);
   return resolveChildExitCode(result.code);
@@ -89,7 +101,7 @@ function multiplexerTerminalArgs(file, args, useCommandStream) {
 
 if (import.meta.main) {
   const [, , file, ...args] = process.argv;
-  process.exitCode = await launchMultiplexer(file, args, {
+  process.exitCode = await launchIsolationClient(file, args, {
     useCommandStream: true,
     interactive: true,
   });
@@ -326,7 +338,7 @@ async function runWithHandlers(command, handlers = {}, options = {}) {
 
 export {
   getCommandStream,
-  launchMultiplexer,
+  launchIsolationClient,
   multiplexerTerminalArgs,
   outputText,
   execCommand,

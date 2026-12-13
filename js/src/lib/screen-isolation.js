@@ -3,7 +3,7 @@
 import { execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { launchMultiplexer } from './command-stream.js';
+import { launchIsolationClient } from './command-stream.js';
 import {
   ensureParentDirectory,
   getTempDir,
@@ -371,7 +371,7 @@ function runScreenWithLogCapture(
         // Screen handles resize directly. Restore the caller's terminal modes
         // independently of the client's teardown.
         process.once('exit', restoreSettings);
-        launchMultiplexer('screen', screenArgs, {
+        launchIsolationClient('screen', screenArgs, {
           useCommandStream,
           env: screenEnv,
           interactive: true,
@@ -471,7 +471,7 @@ function runScreenWithLogCapture(
       };
 
       // Each detached GNU Screen server inherits START_* (issue #230).
-      launchMultiplexer('screen', screenArgs, {
+      launchIsolationClient('screen', screenArgs, {
         useCommandStream,
         env: screenEnv,
       })
@@ -568,7 +568,7 @@ async function startDetachedScreenWithLogCapture(
   }
 
   try {
-    const status = await launchMultiplexer('screen', screenArgs, {
+    const status = await launchIsolationClient('screen', screenArgs, {
       useCommandStream,
       env: { ...process.env, ...env },
     });

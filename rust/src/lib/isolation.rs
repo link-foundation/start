@@ -14,6 +14,8 @@ use std::process::{Command, ExitStatus, Stdio};
 use crate::args_parser::generate_session_name;
 pub use crate::docker_cleanup::build_docker_runtime_args;
 use crate::docker_launch_options::{nested_environment, NESTED_DOCKER_ENV};
+use crate::exit_reason::child_status_code;
+use isolation_shell::run_isolation_client;
 /// Result of an isolation run
 #[derive(Debug, Default, Clone)]
 pub struct IsolationResult {
@@ -78,7 +80,7 @@ pub struct IsolationOptions {
     pub endpoint: Option<String>,
     /// Run in detached mode
     pub detached: bool,
-    /// Use command-stream for multiplexer launches.
+    /// Use command-stream when launching a supported isolation client.
     pub use_command_stream: bool,
     /// Start CLI executable for command-stream launches inside a native PTY.
     pub multiplexer_launcher: Option<PathBuf>,
@@ -161,41 +163,7 @@ fn launch_multiplexer(
         }
         return command.status().map(crate::exit_reason::child_status_code);
     }
-    if is_debug() {
-        eprintln!(
-            "[command-stream] Launching {}",
-            command.get_program().to_string_lossy()
-        );
-    }
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .build()?;
-    runtime.block_on(async {
-        let env = command
-            .get_envs()
-            .filter_map(|(name, value)| {
-                Some((name.to_str()?.to_owned(), value?.to_str()?.to_owned()))
-            })
-            .collect();
-        let options = command_stream::RunOptions {
-            mirror: false,
-            capture: quiet,
-            stdin: command_stream::StdinOption::Null,
-            env: Some(env),
-            trace: false,
-            ..Default::default()
-        };
-        let mut runner = command_stream::ProcessRunner::from_argv(
-            command.get_program(),
-            command.get_args(),
-            options,
-        );
-        runner
-            .run()
-            .await
-            .map(|result| result.code)
-            .map_err(io::Error::other)
-    })
+    run_isolation_client(command, quiet, command_stream::StdinOption::Null)
 }
 
 /// Check if a command is available on the system
@@ -686,10 +654,15 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
 
         let mut ssh = Command::new("ssh");
         add_ssh_environment(&mut ssh, options);
-        let status = ssh.args(&ssh_args).status();
+        ssh.args(&ssh_args);
+        let status = if options.use_command_stream {
+            run_isolation_client(&ssh, false, command_stream::StdinOption::Inherit)
+        } else {
+            ssh.status().map(child_status_code)
+        };
 
         match status {
-            Ok(s) if s.success() => IsolationResult {
+            Ok(0) => IsolationResult {
                 success: true,
                 session_name: Some(session_name.clone()),
                 message: format!(
@@ -701,8 +674,8 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
             Ok(status) => IsolationResult {
                 success: false,
                 session_name: Some(session_name),
-                message: format!("Failed to start detached SSH session on {endpoint} ({status})"),
-                exit_code: Some(crate::exit_reason::child_status_code(status)),
+                message: format!("Failed to start detached SSH session on {endpoint} (exit {status})"),
+                exit_code: Some(status),
                 ..Default::default()
             },
             Err(error) => IsolationResult {
@@ -729,26 +702,27 @@ pub fn run_in_ssh(command: &str, options: &IsolationOptions) -> IsolationResult 
 
         let mut ssh = Command::new("ssh");
         add_ssh_environment(&mut ssh, options);
-        if crate::interactive_terminal::available() {
+        let interactive = crate::interactive_terminal::available();
+        if interactive {
             ssh.arg("-t");
         }
-        let status = crate::interactive_terminal::run(
-            ssh.args(["--", &endpoint, &remote]),
-            options.log_path.as_deref(),
-            None,
-        );
+        ssh.args(["--", &endpoint, &remote]);
+        let status = if options.use_command_stream && !interactive {
+            run_isolation_client(&ssh, false, command_stream::StdinOption::Inherit)
+        } else {
+            crate::interactive_terminal::run(&mut ssh, options.log_path.as_deref(), None)
+                .map(child_status_code)
+        };
 
         match status {
             Ok(s) => IsolationResult {
-                success: s.success(),
+                success: s == 0,
                 session_name: Some(session_name.clone()),
                 message: format!(
                     "SSH session \"{}\" on {} exited with code {}",
-                    session_name,
-                    endpoint,
-                    s.code().unwrap_or(-1)
+                    session_name, endpoint, s
                 ),
-                exit_code: s.code(),
+                exit_code: Some(s),
                 ..Default::default()
             },
             Err(e) => IsolationResult {

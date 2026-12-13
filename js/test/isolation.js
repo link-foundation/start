@@ -35,17 +35,24 @@ import {
   isScreenRunFinished,
 } from '../src/lib/screen-isolation.js';
 
-it(
-  'preserves detached SSH arguments and reports an unavailable remote log',
-  { skip: process.platform === 'win32' },
-  () => {
-    const fixture = fileURLToPath(
-      new URL('../../experiments/issue-289/ssh-argv.mjs', import.meta.url)
-    );
-    const result = spawnSync(process.execPath, [fixture], { encoding: 'utf8' });
-    assert.strictEqual(result.status, 0, result.stdout + result.stderr);
-  }
-);
+for (const [launcher, args] of [
+  ['native', []],
+  ['command-stream', ['--use-command-stream']],
+]) {
+  it(
+    `preserves SSH input, arguments and launch errors with the ${launcher} launcher`,
+    { skip: process.platform === 'win32', timeout: 15_000 },
+    () => {
+      const fixture = fileURLToPath(
+        new URL('../../experiments/issue-289/ssh-argv.mjs', import.meta.url)
+      );
+      const result = spawnSync(process.execPath, [fixture, ...args], {
+        encoding: 'utf8',
+      });
+      assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+    }
+  );
+}
 
 it(
   'records a failed detached SSH launch with the client exit status',

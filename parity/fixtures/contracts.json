@@ -25,6 +25,22 @@
       "script": "test -t 1 || exit 13; printf '%s\\n' \"headless 'child' & kept\"; exit 7",
       "output": "headless 'child' & kept",
       "exitCode": 7
+    },
+    "ssh": {
+      "command": [
+        "printf",
+        "[%s]\\n",
+        "$START_SSH_LITERAL",
+        "a b",
+        ""
+      ],
+      "output": "[$START_SSH_LITERAL]\n[a b]\n[]\n",
+      "attachedInput": "fixture SSH stdin\n",
+      "attachedStderr": "fixture SSH stderr\n",
+      "attachedExitCode": 7,
+      "detachedExitCode": 0,
+      "connectionFailureExitCode": 255,
+      "diagnostic": "[command-stream] Launching ssh"
     }
   },
   "shadow-mode": {

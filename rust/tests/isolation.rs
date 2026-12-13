@@ -6,24 +6,27 @@ use start_command::{docker_pull_image, get_default_docker_image, is_command_avai
 
 #[cfg(unix)]
 #[test]
-fn preserves_detached_ssh_arguments_and_reports_an_unavailable_remote_log() {
+fn preserves_ssh_input_arguments_and_launch_errors() {
     let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../experiments/issue-289/ssh-argv.mjs");
     if !fixture.is_file() || !is_command_available("bun") {
         eprintln!("Skipping the shared SSH experiment because Bun or the checkout is unavailable");
         return;
     }
-    let output = std::process::Command::new("bun")
-        .arg(fixture)
-        .arg(env!("CARGO_BIN_EXE_start"))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}\n{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    for args in [&[][..], &["--use-command-stream"][..]] {
+        let output = std::process::Command::new("bun")
+            .arg(&fixture)
+            .arg(env!("CARGO_BIN_EXE_start"))
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }
 
 #[cfg(unix)]

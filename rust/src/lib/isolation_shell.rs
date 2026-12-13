@@ -1,11 +1,67 @@
 //! Shell command classification and argv rebuilding shared by isolation backends.
 
 use std::borrow::Cow;
+use std::io;
 use std::process::{Command, Stdio};
 
 use super::{is_debug, IsolationOptions};
 
 const SHELL_NAMES: [&str; 8] = ["bash", "zsh", "sh", "fish", "ksh", "csh", "tcsh", "dash"];
+
+pub(super) fn run_isolation_client(
+    command: &Command,
+    quiet: bool,
+    stdin: command_stream::StdinOption,
+) -> io::Result<i32> {
+    if is_debug() {
+        eprintln!(
+            "[command-stream] Launching {}",
+            command.get_program().to_string_lossy()
+        );
+    }
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()?;
+    runtime.block_on(async {
+        let env = command
+            .get_envs()
+            .filter_map(|(name, value)| {
+                Some((name.to_str()?.to_owned(), value?.to_str()?.to_owned()))
+            })
+            .collect();
+        let options = command_stream::RunOptions {
+            mirror: false,
+            capture: quiet,
+            interactive: matches!(stdin, command_stream::StdinOption::Inherit),
+            stdin,
+            env: Some(env),
+            trace: false,
+            ..Default::default()
+        };
+        let mut runner = command_stream::ProcessRunner::from_argv(
+            command.get_program(),
+            command.get_args(),
+            options,
+        );
+        if quiet {
+            return runner
+                .run()
+                .await
+                .map(|result| result.code)
+                .map_err(io::Error::other);
+        }
+        // All streams are inherited. Keep the native status for signal exits.
+        runner.start().await.map_err(io::Error::other)?;
+        let mut child = runner
+            .child()
+            .ok_or_else(|| io::Error::other("command-stream did not start a child"))?;
+        child
+            .native_mut()
+            .wait()
+            .await
+            .map(crate::exit_reason::child_status_code)
+    })
+}
 
 /// Quoting dialect of the shell that will run a rebuilt command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

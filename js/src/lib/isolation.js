@@ -7,7 +7,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { generateSessionName } from './args-parser.js';
 import {
-  launchMultiplexer,
+  launchIsolationClient,
   multiplexerTerminalArgs,
 } from './command-stream.js';
 import {
@@ -327,7 +327,7 @@ async function runTmuxWithoutTerminal(
     const start = fs.statSync(log).size;
     prepareDetachedTmuxSession(session);
     try {
-      const status = await launchMultiplexer(
+      const status = await launchIsolationClient(
         'tmux',
         [
           'set-option',
@@ -466,7 +466,7 @@ async function runInTmux(command, options = {}) {
               : effectiveCommand
           );
         }
-        const status = await launchMultiplexer('tmux', launch, {
+        const status = await launchIsolationClient('tmux', launch, {
           useCommandStream: options.useCommandStream,
         });
         if (status !== 0) {
@@ -662,15 +662,12 @@ async function runInSsh(command, options = {}) {
         console.log(`[DEBUG] shell: ${shellInvocation}`);
       }
 
-      const result = spawnSync('ssh', sshArgs, {
-        stdio: 'inherit',
+      const exitCode = await launchIsolationClient('ssh', sshArgs, {
+        useCommandStream: options.useCommandStream,
+        interactive: Boolean(options.useCommandStream && process.stdin.isTTY),
+        stdin: 'inherit',
         env: options.nestedDockerEnv,
       });
-
-      if (result.error) {
-        throw result.error;
-      }
-      const exitCode = resolveChildExitCode(result.status, result.signal);
       if (exitCode !== 0) {
         return {
           success: false,
@@ -704,6 +701,21 @@ async function runInSsh(command, options = {}) {
         console.log(`[DEBUG] shell: ${shellToUse}`);
       }
 
+      const result = (exitCode) => ({
+        success: exitCode === 0,
+        sessionName,
+        message: `SSH session "${sessionName}" on ${sshTarget} exited with code ${exitCode}`,
+        exitCode,
+      });
+      if (options.useCommandStream && !interactive) {
+        const exitCode = await launchIsolationClient('ssh', sshArgs, {
+          useCommandStream: true,
+          stdin: 'inherit',
+          env: options.nestedDockerEnv,
+        });
+        return result(exitCode);
+      }
+
       const child = interactive
         ? await spawnInteractiveTerminal('ssh', sshArgs, {
             env: options.nestedDockerEnv,
@@ -715,13 +727,8 @@ async function runInSsh(command, options = {}) {
           });
 
       return new Promise((resolve) => {
-        child.on('exit', (code) => {
-          resolve({
-            success: code === 0,
-            sessionName,
-            message: `SSH session "${sessionName}" on ${sshTarget} exited with code ${code}`,
-            exitCode: code,
-          });
+        child.on('exit', (code, signal) => {
+          resolve(result(resolveChildExitCode(code, signal)));
         });
 
         child.on('error', (err) => {
