@@ -1,13 +1,21 @@
 #!/usr/bin/env bun
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { TextDecoder } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 
 const root = new URL('../..', import.meta.url);
-const evidence = new URL('dev/log/issues/289/pulls/290/', root);
-const read = (file) =>
-  JSON.parse(gunzipSync(readFileSync(new URL(file, evidence))).toString());
+const evidence = fileURLToPath(
+  new URL('dev/log/issues/289/pulls/290/evidence.tar', root)
+);
+const readEvidence = (file) =>
+  gunzipSync(
+    execFileSync('tar', ['-xOf', evidence, file], {
+      maxBuffer: 16 * 1024 * 1024,
+    })
+  ).toString();
+const read = (file) => JSON.parse(readEvidence(file));
 const git = (...args) =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 const items = read('closed-work.json.gz').sort((a, b) => a.number - b.number);
@@ -60,9 +68,7 @@ function observe(path, job, step, outcome, line, name) {
 
 function indexResults() {
   const filesByJob = new Map();
-  const lines = gunzipSync(readFileSync(new URL(ciLog, evidence)))
-    .toString()
-    .split('\n');
+  const lines = readEvidence(ciLog).split('\n');
   for (const [index, line] of lines.entries()) {
     const header = line.match(/^([^\t]+)\t([^\t]+)\t\S+ (.*)$/);
     if (!header) {
