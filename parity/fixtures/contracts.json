@@ -89,6 +89,50 @@
   ],
   "cli-parsing": [
     {
+      "name": "Links Notation Docker backend and image",
+      "argv": [
+        "--isolated",
+        "(docker)",
+        "--image=(\"registry.example:5000/image:tag\")",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "command": "echo hello",
+      "rawCommand": ["echo", "hello"],
+      "options": {
+        "isolated": "docker",
+        "image": "registry.example:5000/image:tag"
+      }
+    },
+    {
+      "name": "Links Notation SSH backend and endpoint",
+      "argv": [
+        "--isolation=(ssh)",
+        "--endpoint",
+        "(\"user@[2001:db8::1]:2222\")",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "command": "echo hello",
+      "rawCommand": ["echo", "hello"],
+      "options": {
+        "isolated": "ssh",
+        "endpoint": "user@[2001:db8::1]:2222"
+      }
+    },
+    {
+      "name": "Links Notation backend placeholder is rejected",
+      "argv": ["--isolated", "(_)", "--", "echo", "hello"],
+      "error": "Links Notation isolation sequences require a backend at every level"
+    },
+    {
+      "name": "malformed Links Notation option is rejected",
+      "argv": ["--isolation", "(screen (docker))", "--", "echo", "hello"],
+      "error": "Expected a non-empty, flat Links Notation sequence"
+    },
+    {
       "name": "shadow wrapper flag",
       "argv": [
         "--shadow",

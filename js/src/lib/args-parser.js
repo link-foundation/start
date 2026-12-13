@@ -128,6 +128,14 @@ function generateUUID() {
   ].join('-');
 }
 
+function parseStackValues(value) {
+  const values = parseSequence(value);
+  if (values.length === 0 && value.trimStart().startsWith('(')) {
+    throw new Error('Expected a non-empty, flat Links Notation sequence');
+  }
+  return values;
+}
+
 /**
  * Parse --isolated value, handling both single values and sequences
  * @param {string} value - Isolation value (e.g., "docker" or "screen ssh docker")
@@ -135,10 +143,15 @@ function generateUUID() {
  */
 function parseIsolatedValue(value, options) {
   if (isSequence(value)) {
-    // Multi-value sequence (e.g., "screen ssh docker")
-    const backends = parseSequence(value).map((v) =>
+    // Explicit group or legacy multi-value sequence
+    const backends = parseStackValues(value).map((v) =>
       v ? v.toLowerCase() : null
     );
+    if (value.trimStart().startsWith('(') && backends.includes(null)) {
+      throw new Error(
+        'Links Notation isolation sequences require a backend at every level'
+      );
+    }
     options.isolatedStack = backends;
     options.isolated = backends[0]; // Current level
   } else {
@@ -156,8 +169,8 @@ function parseIsolatedValue(value, options) {
  */
 function parseImageValue(value, options) {
   if (isSequence(value)) {
-    // Multi-value sequence with placeholders
-    const images = parseSequence(value);
+    // Positional sequence with placeholders
+    const images = parseStackValues(value);
     options.imageStack = images;
     options.image = images[0]; // Current level
   } else {
@@ -174,8 +187,8 @@ function parseImageValue(value, options) {
  */
 function parseEndpointValue(value, options) {
   if (isSequence(value)) {
-    // Multi-value sequence with placeholders
-    const endpoints = parseSequence(value);
+    // Positional sequence with placeholders
+    const endpoints = parseStackValues(value);
     options.endpointStack = endpoints;
     options.endpoint = endpoints[0]; // Current level
   } else {
@@ -337,7 +350,7 @@ function parseOption(args, index, options) {
 
   // --isolated=<value> or --isolation=<value>
   if (arg.startsWith('--isolated=') || arg.startsWith('--isolation=')) {
-    const value = arg.split('=')[1];
+    const value = arg.slice(arg.indexOf('=') + 1);
     parseIsolatedValue(value, options);
     return 1;
   }
@@ -383,7 +396,7 @@ function parseOption(args, index, options) {
 
   // --image=<value>
   if (arg.startsWith('--image=')) {
-    const value = arg.split('=')[1];
+    const value = arg.slice('--image='.length);
     parseImageValue(value, options);
     return 1;
   }
@@ -480,7 +493,7 @@ function parseOption(args, index, options) {
 
   // --endpoint=<value>
   if (arg.startsWith('--endpoint=')) {
-    const value = arg.split('=')[1];
+    const value = arg.slice('--endpoint='.length);
     parseEndpointValue(value, options);
     return 1;
   }

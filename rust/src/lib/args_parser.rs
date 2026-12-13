@@ -45,6 +45,7 @@ use crate::docker_recovery_options::{
     parse_docker_recovery_option, validate_docker_recovery_options,
 };
 use crate::isolation::get_default_docker_image;
+use crate::sequence_parser::parse_sequence;
 
 /// Valid isolation backends
 pub const VALID_BACKENDS: [&str; 4] = ["screen", "tmux", "docker", "ssh"];
@@ -359,6 +360,22 @@ fn parse_wrapper_args(args: &[String], options: &mut WrapperOptions) -> Result<(
     Ok(())
 }
 
+fn parse_isolation_value(value: &str, option: &str) -> Result<Option<String>, String> {
+    if !value.trim_start().starts_with('(') {
+        return Ok(Some(value.to_string()));
+    }
+    match parse_sequence(value).as_slice() {
+        [None] if option == "--isolated" => {
+            Err("Links Notation isolation sequences require a backend at every level".to_string())
+        }
+        [value] => Ok(value.clone()),
+        [] => Err("Expected a non-empty, flat Links Notation sequence".to_string()),
+        _ => Err(format!(
+            "{option} accepts one isolation value in the Rust CLI"
+        )),
+    }
+}
+
 /// Parse a single option from args array
 /// Returns number of arguments consumed (0 if not recognized)
 fn parse_option(
@@ -404,7 +421,8 @@ fn parse_option(
     // --isolated, --isolation, or -i
     if arg == "--isolated" || arg == "--isolation" || arg == "-i" {
         if index + 1 < args.len() && !args[index + 1].starts_with('-') {
-            options.isolated = Some(args[index + 1].to_lowercase());
+            options.isolated =
+                parse_isolation_value(&args[index + 1], "--isolated")?.map(|v| v.to_lowercase());
             return Ok(2);
         } else {
             return Err(format!(
@@ -415,8 +433,11 @@ fn parse_option(
     }
 
     // --isolated=<value> or --isolation=<value>
-    if arg.starts_with("--isolated=") || arg.starts_with("--isolation=") {
-        options.isolated = Some(arg.split('=').nth(1).unwrap_or("").to_lowercase());
+    if let Some(value) = arg
+        .strip_prefix("--isolated=")
+        .or_else(|| arg.strip_prefix("--isolation="))
+    {
+        options.isolated = parse_isolation_value(value, "--isolated")?.map(|v| v.to_lowercase());
         return Ok(1);
     }
 
@@ -451,7 +472,7 @@ fn parse_option(
     // --image (for docker)
     if arg == "--image" {
         if index + 1 < args.len() && !args[index + 1].starts_with('-') {
-            options.image = Some(args[index + 1].clone());
+            options.image = parse_isolation_value(&args[index + 1], "--image")?;
             return Ok(2);
         } else {
             return Err(format!("Option {} requires an image name argument", arg));
@@ -459,8 +480,8 @@ fn parse_option(
     }
 
     // --image=<value>
-    if arg.starts_with("--image=") {
-        options.image = Some(arg.split('=').nth(1).unwrap_or("").to_string());
+    if let Some(value) = arg.strip_prefix("--image=") {
+        options.image = parse_isolation_value(value, "--image")?;
         return Ok(1);
     }
 
@@ -568,7 +589,7 @@ fn parse_option(
     // --endpoint (for ssh)
     if arg == "--endpoint" {
         if index + 1 < args.len() && !args[index + 1].starts_with('-') {
-            options.endpoint = Some(args[index + 1].clone());
+            options.endpoint = parse_isolation_value(&args[index + 1], "--endpoint")?;
             return Ok(2);
         } else {
             return Err(format!("Option {} requires an endpoint argument", arg));
@@ -576,8 +597,8 @@ fn parse_option(
     }
 
     // --endpoint=<value>
-    if arg.starts_with("--endpoint=") {
-        options.endpoint = Some(arg.split('=').nth(1).unwrap_or("").to_string());
+    if let Some(value) = arg.strip_prefix("--endpoint=") {
+        options.endpoint = parse_isolation_value(value, "--endpoint")?;
         return Ok(1);
     }
 

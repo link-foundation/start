@@ -29,14 +29,16 @@ function buildNextLevelCommand(options, command) {
 
   // Remaining isolation stack (skip first which is current level)
   const remainingStack = options.isolatedStack.slice(1);
-  parts.push(`--isolated "${remainingStack.join(' ')}"`);
+  parts.push(
+    `--isolated ${quoteShellArg(formatSequence(remainingStack), 'posix')}`
+  );
 
   // Shift option values and add if non-empty
   if (options.imageStack && options.imageStack.length > 1) {
     const remainingImages = options.imageStack.slice(1);
     const imageStr = formatSequence(remainingImages);
     if (imageStr && imageStr !== '_'.repeat(remainingImages.length)) {
-      parts.push(`--image "${imageStr}"`);
+      parts.push(`--image ${quoteShellArg(imageStr, 'posix')}`);
     }
   }
 
@@ -44,7 +46,7 @@ function buildNextLevelCommand(options, command) {
     const remainingEndpoints = options.endpointStack.slice(1);
     const endpointStr = formatSequence(remainingEndpoints);
     if (endpointStr) {
-      parts.push(`--endpoint "${endpointStr}"`);
+      parts.push(`--endpoint ${quoteShellArg(endpointStr, 'posix')}`);
     }
   }
 
@@ -52,7 +54,7 @@ function buildNextLevelCommand(options, command) {
     const remainingSessions = options.sessionStack.slice(1);
     const sessionStr = formatSequence(remainingSessions);
     if (sessionStr && sessionStr !== '_'.repeat(remainingSessions.length)) {
-      parts.push(`--session "${sessionStr}"`);
+      parts.push(`--session ${quoteShellArg(sessionStr, 'posix')}`);
     }
   }
 

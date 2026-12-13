@@ -1,14 +1,13 @@
 //! Sequence Parser for Isolation Stacking
 //!
-//! Parses space-separated sequences with underscore placeholders for
-//! distributing options across isolation levels.
-//!
-//! Based on Links Notation conventions and mirrors the JavaScript implementation
-//! in js/src/lib/sequence-parser.js.
+//! Reads flat Links Notation groups and legacy whitespace-separated options.
 
-/// Parse a space-separated sequence with underscore placeholders.
+use links_notation::{parse_lino_to_links_with_config, LiNo, ParserConfig};
+
+/// Parse a flat Links Notation group or legacy sequence with underscore placeholders.
 ///
 /// Returns a Vec of Option<String>, with None for underscore placeholders.
+/// An invalid Links Notation group returns an empty Vec.
 ///
 /// # Examples
 ///
@@ -23,15 +22,35 @@
 /// assert_eq!(parse_sequence("_ ssh _"), vec![None, Some("ssh".to_string()), None]);
 /// ```
 pub fn parse_sequence(value: &str) -> Vec<Option<String>> {
-    // split_whitespace handles leading/trailing whitespace and returns empty iter for empty/whitespace-only strings
-    let parts: Vec<Option<String>> = value
+    let value = value.trim();
+    if value.starts_with('(') {
+        let config = ParserConfig::new().with_max_depth(8);
+        let Ok(links) = parse_lino_to_links_with_config(value, &config) else {
+            return Vec::new();
+        };
+        let [LiNo::Link { id: None, values }] = links.as_slice() else {
+            return Vec::new();
+        };
+        return values
+            .iter()
+            .map(|link| match link {
+                LiNo::Ref(value) if !value.is_empty() => {
+                    Some((value != "_").then(|| value.clone()))
+                }
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default();
+    }
+
+    // Keep old bare tokens such as node:20 and user@[::1]:22 intact.
+    value
         .split_whitespace()
         .map(|v| if v == "_" { None } else { Some(v.to_string()) })
-        .collect();
-    parts
+        .collect()
 }
 
-/// Format a sequence array back to a space-separated string.
+/// Format a sequence as a whitespace-separated string or a Links Notation group.
 ///
 /// None values are represented as underscores.
 ///
@@ -47,11 +66,17 @@ pub fn format_sequence(sequence: &[Option<String>]) -> String {
     if sequence.is_empty() {
         return String::new();
     }
-    sequence
+    let values: Vec<&str> = sequence
         .iter()
         .map(|v| v.as_deref().unwrap_or("_"))
-        .collect::<Vec<_>>()
-        .join(" ")
+        .collect();
+    if values
+        .iter()
+        .any(|value| value.chars().any(char::is_whitespace) || value.starts_with('('))
+    {
+        return LiNo::anonymous(values.into_iter().map(LiNo::Ref).collect()).to_string();
+    }
+    values.join(" ")
 }
 
 /// Shift a sequence by removing the first element.
@@ -70,7 +95,7 @@ pub fn shift_sequence(sequence: &[Option<String>]) -> Vec<Option<String>> {
     sequence[1..].to_vec()
 }
 
-/// Check if a string represents a multi-value sequence (contains spaces).
+/// Check if a string uses sequence syntax.
 ///
 /// # Examples
 ///
@@ -81,7 +106,7 @@ pub fn shift_sequence(sequence: &[Option<String>]) -> Vec<Option<String>> {
 /// assert!(!is_sequence(""));
 /// ```
 pub fn is_sequence(value: &str) -> bool {
-    value.contains(' ')
+    value.trim_start().starts_with('(') || value.contains(' ')
 }
 
 /// Distribute a single option value across all isolation levels.
@@ -202,6 +227,26 @@ mod tests {
     #[test]
     fn test_parse_sequence_single() {
         assert_eq!(parse_sequence("docker"), vec![Some("docker".to_string())]);
+    }
+
+    #[test]
+    fn reads_grouped_sequence_with_quoted_references() {
+        let expected = vec![
+            None,
+            Some("registry.example:5000/image:tag".to_string()),
+            Some("two words".to_string()),
+        ];
+        assert_eq!(
+            parse_sequence(r#"(_ "registry.example:5000/image:tag" "two words")"#),
+            expected
+        );
+        assert_eq!(parse_sequence(&format_sequence(&expected)), expected);
+    }
+
+    #[test]
+    fn rejects_nested_groups_and_extra_top_level_links() {
+        assert!(parse_sequence("(screen (ssh docker))").is_empty());
+        assert!(parse_sequence("(screen)\n(docker)").is_empty());
     }
 
     #[test]

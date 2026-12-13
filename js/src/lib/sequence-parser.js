@@ -1,15 +1,14 @@
 /**
  * Sequence Parser for Isolation Stacking
  *
- * Parses space-separated sequences with underscore placeholders for
- * distributing options across isolation levels.
- *
- * Based on Links Notation conventions (https://github.com/link-foundation/links-notation)
+ * Reads flat Links Notation groups and legacy whitespace-separated options.
  */
 
+import { Parser, quoteReference } from 'links-notation';
+
 /**
- * Parse a space-separated sequence with underscore placeholders
- * @param {string} value - Space-separated values (e.g., "screen ssh docker")
+ * Parse a sequence with underscore placeholders.
+ * @param {string} value - A flat Links Notation group or legacy sequence
  * @returns {(string|null)[]} Array of values, with null for underscore placeholders
  */
 function parseSequence(value) {
@@ -22,24 +21,40 @@ function parseSequence(value) {
     return [];
   }
 
-  // Split by whitespace
-  const parts = trimmed.split(/\s+/);
+  if (trimmed.startsWith('(')) {
+    try {
+      const links = new Parser({ maxDepth: 8 }).parse(trimmed);
+      if (links.length === 1 && links[0].id === null) {
+        const { values } = links[0];
+        if (values.every(({ id, values }) => id && values.length === 0)) {
+          return values.map(({ id }) => (id === '_' ? null : id));
+        }
+      }
+    } catch {
+      // The CLI reports invalid groups without exposing raw parser input.
+    }
+    return [];
+  }
 
-  // Convert underscores to null (placeholder)
-  return parts.map((v) => (v === '_' ? null : v));
+  // Keep old bare tokens such as node:20 and user@[::1]:22 intact.
+  return trimmed.split(/\s+/).map((value) => (value === '_' ? null : value));
 }
 
 /**
  * Format a sequence array back to a string
  * @param {(string|null)[]} sequence - Array of values with nulls for placeholders
- * @returns {string} Space-separated string with underscores for nulls
+ * @returns {string} Sequence with underscores for nulls
  */
 function formatSequence(sequence) {
   if (!Array.isArray(sequence) || sequence.length === 0) {
     return '';
   }
 
-  return sequence.map((v) => (v === null ? '_' : v)).join(' ');
+  const values = sequence.map((value) => value ?? '_');
+  if (values.some((value) => /\s/.test(value) || value.startsWith('('))) {
+    return `(${values.map((value) => quoteReference(value)).join(' ')})`;
+  }
+  return values.join(' ');
 }
 
 /**
@@ -55,12 +70,15 @@ function shiftSequence(sequence) {
 }
 
 /**
- * Check if a string represents a multi-value sequence (contains spaces)
+ * Check if a string uses sequence syntax.
  * @param {string} value - Value to check
- * @returns {boolean} True if contains spaces (multi-value)
+ * @returns {boolean} True for an explicit group or a legacy value with spaces
  */
 function isSequence(value) {
-  return typeof value === 'string' && value.includes(' ');
+  return (
+    typeof value === 'string' &&
+    (value.trimStart().startsWith('(') || value.includes(' '))
+  );
 }
 
 /**

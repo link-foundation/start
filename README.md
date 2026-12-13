@@ -934,6 +934,18 @@ $ --isolated ssh --endpoint user@remote.server -- npm test
 $ -i tmux -s my-session -d bun start
 ```
 
+The JavaScript CLI accepts a flat Links Notation group for an isolation stack.
+Use `_` to leave an image or endpoint unset at a specific level. Quote any
+reference that contains a colon, such as a tagged Docker image.
+
+```bash
+$ --isolated '(screen docker)' --image '(_ "alpine:latest")' -- echo "hello from Docker"
+```
+
+Both editions accept a group with one value for `--isolated`, `--image`, or
+`--endpoint`. Existing bare option values still work. JavaScript also continues
+to accept whitespace-separated stacks with bare option values.
+
 An attached terminal gives full-screen applications the caller's dimensions and
 passes resizes and input through. On exit, the last alternate-screen frame
 stays in scrollback above the finish block. The same behavior applies to direct

@@ -96,6 +96,7 @@ fn cli_parsing_matches_shared_goldens() {
             assert_eq!(actual, expected);
         }
         let mut observed = json!({"isolated": options.isolated, "detached": options.detached,
+            "image": options.image, "endpoint": options.endpoint,
             "session": options.session, "status": options.status, "outputFormat": options.output_format,
             "memory": options.memory, "memoryReservation": options.memory_reservation, "cpus": options.cpus, "resume": options.resume,
             "snapshotWait": seconds(options.snapshot.wait),

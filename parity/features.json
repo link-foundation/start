@@ -436,6 +436,7 @@
         "tests": [
           "js/test/isolation.js",
           "js/test/isolation-stacking.js",
+          "js/test/shared-golden.js",
           "js/test/regression-236.js",
           "js/test/echo-integration.js",
           "js/test/regression-281.js"
@@ -453,6 +454,7 @@
         "tests": [
           "rust/tests/isolation.rs",
           "rust/tests/isolation_unit.rs",
+          "rust/tests/shared_golden.rs",
           "rust/tests/regression_236.rs",
           "rust/tests/regression_281.rs"
         ]
@@ -2595,7 +2597,8 @@
           "rust/src/lib/sequence_parser.rs"
         ],
         "tests": [
-          "rust/tests/sequence_parser.rs"
+          "rust/tests/sequence_parser.rs",
+          "rust/src/lib/sequence_parser.rs"
         ]
       },
       "manualRust": [
@@ -2615,7 +2618,7 @@
         {
           "construct": "optional/nullish fields",
           "source": "js/src/lib/sequence-parser.js",
-          "line": 205,
+          "line": 223,
           "issue": "https://github.com/link-foundation/meta-language/issues/204"
         },
         {
@@ -2633,7 +2636,7 @@
         {
           "construct": "string operations",
           "source": "js/src/lib/sequence-parser.js",
-          "line": 20,
+          "line": 19,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
         }
       ]

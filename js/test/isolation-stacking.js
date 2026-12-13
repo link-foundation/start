@@ -9,8 +9,45 @@ import {
   hasStackedIsolation,
   MAX_ISOLATION_DEPTH,
 } from '../src/lib/args-parser.js';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
+import { splitShellWords } from '../src/lib/shell-utils.js';
 
 describe('Isolation Stacking - Args Parser', () => {
+  it('passes grouped Links Notation settings to the next isolation level', () => {
+    const { wrapperOptions, command } = parseArgs([
+      '--isolated',
+      '(screen ssh docker)',
+      '--endpoint',
+      '(_ "user@[2001:db8::1]:2222" _)',
+      '--image',
+      '(_ _ "registry.example:5000/image:tag")',
+      '--',
+      'echo',
+      'hello',
+    ]);
+    validateOptions(wrapperOptions);
+    const args = splitShellWords(
+      buildNextLevelCommand(wrapperOptions, command),
+      'posix'
+    );
+    expect(args[0]).toBe('$');
+    const next = parseArgs(args.slice(1));
+    validateOptions(next.wrapperOptions);
+    expect(next.wrapperOptions.isolatedStack).toEqual(['ssh', 'docker']);
+    expect(next.wrapperOptions.endpoint).toBe('user@[2001:db8::1]:2222');
+    expect(next.wrapperOptions.imageStack).toEqual([
+      null,
+      'registry.example:5000/image:tag',
+    ]);
+    expect(next.rawCommand).toEqual(['echo', 'hello']);
+  });
+
+  it('rejects malformed Links Notation instead of falling through to a command', () => {
+    expect(() => parseArgs(['--isolated', '(screen', '--', 'echo'])).toThrow(
+      'flat Links Notation sequence'
+    );
+  });
+
   describe('parseArgs with stacked --isolated', () => {
     it('should parse single isolation (backward compatible)', () => {
       const result = parseArgs(['--isolated', 'docker', '--', 'npm', 'test']);
