@@ -11,3 +11,5 @@ Wait for attached tmux commands when the caller has no terminal, including throu
 Verify stored execution properties against their linked copies after saving and keep those copies in sync during stale execution cleanup.
 
 Pass `--` and every later argument to the child when the child command name precedes the separator.
+
+Keep newly created isolation accounts available until detached Screen and tmux commands finish. Report the full account name in the start and finish metadata.
