@@ -20,6 +20,86 @@ const testPath = /^(js\/test\/|rust\/tests\/|parity\/fixtures\/)/;
 const artifactPath =
   /^(\.github\/|docs\/|examples\/|experiments\/|lib\/)|\.md$/i;
 const testCache = new Map();
+const ciLog = 'corrected-ci-49094274748.log.gz';
+const observedTests = new Map();
+
+function observe(path, job, step, outcome, line) {
+  if (!observedTests.has(path)) {
+    observedTests.set(path, new Map());
+  }
+  const jobs = observedTests.get(path);
+  const key = `${job}\t${step}`;
+  if (!jobs.has(key)) {
+    jobs.set(key, {
+      job,
+      step,
+      firstResultLine: line,
+      passed: 0,
+      skipped: 0,
+      failed: 0,
+    });
+  }
+  jobs.get(key)[outcome] += 1;
+}
+
+function indexResults() {
+  const filesByJob = new Map();
+  const lines = gunzipSync(readFileSync(new URL(ciLog, evidence)))
+    .toString()
+    .split('\n');
+  for (const [index, line] of lines.entries()) {
+    const header = line.match(/^([^\t]+)\t([^\t]+)\t\S+ (.*)$/);
+    if (!header) {
+      continue;
+    }
+    const [, job, step, output] = header;
+    if (job.startsWith('Test (Bun on ')) {
+      const file = output.match(/^##\[group\](test[/\\].+\.[cm]?js):$/)?.[1];
+      if (file) {
+        filesByJob.set(job, `js/${file.replaceAll('\\', '/')}`);
+      } else if (output === '##[endgroup]') {
+        filesByJob.delete(job);
+      }
+      const test = output.match(/^\((pass|skip|fail)\) /)?.[1];
+      if (test && filesByJob.has(job)) {
+        observe(
+          filesByJob.get(job),
+          job,
+          step,
+          { pass: 'passed', skip: 'skipped', fail: 'failed' }[test],
+          index + 1
+        );
+      }
+    } else if (job.startsWith('Rust CI/CD / Test (')) {
+      const executable = output.match(
+        /Running[^`]*`[^` ]*[/\\]([\w-]+)-[0-9a-f]{16}(?:\.exe)?`$/
+      )?.[1];
+      if (executable) {
+        filesByJob.set(job, executable);
+      }
+      const test = output.match(/^test ([^ ]+) \.\.\. (ok|ignored|FAILED)\b/);
+      if (!test || !filesByJob.has(job)) {
+        continue;
+      }
+      const executableName = filesByJob.get(job);
+      let path = `rust/tests/${executableName}.rs`;
+      if (executableName === 'start_command') {
+        const module = test[1].split('::')[0];
+        path =
+          currentPath(`rust/src/${module}.rs`) ?? `rust/src/${module}/mod.rs`;
+      }
+      if (existsSync(new URL(path, root))) {
+        observe(
+          path,
+          job,
+          step,
+          { ok: 'passed', ignored: 'skipped', FAILED: 'failed' }[test[2]],
+          index + 1
+        );
+      }
+    }
+  }
+}
 
 function includesTests(path) {
   if (!testCache.has(path)) {
@@ -44,6 +124,8 @@ function currentPath(path) {
     ? renamed
     : null;
 }
+
+indexResults();
 
 for (const pull of pulls) {
   const sha = pull.mergeCommit.oid;
@@ -77,7 +159,7 @@ for (const issue of items) {
       'grep',
       '-l',
       '-E',
-      `#${issue.number}([^0-9]|$)`,
+      `(issue[[:space:]]+|\\()#${issue.number}([^0-9]|$)|regression[-_]${issue.number}([^0-9]|$)`,
       '--',
       'js/test',
       'rust/tests',
@@ -104,6 +186,15 @@ for (const issue of items) {
           Number(match[1])
         )
       : [];
+  const testPaths = new Set([
+    ...referencedTests,
+    ...pullNumbers.flatMap((number) => history.get(number).currentTests),
+  ]);
+  const testRuns = [...testPaths].flatMap((path) =>
+    observedTests.has(path)
+      ? [{ path, jobs: [...observedTests.get(path).values()] }]
+      : []
+  );
   console.log(
     JSON.stringify({
       number: issue.number,
@@ -113,13 +204,16 @@ for (const issue of items) {
       closedAt: issue.closed_at,
       stateReason: issue.state_reason,
       ...(requiredReferences.length && {
-        requiredClosingIssues: [...new Set([issue.number, ...requiredReferences])],
+        requiredClosingIssues: [
+          ...new Set([issue.number, ...requiredReferences]),
+        ],
       }),
       deliveries: pullNumbers.map((number) => ({
         number,
         ...history.get(number),
       })),
       referencedTests,
+      testRuns,
     })
   );
 }
