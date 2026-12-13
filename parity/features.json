@@ -2673,7 +2673,7 @@
           "rust/src/lib/substitution.rs"
         ],
         "tests": [
-          "rust/tests/integration.rs"
+          "rust/src/lib/substitution.rs"
         ]
       },
       "manualRust": [
