@@ -16,6 +16,7 @@ const {
 const {
   // Timeline format exports (new names)
   TIMELINE_MARKER,
+  HANDOFF_SEPARATOR_WIDTH,
   createTimelineLine,
   createEmptyTimelineLine,
 
@@ -89,9 +90,16 @@ describe('output-blocks module', () => {
     });
 
     it('draws the T-shaped handoff separator between agent sections', () => {
-      // Part 4 of the new spec: the vertical bar with a horizontal run
-      // branching from it, surrounded by completely empty lines.
-      expect(createHandoffSeparatorLine()).toBe('│──');
+      // Part 4 of the new spec: a proper T junction — a tee connector plus a
+      // fixed run of horizontal box-drawing dashes, exactly 50 characters
+      // wide (the tee plus 49 dashes), surrounded by bar spine lines.
+      expect(createHandoffSeparatorLine()).toBe(
+        '┤─────────────────────────────────────────────────'
+      );
+      expect(HANDOFF_SEPARATOR_WIDTH).toBe(50);
+      expect(createHandoffSeparatorLine().length).toBe(50);
+      expect(createHandoffSeparatorLine().startsWith('┤')).toBe(true);
+      expect(createHandoffSeparatorLine().slice(1)).toBe('─'.repeat(49));
     });
 
     it('draws a lead-in spine only after a bare non-spine, non-empty line', () => {
@@ -185,36 +193,38 @@ describe('output-blocks module', () => {
       expect(createResultMarkerLine(1, '')).toBe('✗');
     });
 
-    it('should append the exit note after the marker', () => {
-      expect(createResultMarkerLine(3, 'exit 3')).toBe('✗ exit 3');
-      expect(createResultMarkerLine(1, 'exit 1')).toBe('✗ exit 1');
+    it('should append the exit note in parentheses on failure only', () => {
+      // The failure marker renders as the cross, a space, then the exit code
+      // in parentheses; success markers stay bare.
+      expect(createResultMarkerLine(3, 'exit 3')).toBe('✗ (exit 3)');
+      expect(createResultMarkerLine(1, 'exit 1')).toBe('✗ (exit 1)');
+      expect(createResultMarkerLine(127, 'exit 127')).toBe('✗ (exit 127)');
+      expect(createResultMarkerLine(0, 'exit 0')).toBe('✓');
     });
   });
 
   describe('createCommandBlockClosing', () => {
-    it('should build output, empty line, marker, empty line, spine', () => {
+    it('should build output, empty line, marker, spine (marker adjacent)', () => {
       expect(createCommandBlockClosing(['out'], 0)).toEqual([
         'out',
         '',
         '✓',
-        '',
         '│',
       ]);
       expect(createCommandBlockClosing(['l1', 'l2'], 3, 'exit 3')).toEqual([
         'l1',
         'l2',
         '',
-        '✗ exit 3',
-        '',
+        '✗ (exit 3)',
         '│',
       ]);
     });
 
-    it('should render marker, empty line, spine for no output', () => {
-      expect(createCommandBlockClosing([], 0)).toEqual(['', '✓', '', '│']);
+    it('should render marker, spine for no output', () => {
+      expect(createCommandBlockClosing([], 0)).toEqual(['', '✓', '│']);
     });
 
-    it('should keep the marker off the command line and resume the spine after the empty line', () => {
+    it('should keep the marker off the command line and adjacent to the spine line', () => {
       const block = [
         createCommandLine('echo hi'),
         ...createCommandBlockClosing(['hi'], 0),
@@ -223,8 +233,8 @@ describe('output-blocks module', () => {
       expect(block[1]).toBe('hi');
       expect(block[2]).toBe('');
       expect(block[3]).toBe('✓');
-      expect(block[4]).toBe('');
-      expect(block[5]).toBe('│');
+      // No empty line between the marker and the spine resume.
+      expect(block[4]).toBe('│');
     });
   });
 

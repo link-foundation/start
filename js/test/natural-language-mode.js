@@ -3,6 +3,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
+const { HANDOFF_SEPARATOR_WIDTH } = require('../src/lib/output-blocks');
 const {
   slugifyRequest,
   promptFolderName,
@@ -563,8 +564,34 @@ describe('natural-language-mode runAgentTarget', () => {
     const joined = notes.join('\n');
     expect(joined).toMatch(/\$ exit 7/);
     expect(joined).not.toContain('run_shell_command');
-    expect(joined).toContain('✗ exit 7');
+    // The failure marker note is parenthesized: cross, space, exit in parens.
+    expect(joined).toContain('✗ (exit 7)');
     cleanup(tmp);
+  });
+
+  it('draws the T-shaped handoff separator at the pinned 50-char width', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async () => stopResponse('done');
+    const notes = [];
+    await runNaturalLanguageMode({
+      request: 'say done',
+      config: agentConfig(logDir),
+      cwd: tmp,
+      note: (m) => notes.push(m),
+    });
+    // The separator is a tee connector plus a fixed 50-char run of dashes,
+    // surrounded by bar spine lines — never completely empty lines.
+    const width = HANDOFF_SEPARATOR_WIDTH;
+    expect(width).toBe(50);
+    const separators = notes.filter((line) => line.startsWith('┤'));
+    expect(separators).toHaveLength(1);
+    expect(separators[0].length).toBe(50);
+    expect(separators[0].slice(1)).toBe('─'.repeat(49));
+    globalThis.fetch = realFetch;
+    cleanup(tmp);
+    cleanup(logDir);
   });
 });
 

@@ -13,15 +13,16 @@
  *    line — never on the command line and never immediately after it.
  * 5. A command block breaks the spine: one truly empty line precedes the
  *    dollar command line, the output lines follow, then one truly empty
- *    line, the result marker on its own line, one more truly empty line, and
- *    the spine resumes with a bar line (`│`). Speech never sits between the
- *    marker and the spine resume.
- * 6. A failed result may carry an exit note on its marker line (e.g.
- *    `✗ exit 3`), drawn via createResultMarkerLine.
+ *    line, the result marker on its own line, and the spine resumes
+ *    immediately with a bar line (`│`) — the marker is directly adjacent to
+ *    the spine line with no empty line between them. Speech never sits
+ *    between the marker and the spine resume.
+ * 6. A failed result carries its exit note in parentheses on its marker line
+ *    (e.g. `✗ (exit 3)`), drawn via createResultMarkerLine.
  * 7. Between one agent section and the next agent header a T-shaped
- *    handoff separator (`│──`, a vertical bar spine line with a horizontal
- *    run branching from it) sits on its own line, surrounded by completely
- *    empty lines.
+ *    handoff separator is drawn: a tee connector on a fixed 50-character
+ *    run of horizontal box-drawing dashes (`┤` plus 49 `─`), surrounded by
+ *    bar spine lines (`│`) — never by completely empty lines.
  *
  * Core concepts:
  * - `│` prefix → tool metadata (timeline marker)
@@ -40,10 +41,13 @@ const SPINE = TIMELINE_MARKER;
 const SUCCESS_MARKER = '✓';
 const FAILURE_MARKER = '✗';
 
-// Handoff separator: the vertical bar spine with a horizontal run branching
-// from it (T-shape), drawn between one agent section and the next agent
-// header.
-const HANDOFF_SEPARATOR = `${TIMELINE_MARKER}──`;
+// Handoff separator: a proper T junction drawn between one agent section and
+// the next agent header — a tee connector (`┤`, the vertical bar spine with
+// a horizontal run branching from it) plus a fixed run of horizontal
+// box-drawing dashes at a deterministic total width, surrounded by bar spine
+// lines (never completely empty lines).
+const HANDOFF_SEPARATOR_WIDTH = 50;
+const HANDOFF_SEPARATOR = `┤${'─'.repeat(HANDOFF_SEPARATOR_WIDTH - 1)}`;
 
 /**
  * Create a metadata line with timeline marker prefix
@@ -100,35 +104,40 @@ function getResultMarker(exitCode) {
 }
 
 /**
- * Build the result marker line for a command block, with the optional exit
- * note appended after the marker (e.g. `✗ exit 3`). The marker stands alone
- * on its own line — never on the command line and never immediately after
- * it (docs/output-guidelines.md, rule 4).
+ * Build the result marker line for a command block. Success markers stay
+ * bare (`✓`); a failure marker carries its exit note in parentheses (e.g.
+ * `✗ (exit 3)`) — the cross, a space, then the exit code in parentheses. The
+ * marker stands alone on its own line — never on the command line and never
+ * immediately after it (docs/output-guidelines.md, rule 4).
  * @param {number} exitCode - Exit code (0 = success)
- * @param {string} [exitNote] - Optional note appended after the marker,
- *   e.g. `exit 3`
- * @returns {string} The marker line (with the note when given)
+ * @param {string|number} [exitNote] - Optional note appended in parentheses
+ *   on failure, e.g. `exit 3`
+ * @returns {string} The marker line (with the parenthesized note when given)
  */
 function createResultMarkerLine(exitCode, exitNote) {
   const marker = getResultMarker(exitCode);
   const note =
-    exitNote === undefined || exitNote === null ? '' : String(exitNote);
-  return note.trim() === '' ? marker : `${marker} ${note}`;
+    exitNote === undefined || exitNote === null ? '' : String(exitNote).trim();
+  if (marker === SUCCESS_MARKER || note === '') {
+    return marker;
+  }
+  return `${marker} (${note})`;
 }
 
 /**
  * Build the canonical command-block closing sequence that follows the
  * dollar-prefixed command line: the output lines, one empty line, the result
- * marker on its own line (with the optional exit note), one empty line, then
- * one bar spine line so the spine resumes after the block breaks it
- * (docs/output-guidelines.md, rule 5). Speech never sits between the marker
- * and the spine resume — the closing sequence is emitted in one piece. When
- * the result has no output the sequence is: empty line, marker line, empty
- * line, bar spine line.
+ * marker on its own line (with the parenthesized exit note on failure), then
+ * immediately one bar spine line so the spine resumes after the block breaks
+ * it (docs/output-guidelines.md, rule 5) — the marker is directly adjacent
+ * to the spine line with no empty line between them. Speech never sits
+ * between the marker and the spine resume — the closing sequence is emitted
+ * in one piece. When the result has no output the sequence is: empty line,
+ * marker line, bar spine line.
  * @param {string[]} outputLines - The output lines (may be empty)
  * @param {number} exitCode - Exit code (0 = success)
- * @param {string} [exitNote] - Optional note appended to the marker line,
- *   e.g. `exit 3`
+ * @param {string|number} [exitNote] - Optional note appended to the marker
+ *   line in parentheses, e.g. `exit 3`
  * @returns {string[]} The closing sequence lines
  */
 function createCommandBlockClosing(outputLines, exitCode, exitNote) {
@@ -136,17 +145,19 @@ function createCommandBlockClosing(outputLines, exitCode, exitNote) {
     ...outputLines,
     '',
     createResultMarkerLine(exitCode, exitNote),
-    '',
     createEmptyTimelineLine(),
   ];
 }
 
 /**
- * The T-shaped agent handoff separator: a vertical bar spine line with a
- * horizontal separator run branching from it, drawn on its own line. It is
- * surrounded by completely empty lines (drawn by the caller), marking the
- * handoff between one agent section and the next agent header.
- * @returns {string} The T-shaped separator line (`│──`)
+ * The T-shaped agent handoff separator: a proper T junction — a tee
+ * connector (`┤`, the vertical bar spine with a horizontal run branching
+ * from it) followed by a fixed run of horizontal box-drawing dashes so the
+ * line is exactly HANDOFF_SEPARATOR_WIDTH (50) characters wide. It is
+ * surrounded by bar spine lines (drawn by the caller), never by completely
+ * empty lines, marking the handoff between one agent section and the next
+ * agent header.
+ * @returns {string} The T-shaped separator line (50 characters wide)
  */
 function createHandoffSeparatorLine() {
   return HANDOFF_SEPARATOR;
@@ -547,6 +558,7 @@ function formatAsNestedLinksNotation(obj, indent = 2, depth = 0) {
 module.exports = {
   // Timeline format API (formerly "status spine")
   TIMELINE_MARKER,
+  HANDOFF_SEPARATOR_WIDTH,
   SPINE, // deprecated, use TIMELINE_MARKER
   SUCCESS_MARKER,
   FAILURE_MARKER,

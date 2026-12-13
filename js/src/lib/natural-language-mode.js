@@ -555,9 +555,9 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       const args = call?.function?.arguments ?? null;
       const result = executeToolCall(call, cwd, commandTimeoutMs);
       // The command block breaks the spine: empty line, dollar command,
-      // output, empty line, marker, empty line, spine resume — drawn as one
-      // piece so no speech can wedge between the marker and the spine
-      // (new spec, part 3).
+      // output, empty line, marker, spine resume (marker adjacent to the
+      // spine) — drawn as one piece so no speech can wedge between the
+      // marker and the spine (new spec, part 3).
       for (const line of renderer.result(name, args, result)) {
         note(line);
       }
@@ -677,9 +677,9 @@ async function runNaturalLanguageMode(options) {
   // open it, tool calls and result markers narrate as they happen, and closing
   // the session here prints the agent's speech inside the spine and the
   // verdict footer. Between one agent section and the next agent header the
-  // T-shaped handoff separator sits on its own line, surrounded by completely
-  // empty lines (new spec, part 4); nothing is re-rendered at the end, so no
-  // line is printed twice.
+  // The T-shaped handoff separator sits between bar spine lines — never
+  // completely empty lines (new spec, part 4); nothing is re-rendered at the
+  // end, so no line is printed twice.
   let sessionBlocks = 0;
   const separateSessions = () => {
     if (sessionBlocks > 0) {

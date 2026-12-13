@@ -15,7 +15,8 @@
  *     alone with no content) above and below, so speech never breaks the
  *     spine. A command block breaks the spine — a completely empty line, the
  *     dollar command line, the output lines, an empty line, the result marker
- *     on its own line, an empty line, then the spine resumes with a bar line.
+ *     on its own line, then the spine resumes immediately with a bar line —
+ *     the marker is directly adjacent to the spine line.
  *     Nothing nests: no branch connectors, no indented sub-timelines.
  *   - nested: a git-log-graph style renderer restored as an alternative —
  *     the session header sits on the bar spine, tool call lines sit on a
@@ -27,9 +28,10 @@
  * Spacing follows the new spine model in docs/output-guidelines.md: speech
  * sits inside the spine separated by empty spine lines; command blocks break
  * the spine with the empty lines outside; between one agent section and the
- * next agent header a T-shaped handoff separator (a vertical bar spine line
- * with a horizontal separator run branching from it, `│──`) sits on its own
- * line, surrounded by completely empty lines above and below. When an agent
+ * next agent header a T-shaped handoff separator is drawn: a tee connector
+ * (`┤`) plus a fixed 50-character run of horizontal box-drawing dashes
+ * (`┤──…`), surrounded by bar spine lines (`│`) — never by completely empty
+ * lines. When an agent
  * round produces neither speech nor tool calls, an explicit line inside the
  * spine reading `(no output)` marks the emptiness instead of a bare verdict.
  * The speech rendering applies to both agent targets (formal-ai and qwen):
@@ -393,15 +395,19 @@ function noOutputLine() {
 }
 
 /**
- * The T-shaped agent handoff separator (part 4 of the new spec): a vertical
- * bar spine line with a horizontal separator run branching from it, drawn on
- * its own line between one agent section and the next agent header, and
- * surrounded by completely empty lines above and below. The block is built
- * here so every caller draws the same shape.
- * @returns {string[]} Empty line, T-shaped separator line, empty line
+ * The T-shaped agent handoff separator (part 4 of the new spec): a proper T
+ * junction — a tee connector (`┤`) plus a fixed 50-character run of
+ * horizontal box-drawing dashes — drawn between one agent section and the
+ * next agent header, surrounded by bar spine lines (never completely empty
+ * lines). The block is built here so every caller draws the same shape.
+ * @returns {string[]} Bar spine line, T-shaped separator line, bar spine line
  */
 function handoffSeparatorLines() {
-  return ['', createHandoffSeparatorLine(), ''];
+  return [
+    createEmptyTimelineLine(),
+    createHandoffSeparatorLine(),
+    createEmptyTimelineLine(),
+  ];
 }
 
 /**
@@ -423,9 +429,11 @@ function toolCallLine(name, args, options = {}) {
  * Narrate one executed tool call as a command block that breaks the spine
  * (part 3 of the new spec). The block is: a completely empty line, the
  * dollar command line, the output lines, an empty line, the result marker on
- * its own line (with the optional exit note on failure), an empty line, then
- * the spine resumes with a bar line. Speech never sits between the marker and
- * the spine resume — the closing sequence is emitted in one piece.
+ * its own line (with the parenthesized exit note on failure, e.g.
+ * `✗ (exit 3)`), then the spine resumes immediately with a bar line — the
+ * marker is directly adjacent to the spine line. Speech never sits between
+ * the marker and the spine resume — the closing sequence is emitted in one
+ * piece.
  * @param {string} name - Tool name (the command label under the dollar)
  * @param {string|null} args - Raw arguments JSON from the tool call
  * @param {{ok: boolean, output: string}} result - Execution result
@@ -438,6 +446,8 @@ function toolResultLines(name, args, result, options = {}) {
     !result?.ok && exitCodeOf(result?.output) !== null
       ? `exit ${exitCodeOf(result?.output)}`
       : null;
+  // createResultMarkerLine renders the failure note in parentheses, so the
+  // marker line reads `✗ (exit 3)`; success markers stay bare.
   return [
     '',
     toolCallLine(name, args, options),

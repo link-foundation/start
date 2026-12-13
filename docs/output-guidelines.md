@@ -21,15 +21,18 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
 
 3. **Command blocks break the spine.** A command block is preceded by a
    completely empty line, then the dollar command line, then the output
-   lines, then one empty line, then the result marker on its own line, then
-   one empty line before the spine resumes with a bar line (`│`). The empty
-   lines sit outside the block: the block never carries content on its
+   lines, then one empty line, then the result marker on its own line, and
+   the spine resumes immediately with a bar line (`│`) — the marker is
+   directly adjacent to the spine line with no empty line between them. The
+   empty lines sit outside the block: the block never carries content on its
    edges. The result marker (`✓` / `✗`) stands alone on its own line — never
-   on the command line and never immediately after it. A failed result may
-   carry an exit note (`✗ exit 3`) on the marker line. When a result has no
-   output the block reads: empty line, dollar command, empty line, marker,
-   empty line, bar spine line. Speech never sits between the marker and the
-   spine resume — the closing sequence is emitted in one piece.
+   on the command line and never immediately after it. A failed result
+   carries its exit note in parentheses on the marker line (`✗ (exit 3)`):
+   the failure cross, a space, then the exit code in parentheses. Success
+   markers stay bare (`✓`). When a result has no output the block reads:
+   empty line, dollar command, empty line, marker, bar spine line. Speech
+   never sits between the marker and the spine resume — the closing sequence
+   is emitted in one piece.
 
 4. **Speech inside the spine.** The assistant text an agent emits is drawn
    inside the spine: one line per text line, each prefixed with a bar and a
@@ -46,10 +49,13 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
    a bar-prefixed spine line: `│ (no output)`.
 
 6. **T-shaped agent handoff separator.** Between one agent section and the
-   next agent header, a T-shaped separator is drawn on its own line: a
-   vertical bar spine line with a horizontal separator run branching from it
-   (`│──`). The separator line is surrounded by a completely empty line above
-   and below, so the handoff between agents is unmistakable while the spine
+   next agent header, a proper T junction is drawn: a tee connector character
+   (`┤`, the vertical bar spine with a horizontal run branching from it)
+   followed by a fixed run of horizontal box-drawing dashes, for a total
+   width of 50 characters (the tee plus 49 dashes). The separator sits
+   between the previous verdict line and the next agent header, surrounded
+   by bar spine lines (`│`) above and below — never by completely empty
+   lines — so the handoff between agents is unmistakable while the spine
    column continues down the left edge.
 
 7. **Verdicts reflect actual work.** An agent target verdict may only say
@@ -73,16 +79,16 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
 
 ## Canonical shapes
 
-A tool call block breaks the spine and resumes it:
+A tool call block breaks the spine and resumes it — the marker is directly
+adjacent to the spine line:
 
 ```
 <empty>
 $ <command>
 <output lines>
 <empty>
-<result marker>            (optionally with an exit note, e.g. `✗ exit 3`)
-<empty>
-│                          (bar spine — timeline resumes)
+<result marker>            (bare `✓` on success; `✗ (exit 3)` on failure)
+│                          (bar spine — timeline resumes immediately)
 ```
 
 When the result has no output:
@@ -92,7 +98,6 @@ When the result has no output:
 $ <command>
 <empty>
 <result marker>
-<empty>
 │
 ```
 
@@ -121,17 +126,20 @@ Session verdict footers name the work actually done, never a false success:
 ```
 
 Between one agent section and the next agent header, the T-shaped handoff
-separator sits on its own line between completely empty lines:
+separator sits between bar spine lines (never completely empty lines):
 
 ```
-<empty>
-│──
-<empty>
+│ verdict   succeeded — settled after 2 round(s)   (previous verdict line)
+│                                                 (bar spine line)
+┤───────────────────────────────────────────      (tee + 49 dashes = 50 chars)
+│                                                 (bar spine line)
+│ agent     qwen                                  (next agent header)
 ```
 
 These rules are implemented by `createCommandBlockClosing` (output lines,
-empty line, marker line, empty line, bar spine line) and
-`createHandoffSeparatorLine` (`│──`) in `js/src/lib/output-blocks.js`, and by
-`spineSpeechLines` (bar-prefixed speech inside empty spine lines),
-`noOutputLine` (`│ (no output)`) and `handoffSeparatorLines` (empty line,
-T-shaped separator, empty line) in `js/src/lib/natural-language-console.js`.
+empty line, marker line, bar spine line — marker adjacent to the spine) and
+`createHandoffSeparatorLine` (tee connector `┤` plus 49 dashes, 50
+characters total) in `js/src/lib/output-blocks.js`, and by `spineSpeechLines`
+(bar-prefixed speech inside empty spine lines), `noOutputLine`
+(`│ (no output)`) and `handoffSeparatorLines` (bar spine line, T-shaped
+separator, bar spine line) in `js/src/lib/natural-language-console.js`.
