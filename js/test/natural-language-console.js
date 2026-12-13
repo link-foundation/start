@@ -22,6 +22,7 @@ const {
   sessionSeparator,
   spacedSpeechLines,
   summaryLines,
+  spineGuardedNote,
   toolCallLine,
   toolResultLines,
   truncateText,
@@ -178,6 +179,46 @@ describe('natural-language-console rendering', () => {
     });
   }
 
+  it('emits a lead-in spine line before every command line', () => {
+    // The invariant: every dollar-prefixed command line is immediately
+    // preceded by a bar spine line, whatever sat before it.
+    const guard = spineGuardedNote(() => {});
+    const drawn = [];
+    const guarded = spineGuardedNote((line) => drawn.push(line));
+    guard; // no-op sink is accepted
+    guarded('$ echo hi'); // first line: nothing precedes it
+    expect(drawn).toEqual(['$ echo hi']);
+    // Speech block seam: marker → spine → empty → speech → empty, then the
+    // command gets a lead-in spine so it is never bare.
+    for (const line of ['', 'done', '', '$ read notes.txt']) {
+      guarded(line);
+    }
+    expect(drawn).toEqual([
+      '$ echo hi',
+      '',
+      'done',
+      '',
+      '│',
+      '$ read notes.txt',
+    ]);
+    // Already a spine line (closing spine or header separator): no extra line.
+    for (const line of ['│', '$ ls']) {
+      guarded(line);
+    }
+    expect(drawn.slice(-2)).toEqual(['│', '$ ls']);
+    // Speech seam after a plain footer marker line: lead-in spine again.
+    for (const line of ['', '', '✗', '', '', '$ cat a.txt']) {
+      guarded(line);
+    }
+    expect(drawn.slice(-2)).toEqual(['│', '$ cat a.txt']);
+  });
+
+  it('keeps the guarded sink idempotent when already wrapped', () => {
+    const drawn = [];
+    const guarded = spineGuardedNote((line) => drawn.push(line));
+    expect(spineGuardedNote(guarded)).toBe(guarded);
+  });
+
   it('separates sessions with an empty bar line', () =>
     expect(sessionSeparator()).toBe('│'));
 
@@ -285,6 +326,9 @@ describe('natural-language-mode console narration', () => {
   const streamedBlock = (target, short, url) => [
     `│ agent     ${target}`,
     `│ endpoint  ${url}`,
+    // The header's separator line is the bar spine line: the command line is
+    // immediately preceded by a spine (rule 5). After a speech block a lead-in
+    // spine is drawn first — asserted in the narration test below.
     '│',
     `$ write ${short}.txt`,
     '',
@@ -328,6 +372,56 @@ describe('natural-language-mode console narration', () => {
     // One empty bar line inside each failed session block (header metadata to
     // footer), one between the two sessions, and one opening the summary block.
     expect(notes.filter((message) => message === '│')).toHaveLength(4);
+    cleanup(logDir);
+  });
+
+  it('keeps a lead-in spine before the command after a speech block', async () => {
+    // The seam the invariant closes: marker → closing spine → speech block →
+    // the next command line. The speech block never leaves the command line
+    // without a leading bar spine line (docs/output-guidelines.md, rule 5).
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = async (_url, init) => {
+      const payload = JSON.parse(init.body);
+      return payload.messages.length === 1
+        ? toolCallResponse(
+            'c1',
+            'write_file',
+            { path: 'a.txt', content: 'x' },
+            'checking'
+          )
+        : stopResponse('done');
+    };
+    const notes = [];
+    await runNaturalLanguageMode({
+      request: 'write a.txt',
+      config: {
+        ...plainConfig(logDir),
+        targets: ['formal-ai'],
+        agentTargets: ['formal-ai'],
+        formalAiBaseUrl: 'http://formal-ai.test/v1',
+        timeoutMs: 5000,
+      },
+      cwd: tmp,
+      note: (m) => notes.push(m),
+    });
+    // The first round speaks, so the command after the speech block sits
+    // behind a lead-in spine line.
+    expect(notes).toContain('│');
+    const firstCommand = notes.findIndex((line) => line.startsWith('$ '));
+    expect(firstCommand).toBeGreaterThan(0);
+    expect(notes[firstCommand - 1]).toBe('│');
+    // Invariant over the whole stream: every dollar-prefixed command line is
+    // immediately preceded by a bar spine line.
+    for (const [index, line] of notes.entries()) {
+      if (line.startsWith('$ ')) {
+        expect(index).toBeGreaterThan(0);
+        expect(notes[index - 1]).toBe('│');
+      }
+    }
+    globalThis.fetch = realFetch;
+    cleanup(tmp);
     cleanup(logDir);
   });
 

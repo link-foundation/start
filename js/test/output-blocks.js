@@ -8,6 +8,12 @@
 const { describe, it, expect } = require('bun:test');
 
 const {
+  createSpineGuardedNote,
+  isSpineLine,
+  isCommandLine,
+} = require('../src/lib/spine-sink');
+
+const {
   // Timeline format exports (new names)
   TIMELINE_MARKER,
   createTimelineLine,
@@ -56,6 +62,37 @@ describe('output-blocks module', () => {
     it('should export result markers', () => {
       expect(SUCCESS_MARKER).toBe('✓');
       expect(FAILURE_MARKER).toBe('✗');
+    });
+  });
+
+  describe('spine continuity (lead-in spine before every command line)', () => {
+    it('classifies spine and command lines', () => {
+      expect(isSpineLine('│')).toBe(true);
+      expect(isSpineLine('│ session   abc-123')).toBe(true);
+      expect(isSpineLine('✗')).toBe(false);
+      expect(isSpineLine('')).toBe(false);
+      expect(isCommandLine('$ echo hi')).toBe(true);
+      expect(isCommandLine('│')).toBe(false);
+    });
+
+    it('draws a lead-in spine before a command after a speech block', () => {
+      const drawn = [];
+      const guarded = createSpineGuardedNote((line) => drawn.push(line));
+      // marker → closing spine → speech block → command: the speech seam gets
+      // a lead-in spine so the command is never bare.
+      for (const line of ['✓', '│', '', 'done', '', '$ ls']) {
+        guarded(line);
+      }
+      expect(drawn).toEqual(['✓', '│', '', 'done', '', '│', '$ ls']);
+    });
+
+    it('adds no extra line when the previous line is already a spine line', () => {
+      const drawn = [];
+      const guarded = createSpineGuardedNote((line) => drawn.push(line));
+      for (const line of ['│ session   abc', '│', '$ ls']) {
+        guarded(line);
+      }
+      expect(drawn).toEqual(['│ session   abc', '│', '$ ls']);
     });
   });
 

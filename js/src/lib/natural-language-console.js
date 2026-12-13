@@ -49,6 +49,8 @@
  * handoff behavior are built elsewhere and stay byte-identical either way.
  */
 
+const { createSpineGuardedNote } = require('./spine-sink');
+
 const {
   createTimelineLine,
   createEmptyTimelineLine,
@@ -544,6 +546,20 @@ function nestedRoundFailureLines(round, error) {
 }
 
 /**
+ * Wrap a narration sink so the spine invariant holds (docs/output-guidelines.md):
+ * every dollar-prefixed command line is immediately preceded by a bar spine
+ * line. When a speech block, footer, summary block or round-failure line sits
+ * between a marker and the next command, one lead-in spine line is emitted
+ * first; when the previous line is already a bar spine line nothing extra is
+ * drawn. Idempotent, so an already-guarded sink passes through unchanged.
+ * @param {(line: string) => void} note - The raw narration sink
+ * @returns {(line: string) => void} The spine-guarded sink
+ */
+function spineGuardedNote(note) {
+  return createSpineGuardedNote(note);
+}
+
+/**
  * Build the renderer set the mode narration draws from config: the timeline
  * style (single default, nested git-log-graph alternative) and embedded-JSON
  * rendering (default false — human-readable lines). Receipts, log files and
@@ -635,6 +651,7 @@ function renderAgentTranscript(agent) {
 
 module.exports = {
   createRenderers,
+  spineGuardedNote,
   spacedSpeechLines,
   TOOL_LABELS,
   nestedRoundFailureLines,

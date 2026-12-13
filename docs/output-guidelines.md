@@ -24,19 +24,29 @@ in `js/src/lib/natural-language-console.js`). The reference example lives in
    output block (or an empty line) between the command and the marker.
    A failed result may carry an exit note (`✗ exit 3`) on the marker line.
 
-5. **A bar spine line after every marker.** After every result marker comes
-   one bar spine line (`│`). The timeline therefore never jumps from a marker
-   straight into the next command line — the spine preserves the feeling of
-   timeline continuation.
+5. **A bar spine line after every marker, and a lead-in spine line before
+   every command line.** After every result marker comes one bar spine line
+   (`│`). Before every dollar-prefixed command line there is always a bar
+   spine line (`│`) immediately above it: when the line before a command is
+   not already a spine line — a session footer, a speech block, the summary
+   block, or a round-failure line — one lead-in spine line is drawn first.
+   When the previous line is already a spine line (for example right after a
+   session header separator or a command block's closing spine) no extra line
+   is drawn, so the clean shape is unchanged. The timeline therefore never
+   jumps from a marker, speech block, footer or summary straight into the
+   next command line — the spine preserves the feeling of timeline
+   continuation (enforced by `createSpineGuardedNote` in
+   `js/src/lib/spine-sink.js`, wired into `js/src/lib/natural-language-console.js`).
 
 6. **Plain agent speech lines.** The agent's speech is printed as plain,
    un-prefixed lines: no bar, no dollar, no indentation (single style).
 
 7. **One empty line before and after every speech block.** A non-empty
    speech block is surrounded by one truly empty line before and after,
-   exactly like command output: the timeline reads spine, empty, speech,
-   empty, next command — speech is never jammed against a spine or command
-   line. Empty speech renders as nothing.
+   exactly like command output — speech is never jammed against a spine or
+   command line. A speech block never leaves a following command line
+   without its leading spine: the block reads spine, empty, speech, empty,
+   lead-in spine, next command. Empty speech renders as nothing.
 
 8. **Bar separators between sessions.** An empty bar line (`│`) separates
    one session block from the next.
@@ -75,4 +85,8 @@ $ <command>
 These rules are implemented by the helper functions
 `createResultMarkerLine` (marker line with the optional exit note) and
 `createCommandBlockClosing` (empty line, output lines, empty line, marker
-line, bar spine line) in `js/src/lib/output-blocks.js`.
+line, bar spine line) in `js/src/lib/output-blocks.js`, and by the spine
+invariant guard `createSpineGuardedNote` in `js/src/lib/spine-sink.js`, which
+wraps the narration sink so a lead-in spine line is emitted immediately before
+every dollar-prefixed command line whenever the last drawn line is not already
+a bar spine line.

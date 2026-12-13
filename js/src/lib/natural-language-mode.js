@@ -48,6 +48,7 @@ const {
   createRenderers,
   renderAgentTranscript,
   sessionHeaderLines,
+  spineGuardedNote,
 } = require('./natural-language-console');
 // Chat-completions request helpers live in the sibling module so this client
 // stays within the line budget; trace handoff helpers likewise.
@@ -463,11 +464,15 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
     timeBudgetMs = DEFAULT_AGENT_TIME_BUDGET_MS,
     cwd = process.cwd(),
-    note = () => {},
+    note: rawNote = () => {},
     renderer = createRenderers({}),
     traceMessage: trace = null,
     env = null,
   } = options;
+  // Spine invariant (docs/output-guidelines.md): every dollar-prefixed command
+  // line is immediately preceded by a bar spine line, even across a speech
+  // block, a footer, the summary block or a round-failure line.
+  const note = spineGuardedNote(rawNote);
   const messages = [];
   if (trace) {
     messages.push(trace);
@@ -606,12 +611,17 @@ async function runNaturalLanguageMode(options) {
     config,
     cwd = process.cwd(),
     waitForCommand,
-    note = () => {},
+    note: rawNote = () => {},
   } = options;
   const handoffTrace = options.handoffTrace ?? config.handoffTrace ?? false;
   // Renderer set selected from config: timelineStyle (single default, nested
   // alternative) and embedJson (default false). Receipts/logs unchanged.
   const renderer = createRenderers(config);
+  // Spine invariant (docs/output-guidelines.md): every dollar-prefixed command
+  // line is immediately preceded by a bar spine line. The guard is idempotent,
+  // so the sink the agent loop draws through (passed in below) is unchanged
+  // when it was already guarded.
+  const note = spineGuardedNote(rawNote);
   const startedAt = timestamp();
   const stamp = `${fileStamp()}-${randomUUID()}`;
   const agentTargets = Array.isArray(config.agentTargets)
