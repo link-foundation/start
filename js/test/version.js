@@ -112,11 +112,16 @@ describe('Version Flag Tests', () => {
   });
 
   describe('OS version detection', () => {
-    it('should show OS information', () => {
-      const result = runCli(['--version']);
+    it('should show OS information when the version flag has a separator', () => {
+      const result = runCli(['--version', '--']);
       assert.strictEqual(result.exitCode, 0, 'Exit code should be 0');
       assert.match(result.stdout, /OS:/, 'Should show OS');
       assert.match(result.stdout, /OS Version:/, 'Should show OS Version');
+      if (process.platform !== 'darwin') {
+        assert.ok(
+          result.stdout.split(/\r?\n/).includes(`OS Version: ${os.release()}`)
+        );
+      }
     });
 
     it('should show macOS ProductVersion on darwin', () => {

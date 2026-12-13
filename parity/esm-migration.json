@@ -157,7 +157,7 @@
     "js/test/status-query.js": "9d67ef620a0261435d506634d67427e3d4ca4c5e e5524a3ab5a5a695c2eca47e6f0756850b19e551",
     "js/test/substitution.js": "b00bc70dab7e6411083ca025494ac8e0a46611c3 ff4e6d30bcca9b9db602cab961e76be9f22ad8ea",
     "js/test/user-manager.js": "48c7ee0b7ffc5b566051afae7bc8d377189f4a06 57f780ce3b6f83e4eac26da10f7b90da61d13bbf",
-    "js/test/version.js": "1a5a20300ad8883f668af8711746be8455d74914 1692f227c16c6c9406feed4eee2e283dd42acb79",
+    "js/test/version.js": "1a5a20300ad8883f668af8711746be8455d74914 baf31d5983b14f948669e4b4a3f3bc5f0f281629",
     "rust/src/lib/formal_ai_cases.rs": "6ee13e5fa9ec15b6ec8b1c0c463e520604a18b0c 5101bc0c51342d319ade2698468b053781122c76",
     "rust/tests/log_sanitizer.rs": "93dbd63b87d83d73876018ff99b5383ae3ff9e90 28f6ad2068260b5d370fbec3a4d9a51a4dfd94cc",
     "rust/tests/regression_231.rs": "09bf54bdca1ec4092953f0b373247b5c29981f60 a1d1d41e45509d18865ad4defb41fe8283162e42",

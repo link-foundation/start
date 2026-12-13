@@ -10,6 +10,11 @@ pub fn print_version(verbose: bool) {
     println!();
 
     println!("OS: {}", std::env::consts::OS);
+    let version = platform_version();
+    println!(
+        "OS Version: {}",
+        version.as_deref().unwrap_or("unavailable")
+    );
     println!("Architecture: {}", std::env::consts::ARCH);
     println!();
 
@@ -40,6 +45,33 @@ pub fn print_version(verbose: bool) {
     } else {
         println!("  docker: not installed");
     }
+}
+
+fn version_output(program: &str, args: &[&str]) -> Option<String> {
+    let output = Command::new(program).args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let version = String::from_utf8_lossy(&output.stdout);
+    let version = version.trim();
+    (!version.is_empty()).then(|| version.to_owned())
+}
+
+fn platform_version() -> Option<String> {
+    if cfg!(windows) {
+        let output = version_output("cmd", &["/d", "/c", "ver"])?;
+        // Match the system major, minor and build fields reported by os.release().
+        return regex::Regex::new(r"[0-9]+\.[0-9]+\.[0-9]+")
+            .expect("valid Windows version pattern")
+            .find(&output)
+            .map(|version| version.as_str().to_owned());
+    }
+    if cfg!(target_os = "macos") {
+        if let Some(version) = version_output("sw_vers", &["-productVersion"]) {
+            return Some(version);
+        }
+    }
+    version_output("uname", &["-r"])
 }
 
 /// Get version of an installed tool

@@ -13,6 +13,7 @@ The `$` command is a CLI tool that wraps any shell command and provides automati
 - Support all standard commands: `$ ls`, `$ cat`, `$ mkdir`, etc.
 - Preserve exit codes from wrapped commands
 - Support natural language command aliases via pattern matching
+- Report the CLI, operating system, and installed Screen, tmux, and Docker versions with `--version` or `--version --`. The JavaScript edition also reports the Bun version.
 
 ### 2. Logging Requirements
 
