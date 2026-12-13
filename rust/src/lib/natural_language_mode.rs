@@ -287,19 +287,18 @@ pub(crate) fn run_natural_language_mode(
                 .iter()
                 .map(|&target| {
                     let endpoint = endpoint_for(target, config);
-                    thread::Builder::new()
-                        .spawn_scoped(scope, move || {
-                            receive_target(target, endpoint, request, timeout)
-                        })
+                    thread::Builder::new().spawn_scoped(scope, move || {
+                        receive_target(target, endpoint, request, timeout)
+                    })
                 })
                 .collect();
             handles
                 .into_iter()
                 .filter_map(|handle| {
                     let result = handle.and_then(|worker| {
-                        worker
-                            .join()
-                            .map_err(|_| io::Error::other("natural-language target worker stopped unexpectedly"))
+                        worker.join().map_err(|_| {
+                            io::Error::other("natural-language target worker stopped unexpectedly")
+                        })
                     });
                     if let Err(error) = &result {
                         eprintln!("[natural-language] could not get target receipt: {error}");

@@ -35,12 +35,12 @@ use start_command::{
         apply_launch, claim_launch, direct_execution_env, isolated_user_command, prepare_launch,
         write_launch_log, ClaimError, LaunchPlan,
     },
-    output_blocks::{FinishBlockOptions, StartBlockOptions},
-    query_commands::dispatch_query_command,
-    set_current_execution, setup_signal_handlers,
     natural_language_cli::{
         finish_natural_language, maybe_run_natural_language_task, start_natural_language,
     },
+    output_blocks::{FinishBlockOptions, StartBlockOptions},
+    query_commands::dispatch_query_command,
+    set_current_execution, setup_signal_handlers,
     substitution::{process_command, ProcessOptions},
     usage::print_usage,
     user_manager::{

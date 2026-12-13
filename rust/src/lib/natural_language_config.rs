@@ -76,10 +76,7 @@ fn timeout_ms(value: &Value) -> Option<u64> {
 /// Interpret an execution mode, falling back when it is absent or unknown.
 fn execution_mode(value: &Value) -> Option<&'static str> {
     let text = value.as_str()?.trim().to_ascii_lowercase();
-    EXECUTION_MODES
-        .iter()
-        .copied()
-        .find(|mode| *mode == text)
+    EXECUTION_MODES.iter().copied().find(|mode| *mode == text)
 }
 
 impl NaturalLanguageConfig {
@@ -120,10 +117,7 @@ impl NaturalLanguageConfig {
                 .unwrap_or_else(|| TARGETS.to_vec()),
             log_dir: setting("START_NL_LOG_DIR", "logDir").map(PathBuf::from),
             pr_dir: setting("START_NL_PR_DIR", "prDir").map(PathBuf::from),
-            formal_ai_base_url: setting(
-                "START_NL_FORMAL_AI_BASE_URL",
-                "formalAiBaseUrl",
-            ),
+            formal_ai_base_url: setting("START_NL_FORMAL_AI_BASE_URL", "formalAiBaseUrl"),
             qwen_base_url: setting("START_NL_QWEN_BASE_URL", "qwenBaseUrl"),
             timeout_ms: env_text("START_NL_TIMEOUT_MS")
                 .and_then(|value| timeout_ms(&Value::String(value)))

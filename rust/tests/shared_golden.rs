@@ -112,7 +112,9 @@ fn cli_parsing_matches_shared_goldens() {
             observed.as_object_mut().unwrap().extend(launch.clone());
         }
         let mut expected_options = fixture["options"].as_object().unwrap().clone();
-        expected_options.entry("naturalLanguage").or_insert(json!(false));
+        expected_options
+            .entry("naturalLanguage")
+            .or_insert(json!(false));
         for (key, expected) in &expected_options {
             assert_eq!(&observed[key], expected, "{}: {}", fixture["name"], key);
         }

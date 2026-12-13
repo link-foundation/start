@@ -40,12 +40,12 @@ pub fn start_natural_language(
     let (publish, wait_for_command) = mpsc::channel();
     match thread::Builder::new()
         .name("start-natural-language".into())
-        .spawn(move || {
-            match run_natural_language_mode(&config, &request, wait_for_command) {
+        .spawn(
+            move || match run_natural_language_mode(&config, &request, wait_for_command) {
                 Ok(summary) => report_summary(summary),
                 Err(error) => eprintln!("[natural-language] could not save logs: {error}"),
-            }
-        }) {
+            },
+        ) {
         Ok(worker) => Some(NaturalLanguageWorker { publish, worker }),
         Err(error) => {
             eprintln!("[natural-language] could not start run: {error}");

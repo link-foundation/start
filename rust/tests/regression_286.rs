@@ -229,7 +229,9 @@ fn natural_language_failure_preserves_a_clean_exit_status() {
     }
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("[natural-language] could not save logs:"));
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("[natural-language] could not save logs:")
+    );
 }
 
 #[test]
