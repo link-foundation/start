@@ -57,10 +57,15 @@ const {
   postChatCompletion,
   postChatMessages,
 } = require('./natural-language-chat');
-const { handoffMessage } = require('./natural-language-trace');
+const {
+  handoffMessage,
+  reasoningTextOf,
+  THINKING_FIELDS,
+} = require('./natural-language-trace');
 // Task-folder storage (prompt/log layout and publish-once claims) lives in the
 // sibling module so this client stays within the line budget.
 const {
+  agentLog,
   claimTaskDir,
   fileStamp,
   publishNewFile,
@@ -506,6 +511,10 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       round: roundNumber,
       request: { messages: messages.map((entry) => ({ ...entry })) },
       receipt,
+      // The model's thinking for this round, captured from whichever
+      // OpenAI-compatible reasoning field it answers with so it is never
+      // lost from the per-target log.
+      reasoning: reasoningTextOf(message),
       toolCalls: calls.map((call) => ({
         id: call?.id ?? null,
         name: call?.function?.name ?? null,
@@ -539,11 +548,21 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       }
       break;
     }
-    messages.push({
+    const assistantMessage = {
       role: 'assistant',
       content: speech,
       tool_calls: calls,
-    });
+    };
+    // The thinking trace rides back into the conversation under whichever
+    // reasoning field the target used (OpenAI-compatible endpoints such as
+    // Qwen's carry `reasoning_content`), so a thinking model never loses its
+    // own reasoning across rounds.
+    for (const field of THINKING_FIELDS) {
+      if (message[field] !== undefined) {
+        assistantMessage[field] = message[field];
+      }
+    }
+    messages.push(assistantMessage);
     // Intermediate assistant speech sits inside the spine: bar-prefixed
     // lines with empty spine lines around the group, so speech never breaks
     // the spine (new spec, part 1) — drawn as it happens (rendering only).
@@ -616,6 +635,11 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     executed,
     settled,
     progress: { okCalls, failedCalls, speech: finalSpeech },
+    // System messages (the handoff trace and any seeded cue) that opened the
+    // conversation, and the last round's thinking text: both are logged once
+    // at the top of the per-target log so the full trace is recoverable.
+    systemMessages: messages.filter((entry) => entry.role === 'system'),
+    finalReasoning: reasoningTextOf(assistantMessageOf(receipt?.body)),
   };
 }
 
@@ -844,28 +868,15 @@ async function runNaturalLanguageMode(options) {
       const targetDir = path.join(taskDir, target);
       fs.mkdirSync(targetDir, { recursive: true });
       const logPath = path.join(targetDir, `${stamp}.log`);
-      const lines = [
-        '=== Start Command Natural Language Log ===',
-        `Timestamp: ${startedAt}`,
-        `Task: ${taskName}`,
-        `Target: ${target}`,
-        `Request: ${request}`,
-        `Endpoint: ${baseUrl || '(not configured)'}`,
-        '='.repeat(50),
-        '',
-      ];
-
-      lines.push(
-        receipt.error ? `Error: ${receipt.error}` : `Status: ${receipt.status}`
-      );
-      if (receipt.agent) {
-        lines.push(...renderAgentTranscript(receipt.agent));
-      }
-      if (receipt.body) {
-        lines.push('', receipt.body);
-      }
-      lines.push('', '='.repeat(50), `Finished: ${timestamp()}`);
-      publishNewFile(logPath, `${lines.join('\n')}\n`);
+      const logText = agentLog({
+        receipt,
+        agent: receipt.agent ?? null,
+        startedAt,
+        taskName,
+        request,
+        baseUrl,
+      });
+      publishNewFile(logPath, `${logText}\n`);
       results.push({
         target,
         ok: receipt.ok,

@@ -1,10 +1,14 @@
 /**
- * Trace-handoff tests for natural-language mode (issue #284): with
- * handoffTrace enabled the second target's request carries the first target's
- * compact trace as a system message before the user task message; with it
- * disabled the request shape is unchanged. These live in a sibling module
- * because test/natural-language-mode.js sits at the line cap enforced by
- * check-file-size.
+ * Trace-handoff and log-capture tests for natural-language mode (issue #284):
+ * with handoffTrace enabled the second target's request carries the first
+ * target's compact trace as a system message before the user task message;
+ * with it disabled the request shape is unchanged. The per-target log under
+ * the natural-language-data capture directory records, in order: system
+ * messages once at the top, every prompt, every thinking / reasoning block
+ * the model returned (reasoning_content is never lost), every speech, and
+ * every command with its output and exit status. These live in a sibling
+ * module because test/natural-language-mode.js sits at the line cap enforced
+ * by check-file-size.
  */
 
 const { describe, it, expect, afterEach } = require('bun:test');
@@ -58,14 +62,16 @@ describe('natural-language-mode handoffTrace', () => {
         payload.model === 'formal-ai'
           ? 'formal-ai wrote note.txt'
           : 'qwen double-checked';
-      return new Response(
-        JSON.stringify({
-          choices: [
-            { message: { role: 'assistant', content }, finish_reason: 'stop' },
-          ],
-        }),
-        { status: 200, headers: { 'content-type': 'application/json' } }
-      );
+      // Qwen-style reasoning: the thinking rides in reasoning_content and
+      // must be captured in the per-target log, never lost.
+      const message = { role: 'assistant', content, finish_reason: 'stop' };
+      if (payload.model === 'qwen') {
+        message.reasoning_content = 'qwen thought about the note file';
+      }
+      return new Response(JSON.stringify({ choices: [{ message }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
     };
   }
 
@@ -137,6 +143,164 @@ describe('natural-language-mode handoffTrace', () => {
       { role: 'user', content: 'write note.txt' },
     ]);
     fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(logDir, { recursive: true, force: true });
+  });
+});
+
+describe('natural-language-mode per-target log capture', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  // A stop-round response carrying Qwen-style reasoning_content.
+  const thinkingResponse = (content, reasoning) =>
+    new Response(
+      JSON.stringify({
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content,
+              reasoning_content: reasoning,
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    );
+
+  it('records system messages once at the top, prompts, thinking, speech and commands', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    let formalCalls = 0;
+    globalThis.fetch = async (_url, init) => {
+      const payload = JSON.parse(init.body);
+      if (payload.model === 'formal-ai') {
+        formalCalls += 1;
+        if (formalCalls === 1) {
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    role: 'assistant',
+                    content: 'running the command',
+                    tool_calls: [
+                      {
+                        id: 'f1',
+                        type: 'function',
+                        function: {
+                          name: 'run_shell_command',
+                          arguments: JSON.stringify({
+                            command: 'echo captured',
+                          }),
+                        },
+                      },
+                    ],
+                  },
+                  finish_reason: 'tool_calls',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } }
+          );
+        }
+        return thinkingResponse(
+          'formal-ai finished',
+          'formal-ai considered the output'
+        );
+      }
+      return thinkingResponse(
+        'qwen double-checked',
+        'qwen thought about the note'
+      );
+    };
+    const summary = await runNaturalLanguageMode({
+      request: 'run echo captured',
+      config: {
+        enabled: true,
+        targets: ['formal-ai', 'qwen'],
+        agentTargets: ['formal-ai', 'qwen'],
+        logDir,
+        formalAiBaseUrl: 'http://formal-ai.test/v1',
+        qwenBaseUrl: 'http://qwen.test/v1',
+        timeoutMs: 5000,
+        handoffTrace: true,
+      },
+      cwd: tmp,
+    });
+    expect(summary.succeeded).toBe(true);
+    for (const result of summary.results) {
+      const log = fs.readFileSync(result.logPath, 'utf8');
+      // The prompt is recorded.
+      expect(log).toContain('Request: run echo captured');
+      // Speech is recorded (round speech and final speech).
+      expect(log).toContain('=== Final speech ===');
+    }
+    const formal = summary.results.find((r) => r.target === 'formal-ai');
+    const formalLog = fs.readFileSync(formal.logPath, 'utf8');
+    // The command with its output and exit status is recorded.
+    expect(formalLog).toContain('echo captured');
+    expect(formalLog).toContain('exit_code');
+    expect(formalLog).toContain('captured');
+    expect(formalLog).toContain('running the command');
+    // The thinking the model returned is recorded, never lost.
+    expect(formalLog).toContain(
+      'Round thinking: formal-ai considered the output'
+    );
+    expect(formalLog).toContain('=== Thinking ===');
+    expect(formalLog).toContain('formal-ai considered the output');
+    const qwen = summary.results.find((r) => r.target === 'qwen');
+    const qwenLog = fs.readFileSync(qwen.logPath, 'utf8');
+    // Qwen's reasoning_content thinking is captured, never lost.
+    expect(qwenLog).toContain('Round thinking: qwen thought about the note');
+    expect(qwenLog).toContain('qwen thought about the note');
+    // The handoff system message is written once at the top of the log,
+    // before the prompt section.
+    expect(qwenLog).toContain('=== System message ===');
+    expect(qwenLog).toContain('Trace of previous target formal-ai');
+    expect(qwenLog.indexOf('=== System message ===')).toBeLessThan(
+      qwenLog.indexOf('=== Prompts ===')
+    );
+    expect(qwenLog.indexOf('=== System message ===')).toBeLessThan(
+      qwenLog.indexOf('Agentic execution transcript')
+    );
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(logDir, { recursive: true, force: true });
+  });
+
+  it('records no thinking section when the model returns no reasoning', async () => {
+    const logDir = tempDir();
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: { role: 'assistant', content: 'plain answer' },
+              finish_reason: 'stop',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    const summary = await runNaturalLanguageMode({
+      request: 'answer plainly',
+      config: {
+        enabled: true,
+        targets: ['qwen'],
+        agentTargets: ['qwen'],
+        logDir,
+        qwenBaseUrl: 'http://qwen.test/v1',
+        timeoutMs: 5000,
+      },
+    });
+    const log = fs.readFileSync(summary.results[0].logPath, 'utf8');
+    expect(log).toContain('=== Final speech ===');
+    expect(log).toContain('plain answer');
+    expect(log).not.toContain('Round thinking:');
+    expect(log).not.toContain('=== Thinking ===');
     fs.rmSync(logDir, { recursive: true, force: true });
   });
 });

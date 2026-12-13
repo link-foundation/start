@@ -58,6 +58,8 @@
 
 const { createSpineGuardedNote } = require('./spine-sink');
 
+const { THINKING_FIELDS } = require('./natural-language-trace');
+
 const {
   createTimelineLine,
   createEmptyTimelineLine,
@@ -745,15 +747,24 @@ function renderAgentTranscript(agent) {
         lines.push(
           `  [tool ${message.name} -> ${message.tool_call_id}] ${message.content}`
         );
-      } else if (Array.isArray(message.tool_calls)) {
-        lines.push(`  [${message.role}] ${message.content}`);
-        for (const call of message.tool_calls) {
-          lines.push(
-            `    tool_call ${call.function.name}(${call.function.arguments})`
-          );
-        }
       } else {
+        // The thinking the model returned for this message is recorded first,
+        // whichever OpenAI-compatible reasoning field carried it, so the
+        // trace can be recovered later.
+        for (const field of THINKING_FIELDS) {
+          const value = message[field];
+          if (typeof value === 'string' && value !== '') {
+            lines.push(`  [thinking] ${value}`);
+          }
+        }
         lines.push(`  [${message.role}] ${message.content}`);
+        if (Array.isArray(message.tool_calls)) {
+          for (const call of message.tool_calls) {
+            lines.push(
+              `    tool_call ${call.function.name}(${call.function.arguments})`
+            );
+          }
+        }
       }
     }
     lines.push(
@@ -761,6 +772,12 @@ function renderAgentTranscript(agent) {
     );
     if (round.receipt.error) {
       lines.push(`Response error: ${round.receipt.error}`);
+    }
+    // The thinking the target returned for this round, captured from the
+    // OpenAI-compatible reasoning field (reasoning_content, reasoning,
+    // thinking) so Qwen's thinking is never lost from the log.
+    if (round.reasoning) {
+      lines.push(`Round thinking: ${round.reasoning}`);
     }
     if (round.receipt.body) {
       lines.push('Response body:');

@@ -1,13 +1,21 @@
 /**
- * Trace handoff helpers for natural-language mode (issue #284).
+ * Trace handoff helpers and log-recorded reasoning capture for
+ * natural-language mode (issue #284).
  *
- * When the `handoffTrace` config option is enabled, the target that runs after
- * an agent target receives a compact trace of what the previous agent did:
- * every executed tool call with its ok/failed status, the agent's final answer
- * truncated to a reasonable length, and any failure text. The trace is
- * delivered as an additional system message placed before the user task
- * message, so the next agent sees the work already done and does not recheck
- * it. Plain target receipts are never handed off — only agent-target traces.
+ * Trace handoff: when the `handoffTrace` config option is enabled, the target
+ * that runs after an agent target receives a compact trace of what the previous
+ * agent did: every executed tool call with its ok/failed status, the agent's
+ * final answer truncated to a reasonable length, and any failure text. The
+ * trace is delivered as an additional system message placed before the user
+ * task message, so the next agent sees the work already done and does not
+ * recheck it. Plain target receipts are never handed off — only agent-target
+ * traces.
+ *
+ * Reasoning capture: Qwen (and other reasoning models behind OpenAI-compatible
+ * endpoints) report thinking in fields such as `reasoning_content`, so those
+ * names are listed here and the text extractor that pulls the thinking out of
+ * a chat message, whichever field the endpoint used. The per-target log always
+ * records the thinking whenever the model provides it, so it is never lost.
  *
  * These helpers live in a sibling module because
  * src/lib/natural-language-mode.js sits at the line cap enforced by
@@ -18,6 +26,19 @@ const { TRUNCATION_MARKER } = require('./natural-language-config');
 
 const TRACE_ANSWER_BYTE_LIMIT = 2000;
 const TRACE_FAILURE_BYTE_LIMIT = 500;
+
+/**
+ * Reasoning / thinking field names an OpenAI-compatible endpoint may carry on
+ * a chat message. Qwen (reasoning models served behind OpenAI-compatible
+ * endpoints) reports its thinking in `reasoning_content` and some servers use
+ * `reasoning` or `thinking`; every one of them is captured so the thinking
+ * trace is never lost from the log.
+ */
+const THINKING_FIELDS = Object.freeze([
+  'reasoning_content',
+  'reasoning',
+  'thinking',
+]);
 
 /**
  * Clamp text to a byte limit, appending a marker when the text was cut.
@@ -32,6 +53,42 @@ function clampTraceText(text, limit) {
   }
   const head = buffer.subarray(0, limit).toString('utf8');
   return `${head}${TRUNCATION_MARKER}`;
+}
+
+/**
+ * Extract the reasoning / thinking text an assistant message carries, from any
+ * of the OpenAI-compatible field names (reasoning_content, reasoning,
+ * thinking). Returns an empty string when the message carries none, so the
+ * caller can decide whether to record a thinking trace at all.
+ * @param {object|null} message - An assistant chat message
+ * @returns {string} The thinking text, or '' when the model sent none
+ */
+function reasoningTextOf(message) {
+  if (!message || typeof message !== 'object') {
+    return '';
+  }
+  const parts = [];
+  for (const field of THINKING_FIELDS) {
+    const value = message[field];
+    if (typeof value === 'string' && value !== '') {
+      parts.push(value);
+    } else if (Array.isArray(value)) {
+      const text = value
+        .map((entry) =>
+          typeof entry === 'string'
+            ? entry
+            : typeof entry?.text === 'string'
+              ? entry.text
+              : ''
+        )
+        .filter((entry) => entry !== '')
+        .join('\n');
+      if (text !== '') {
+        parts.push(text);
+      }
+    }
+  }
+  return parts.join('\n');
 }
 
 /**
@@ -96,9 +153,11 @@ function handoffMessage(target, agent, text, settled) {
 }
 
 module.exports = {
+  THINKING_FIELDS,
   TRACE_ANSWER_BYTE_LIMIT,
   TRACE_FAILURE_BYTE_LIMIT,
   buildTrace,
   clampTraceText,
   handoffMessage,
+  reasoningTextOf,
 };

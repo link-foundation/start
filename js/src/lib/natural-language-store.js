@@ -14,6 +14,8 @@ const { randomUUID } = require('crypto');
 
 const { slugifyRequest } = require('./natural-language-config');
 
+const { renderAgentTranscript } = require('./natural-language-console');
+
 /**
  * Current timestamp in the start log format.
  * @returns {string}
@@ -107,6 +109,64 @@ function resolveTaskDir(logDir, request) {
 }
 
 /**
+ * Build the per-target log text. The order of sections is fixed so the
+ * sequence of events can be recovered later: system messages written once at
+ * the very top (the handoff trace and any seeded cue), then every prompt sent
+ * to the target, then the byte-exact agentic transcript - every request, every
+ * thinking / reasoning block the model returned (reasoning_content is never
+ * lost), every speech, and every executed command with its output and exit
+ * status - then the final speech, the final thinking block, the raw response
+ * body and the finish stamp.
+ * @param {object} log - Log inputs
+ * @param {object} log.receipt - {ok, status, error, body}
+ * @param {object|null} log.agent - {rounds, executed, systemMessages, finalReasoning, progress} or null
+ * @param {string} log.startedAt - Session start timestamp
+ * @param {string} log.taskName - Task folder name
+ * @param {string} log.request - The task text
+ * @param {string|null} log.baseUrl - Target endpoint URL (or null)
+ * @returns {string} The full log text
+ */
+function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
+  const systemMessages = agent?.systemMessages ?? [];
+  const lines = [
+    '=== Start Command Natural Language Log ===',
+    `Timestamp: ${startedAt}`,
+    `Task: ${taskName}`,
+    `Target: ${receipt.target}`,
+    `Endpoint: ${baseUrl || '(not configured)'}`,
+  ];
+  // System messages: written once, at the top of the log, before the prompts.
+  for (const message of systemMessages) {
+    lines.push('', '=== System message ===', message.content);
+  }
+  // Prompts: the task text is the primary prompt; the transcript below carries
+  // every continuation and follow-up prompt sent to the target.
+  lines.push('', '=== Prompts ===', `Request: ${request}`, '='.repeat(50), '');
+
+  lines.push(
+    receipt.error ? `Error: ${receipt.error}` : `Status: ${receipt.status}`
+  );
+  if (agent) {
+    // The full agentic transcript: prompts, thinking, speech, commands with
+    // output and exit status.
+    lines.push(...renderAgentTranscript(agent));
+    // The final speech, recorded even when the last round drew nothing else.
+    if (agent.progress?.speech) {
+      lines.push('', '=== Final speech ===', agent.progress.speech);
+    }
+    // The final round's thinking, when the model provided any.
+    if (agent.finalReasoning) {
+      lines.push('', '=== Thinking ===', agent.finalReasoning);
+    }
+  }
+  if (receipt.body) {
+    lines.push('', receipt.body);
+  }
+  lines.push('', '='.repeat(50), `Finished: ${timestamp()}`);
+  return lines.join('\n');
+}
+
+/**
  * Publish a file atomically without replacing an existing one.
  * @param {string} destination - File path to publish
  * @param {string} text - File contents
@@ -156,6 +216,7 @@ function claimTaskDir(logDir, request) {
 }
 
 module.exports = {
+  agentLog,
   claimTaskDir,
   fileStamp,
   promptFolderName,
