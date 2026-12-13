@@ -861,7 +861,7 @@ for (const implementation of implementations) {
         assertReference: assertReferenceExists,
         verifyMultiplexers: args.includes('--isolation-lifecycle'),
       });
-      verifyPipeExamples({
+      const pipeCount = verifyPipeExamples({
         context,
         cli: commandForImplementation(implementation),
         assertReferenceExists,
@@ -881,7 +881,7 @@ for (const implementation of implementations) {
       verifyAppendAttempt(run, implementation);
       verifyLogUpload(implementation, toolsContext);
       console.log(
-        `${implementation}: verified documented stdin and quoted pipelines`
+        `${implementation}: verified ${pipeCount} documented stdin and pipeline commands`
       );
     }
     if (args.includes('--docker-default-image')) {

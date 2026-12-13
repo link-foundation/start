@@ -105,7 +105,7 @@ Without quotes or positioning:
    Command 1    Command 2
    ($ echo "hi")   (agent)
 
-   Result: agent receives $ output, not "hi"
+   Result: agent receives "hi" along with Start's command and status lines.
 ```
 
 The pipe `|` is a shell operator, so the shell splits the command at that point.
@@ -133,6 +133,10 @@ Alternative - Quoting:
 ```
 
 ## Examples
+
+`agent`, `processor`, and the other receiver names stand for commands that read
+stdin. The examples below use `config.json`, `file.txt`, and a Git worktree with
+changes as inputs.
 
 ### Basic Piping
 
