@@ -198,7 +198,6 @@ mod create_issue_tests {
 
     const FAILING_COMMAND: &str = "echo \"quoted\" $(id) `hostname`";
     const HELPER_TEST: &str = "create_issue_tests::helper_process_calls_create_issue";
-    const URL_PREFIX: &str = "created-issue-url:";
 
     /// Not a test on its own: re-executed by `create_issue_with_fake_gh` in a
     /// child process, because `PATH` has to be replaced only for that child.
@@ -215,7 +214,8 @@ mod create_issue_tests {
         let full_command =
             std::env::var("TEST_FAILING_COMMAND").unwrap_or_else(|_| FAILING_COMMAND.to_string());
         let url = create_issue(&repo_info, &full_command, 1, None).unwrap_or_default();
-        println!("{}{}", URL_PREFIX, url);
+        let url_file = std::env::var_os("TEST_ISSUE_URL_FILE").unwrap();
+        std::fs::write(url_file, url).unwrap();
     }
 
     /// Run `create_issue` with a fake `gh` first on the child's PATH that
@@ -227,6 +227,7 @@ mod create_issue_tests {
     fn create_issue_with_fake_gh_command(full_command: &str) -> (Option<String>, Vec<String>) {
         let dir = TempDir::new().unwrap();
         let argv_file = dir.path().join("argv");
+        let url_file = dir.path().join("url");
         let gh_path = dir.path().join("gh");
         std::fs::write(
             &gh_path,
@@ -249,20 +250,18 @@ mod create_issue_tests {
             .args(["--exact", HELPER_TEST, "--ignored", "--nocapture"])
             .env("PATH", std::env::join_paths(paths).unwrap())
             .env("TEST_FAILING_COMMAND", full_command)
+            .env("TEST_ISSUE_URL_FILE", &url_file)
             .output()
             .unwrap();
         assert!(
             output.status.success(),
-            "helper process failed: {}",
+            "helper process failed: {}{}",
+            String::from_utf8_lossy(&output.stdout),
             String::from_utf8_lossy(&output.stderr)
         );
 
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let url = stdout
-            .lines()
-            .find_map(|line| line.strip_prefix(URL_PREFIX))
-            .filter(|url| !url.is_empty())
-            .map(str::to_string);
+        let url = std::fs::read_to_string(url_file).unwrap();
+        let url = (!url.is_empty()).then_some(url);
 
         let recorded = std::fs::read_to_string(&argv_file).unwrap();
         // `printf '%s\0'` writes a trailing NUL, so the final split part is empty.
