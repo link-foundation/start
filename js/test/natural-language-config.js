@@ -7,6 +7,7 @@ const {
   loadNaturalLanguageConfig,
   DEFAULT_TARGETS,
   DEFAULT_TIMEOUT_MS,
+  DEFAULT_AGENT_TIME_BUDGET_MS,
   DEFAULT_EXECUTION_MODE,
   configFilePath,
 } = require('../src/lib/natural-language-config');
@@ -32,6 +33,15 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
   it('defaults the timeout to the generous ceiling', () => {
     const { tmp, env } = isolatedEnv();
     expect(loadNaturalLanguageConfig(env).timeoutMs).toBe(300000);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('defaults the per-agent time budget to 24 hours', () => {
+    const { tmp, env } = isolatedEnv();
+    expect(loadNaturalLanguageConfig(env).agentTimeBudgetMs).toBe(
+      DEFAULT_AGENT_TIME_BUDGET_MS
+    );
+    expect(DEFAULT_AGENT_TIME_BUDGET_MS).toBe(24 * 60 * 60 * 1000);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
@@ -76,6 +86,21 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
     const bad = isolatedEnv({ START_NL_TIMEOUT_MS: 'not-a-number' });
     expect(loadNaturalLanguageConfig(bad.env).timeoutMs).toBe(
       DEFAULT_TIMEOUT_MS
+    );
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(bad.tmp, { recursive: true, force: true });
+  });
+
+  it('reads the agent time budget from env, falling back when invalid', () => {
+    const { tmp, env } = isolatedEnv({
+      START_NL_AGENT_TIME_BUDGET_MS: '43200000',
+    });
+    expect(loadNaturalLanguageConfig(env).agentTimeBudgetMs).toBe(43200000);
+    const bad = isolatedEnv({
+      START_NL_AGENT_TIME_BUDGET_MS: 'not-a-number',
+    });
+    expect(loadNaturalLanguageConfig(bad.env).agentTimeBudgetMs).toBe(
+      DEFAULT_AGENT_TIME_BUDGET_MS
     );
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.rmSync(bad.tmp, { recursive: true, force: true });

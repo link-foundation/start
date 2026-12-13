@@ -32,9 +32,11 @@ In this repository, `$`/`s` in natural language mode sends the task to configure
 agent targets with the agentic tool set advertised (`read_file`, `write_file`,
 `run_shell_command`). Formal AI plans tool calls; the client executes them in the
 working directory and feeds the results back until the target stops planning or
-the round cap is reached. Every round, planned call, and executed result is
-logged byte-exact, and the CLI reports the client-side execution record — the
-truth about what actually ran — independent of the target's narrative.
+the per-agent wall-clock budget elapses (24 hours by default; there is no round
+cap, so a long multi-step task is never cut off by an arbitrary count). Every
+round, planned call, and executed result is logged byte-exact, and the CLI
+reports the client-side execution record — the truth about what actually ran —
+independent of the target's narrative.
 
 Agent targets are opt-in (`agentTargets` / `START_NL_AGENT_TARGETS`); the shared
 golden contract pins the plain question-answering request shape, so the default

@@ -29,6 +29,7 @@ const { spawnSync } = require('child_process');
 const {
   DEFAULT_TIMEOUT_MS,
   DEFAULT_AGENT_TARGETS,
+  DEFAULT_AGENT_TIME_BUDGET_MS,
 } = require('./natural-language-config');
 
 const { AbortController, setTimeout, clearTimeout } = globalThis;
@@ -38,10 +39,11 @@ const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const SLUG_BYTE_LIMIT = 255;
 const TRUNCATION_MARKER = '-_-';
 
-// Agentic execution bounds. MAX_AGENT_ROUNDS caps the plan-execute-feed loop so
-// a confused planner cannot spin forever; the command timeout and output cap
-// keep each executed step bounded and the logs readable.
-const MAX_AGENT_ROUNDS = 24;
+// Agentic execution bounds. The plan-execute-feed loop is bounded only by the
+// per-agent wall-clock budget (DEFAULT_AGENT_TIME_BUDGET_MS, 24h by default):
+// a confused planner cannot spin forever, but a long multi-step task is never
+// cut off by an arbitrary round count. The command timeout and output cap keep
+// each executed step bounded and the logs readable.
 const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
 const MAX_TOOL_OUTPUT_BYTES = 256 * 1024;
 
@@ -237,6 +239,38 @@ function targetBaseUrl(target, config) {
 }
 
 /**
+ * The continuation nudge sent after a tool round to keep the target planning
+ * instead of answering from the first settled result. Each target class needs a
+ * different nudge:
+ *
+ * * formal-ai's planner matches its seeded `agentic_continuation` cue as a
+ *   whole message and restores the exact task from the dialog history, then
+ *   re-plans the remaining work. Any extra phrasing breaks the whole-message
+ *   match, so the planner reads the nudge as a new request and extracts a stray
+ *   command from the prose (issue: stray bare `git` after a successful
+ *   `git log`). It therefore gets the bare seeded cue.
+ * * Other targets (qwen and any future LLM planner) have no internal task
+ *   restoration: a bare cue is ambiguous to them ("continue what?"), so they
+ *   drift into unrelated exploration and keep planning. They get the task
+ *   restated so the work to continue is unambiguous.
+ *
+ * @param {string} target - Target name
+ * @param {string} request - Task text
+ * @returns {string}
+ */
+function continuationNudge(target, request) {
+  if (target === 'formal-ai') {
+    return 'please continue';
+  }
+  return (
+    `The task is not complete yet. The task is: "${request}". ` +
+    'Continue executing it with the tools until every part of the task ' +
+    'has actually been done. When the whole task is finished, give the ' +
+    'final answer.'
+  );
+}
+
+/**
  * Display text for a target response: the chat message content when the body
  * is an OpenAI-shaped JSON reply, otherwise the raw body text.
  * @param {string} body - Raw response body
@@ -388,6 +422,12 @@ function executeToolCall(
     }
     let result;
     try {
+      // Natural-language mode exists to run the shell command the agent planned
+      // from the user's own request; executing it is the feature's explicit
+      // purpose, so the shell is intentional, not an injection vulnerability.
+      // The command is never interpolated into a larger script — it is the whole
+      // argv passed to a fixed `/bin/sh -c`, bounded by a timeout and a cwd.
+      // codeql[js/command-line-injection]
       result = spawnSync('/bin/sh', ['-c', command], {
         cwd,
         timeout: commandTimeoutMs,
@@ -536,14 +576,17 @@ function assistantMessageOf(body) {
 /**
  * Run the agentic loop for one agent target: post the task with the tool set
  * advertised, execute every planned tool call locally, feed the results back,
- * and continue until the target stops planning (or the round cap is reached).
- * Every round is recorded so the log keeps the byte-exact transcript.
+ * and continue until the target stops planning (or the per-agent wall-clock
+ * budget elapses). There is no round cap: the loop runs as long as the target
+ * keeps planning and the time budget remains. Every round is recorded so the
+ * log keeps the byte-exact transcript.
  * @param {string} baseUrl - Target base URL
  * @param {string} target - Target model
  * @param {string} request - Task text
  * @param {object} [options] - Options
  * @param {number} [options.timeoutMs] - Per-request time limit
  * @param {number} [options.commandTimeoutMs] - Per-command time limit
+ * @param {number} [options.timeBudgetMs] - Per-agent wall-clock budget for the loop
  * @param {string} [options.cwd] - Working directory tool calls run in
  * @param {Function} [options.note] - Progress note sink
  * @returns {Promise<object>} {receipt, rounds, executed}
@@ -552,14 +595,20 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
     commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
+    timeBudgetMs = DEFAULT_AGENT_TIME_BUDGET_MS,
     cwd = process.cwd(),
     note = () => {},
   } = options;
   const messages = [{ role: 'user', content: request }];
   const rounds = [];
   const executed = [];
-  let receipt = null;
-  for (let roundNumber = 1; roundNumber <= MAX_AGENT_ROUNDS; roundNumber += 1) {
+  // The loop always runs at least once and assigns receipt before it is read,
+  // so no initializer is needed.
+  let receipt;
+  const startedAt = Date.now();
+  let roundNumber = 0;
+  for (;;) {
+    roundNumber += 1;
     receipt = await postChatMessages(baseUrl, target, messages, {
       timeoutMs,
       tools: AGENT_TOOLS,
@@ -621,21 +670,21 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       }
       messages.push(toolMessage);
     }
-    if (roundNumber < MAX_AGENT_ROUNDS) {
-      // The planner settles on the first settled tool result and answers from
-      // it even when the task has several steps (it runs `pwd`/`ls`, then
-      // reports that instead of doing the work). Restate the task and keep it
-      // planning until the whole task is actually done; when it is, the target
-      // still stops planning and gives the final answer.
-      messages.push({
-        role: 'user',
-        content:
-          `The task is not complete yet. The task is: "${request}". ` +
-          'Continue executing it with the tools until every part of the task ' +
-          'has actually been done. When the whole task is finished, give the ' +
-          'final answer.',
-      });
+    // The planner settles on the first settled tool result and answers from it
+    // even when the task has several steps (it runs `pwd`/`ls`, then reports
+    // that instead of doing the work). Keep it planning until the whole task is
+    // actually done, but only while the per-agent wall-clock budget remains.
+    // continuationNudge picks the phrasing each target class understands:
+    // formal-ai's seeded continuation cue (which restores the exact task from
+    // history) versus a restated task for LLM planners that have no internal
+    // task restoration and would read a bare cue as ambiguous.
+    if (Date.now() - startedAt >= timeBudgetMs) {
+      break;
     }
+    messages.push({
+      role: 'user',
+      content: continuationNudge(target, request),
+    });
   }
   return { receipt, rounds, executed };
 }
@@ -809,6 +858,7 @@ async function runNaturalLanguageMode(options) {
       // stops planning. The loop transcript is logged with the receipt.
       const agent = await runAgentTarget(baseUrl, target, request, {
         timeoutMs: config.timeoutMs,
+        timeBudgetMs: config.agentTimeBudgetMs,
         cwd,
         note,
       });
@@ -929,7 +979,7 @@ async function runNaturalLanguageMode(options) {
 module.exports = {
   AGENT_TOOLS,
   DEFAULT_CHAT_PATH,
-  MAX_AGENT_ROUNDS,
+  DEFAULT_AGENT_TIME_BUDGET_MS,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
   executeToolCall,

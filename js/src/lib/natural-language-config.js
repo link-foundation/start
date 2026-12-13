@@ -32,6 +32,14 @@ const DEFAULT_AGENT_TARGETS = Object.freeze([]);
 // configurable (env / config file) for operators who want a tighter bound.
 const DEFAULT_TIMEOUT_MS = 300000;
 
+// Per-agent wall-clock ceiling for the plan-execute-feed loop. Each agent target
+// runs as many rounds as it needs until it stops planning or this budget
+// elapses — there is no round cap, so a long multi-step task is never cut off
+// by an arbitrary count. Twenty-four hours is a generous runaway guard, not a
+// practical bound (real tasks finish in minutes). Configurable (env / config
+// file) like the request timeout.
+const DEFAULT_AGENT_TIME_BUDGET_MS = 24 * 60 * 60 * 1000;
+
 // How the configured targets are run. Sequential is the default so the
 // operational order holds (Formal AI answers first, then Qwen double-checks the
 // same task); parallel is opt-in for operators who want both at once.
@@ -159,7 +167,7 @@ function readFileConfig(file) {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, executionMode: string}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(configFilePath(env));
@@ -188,6 +196,10 @@ function loadNaturalLanguageConfig(env = process.env) {
       env.START_NL_TIMEOUT_MS,
       parseTimeoutMs(fileConfig.timeoutMs, DEFAULT_TIMEOUT_MS)
     ),
+    agentTimeBudgetMs: parseTimeoutMs(
+      env.START_NL_AGENT_TIME_BUDGET_MS,
+      parseTimeoutMs(fileConfig.agentTimeBudgetMs, DEFAULT_AGENT_TIME_BUDGET_MS)
+    ),
     executionMode: parseExecutionMode(
       env.START_NL_EXECUTION_MODE,
       parseExecutionMode(fileConfig.executionMode, DEFAULT_EXECUTION_MODE)
@@ -200,6 +212,7 @@ module.exports = {
   DEFAULT_TARGETS,
   DEFAULT_AGENT_TARGETS,
   DEFAULT_TIMEOUT_MS,
+  DEFAULT_AGENT_TIME_BUDGET_MS,
   EXECUTION_MODES,
   DEFAULT_EXECUTION_MODE,
   configDirectory,

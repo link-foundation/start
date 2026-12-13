@@ -13,7 +13,6 @@ const {
   parseToolCallArguments,
   runAgentTarget,
   AGENT_TOOLS,
-  MAX_AGENT_ROUNDS,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
 } = require('../src/lib/natural-language-mode');
@@ -21,6 +20,13 @@ const {
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'nl-mode-'));
 }
+
+// Shell execution drives `/bin/sh`, which Windows does not have (the same
+// boundary regression-247 and regression-171 draw): the POSIX shell assertions
+// are skipped there instead of forcing a cmd.exe dialect the feature does not
+// implement. Everything else (slugs, prompts, file tools, the agent loop with
+// read/write tools) runs on every platform.
+const posix = process.platform === 'win32' ? describe.skip : describe;
 
 describe('natural-language-mode slugifyRequest', () => {
   it('turns a task into a kebab-case folder name', () => {
@@ -225,7 +231,7 @@ describe('natural-language-mode parseToolCallArguments', () => {
   });
 });
 
-describe('natural-language-mode executeToolCall shell', () => {
+posix('natural-language-mode executeToolCall shell', () => {
   it('runs a command and returns a success receipt without stderr on success', () => {
     const tmp = tempDir();
     const result = executeToolCall(
@@ -466,14 +472,16 @@ describe('natural-language-mode runAgentTarget', () => {
     expect(payloads[0].tool_choice).toBe('auto');
     // The second request carries the assistant tool-call message, the tool
     // result, and the continuation nudge that keeps the target planning instead
-    // of answering from the first settled result.
+    // of answering from the first settled result. The nudge is formal-ai's own
+    // seeded continuation cue ("please continue"): the planner's `agentic_continuation`
+    // rule matches it as a whole message, restores the exact task from the dialog
+    // history, and re-plans the remaining work. A restated-task nudge does not
+    // match the cue, so the planner reads it as a new request and extracts a
+    // stray command from the prose (bare `git` after a successful `git log`).
     const roles = payloads[1].messages.map((message) => message.role);
     expect(roles).toEqual(['user', 'assistant', 'tool', 'user']);
     expect(payloads[1].messages[2].tool_call_id).toBe('call-1');
-    expect(payloads[1].messages[3].content).toContain(
-      'The task is not complete yet'
-    );
-    expect(payloads[1].messages[3].content).toContain('create proof.txt');
+    expect(payloads[1].messages[3].content).toBe('please continue');
     expect(agent.rounds).toHaveLength(3);
     expect(agent.executed).toHaveLength(2);
     expect(agent.executed.every((entry) => entry.ok)).toBe(true);
@@ -484,7 +492,7 @@ describe('natural-language-mode runAgentTarget', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('stops at the round cap when the target never stops planning', async () => {
+  it('stops at the time budget when the target never stops planning', async () => {
     const tmp = tempDir();
     let calls = 0;
     globalThis.fetch = async () => {
@@ -493,17 +501,33 @@ describe('natural-language-mode runAgentTarget', () => {
         toolCallMessage(`call-${calls}`, 'read_file', { path: 'absent.txt' })
       );
     };
-    const agent = await runAgentTarget(
-      'http://example.test/v1',
-      'formal-ai',
-      'loop task',
-      {
-        cwd: tmp,
-        timeoutMs: 5000,
-      }
-    );
-    expect(calls).toBe(MAX_AGENT_ROUNDS);
-    expect(agent.rounds).toHaveLength(MAX_AGENT_ROUNDS);
+    // Advance a fake clock by one second on every read so the per-agent time
+    // budget is reached after a predictable number of rounds: one read at loop
+    // start plus one per round. With a 5s budget the loop stops after 5 rounds.
+    const STEP_MS = 1000;
+    const BASE_MS = 1_000_000;
+    let elapsed = 0;
+    const realNow = Date.now;
+    Date.now = () => {
+      elapsed += STEP_MS;
+      return BASE_MS + elapsed;
+    };
+    try {
+      const agent = await runAgentTarget(
+        'http://example.test/v1',
+        'formal-ai',
+        'loop task',
+        {
+          cwd: tmp,
+          timeoutMs: 5000,
+          timeBudgetMs: 5000,
+        }
+      );
+      expect(calls).toBe(5);
+      expect(agent.rounds).toHaveLength(5);
+    } finally {
+      Date.now = realNow;
+    }
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
@@ -649,7 +673,7 @@ describe('natural-language-mode agent target integration', () => {
     globalThis.fetch = async (url, init) => {
       const payload = JSON.parse(init.body);
       const firstRound = payload.messages.length === 1;
-      if (url.startsWith('http://formal-ai.test')) {
+      if (payload.model === 'formal-ai') {
         return firstRound
           ? toolCallRound('f1', 'read_file', { path: 'absent.txt' })
           : stopRound('formal-ai could not read absent.txt');
@@ -697,7 +721,7 @@ describe('natural-language-mode agent target integration', () => {
     globalThis.fetch = async (url, init) => {
       const payload = JSON.parse(init.body);
       const firstRound = payload.messages.length === 1;
-      if (url.startsWith('http://formal-ai.test')) {
+      if (payload.model === 'formal-ai') {
         return firstRound
           ? toolCallRound('f1', 'write_file', {
               path: 'note.txt',
