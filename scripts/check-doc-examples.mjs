@@ -206,7 +206,8 @@ function verifyAliasExamples(implementation, context) {
         'printf "doc-tool <%s>" "${0##*/}"',
         'printf " <%s>" "$@"',
         "printf '\\n'",
-      ].join('\n') + '\n',
+        '',
+      ].join('\n'),
       { mode: 0o700 }
     );
   }
