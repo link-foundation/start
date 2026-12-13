@@ -797,10 +797,11 @@ async function runNaturalLanguageMode(options) {
               agent?.settled === true
                 ? `settled after ${agent.rounds?.length ?? 0} round(s)`
                 : 'time budget elapsed without settling';
-            // The verdict reflects actual work: succeeded only with real
-            // work, failed for failed-only sessions (with the work note),
-            // no progress when the session settled without any work. The
-            // settled detail stays on the line.
+            // The verdict reflects actual work: succeeded only when at
+            // least one tool call succeeded, failed when the session ran
+            // only failing tool calls or settled with speech but zero tool
+            // calls, and no progress when it settled with no tool calls and
+            // no speech. The settled detail stays on the line.
             const verdict = agentVerdict(
               receipt?.ok === true,
               agent?.progress,
@@ -911,12 +912,13 @@ async function runNaturalLanguageMode(options) {
 
   // Corrector semantics: targets run in configured order and the last agent
   // target is the final authority. Its verdict reflects actual work — the
-  // same rule as the session footer: at least one successful tool call or a
-  // non-empty final answer, so the final verdict never claims success for a
-  // failed-only or no-work session. Exploratory and earlier-target failures
-  // are dataset backlog, not command failures. With no agent target, the
-  // established contract holds: only rejected targets or failed tool calls
-  // fail the command.
+  // same rule as the session footer: succeeded requires at least one
+  // successful tool call, and a session that settles with speech but zero
+  // tool calls is failed with the no tool calls note, so the final verdict
+  // never claims success for a failed-only or no-work session. Exploratory
+  // and earlier-target failures are dataset backlog, not command failures.
+  // With no agent target, the established contract holds: only rejected
+  // targets or failed tool calls fail the command.
   const authority = [...results].reverse().find((result) => result.ranAsAgent);
   const executed = results.flatMap((result) => result.executed ?? []);
   const authorityVerdict = authority
