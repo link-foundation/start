@@ -9,8 +9,8 @@ const {
   promptMarkdown,
   resolveTaskDir,
   runNaturalLanguageMode,
-  MIN_SLUG_LENGTH,
-  SHORT_NAME_MARKER,
+  SLUG_BYTE_LIMIT,
+  TRUNCATION_MARKER,
 } = require('../src/lib/natural-language-mode');
 
 function tempDir() {
@@ -26,9 +26,10 @@ describe('natural-language-mode slugifyRequest', () => {
     expect(slugifyRequest('  Clean   UP /tmp  ')).toBe('clean-up-tmp');
   });
 
-  it('inserts -_- in the middle for short names', () => {
-    expect(slugifyRequest('ls')).toBe(`l${SHORT_NAME_MARKER}s`);
-    expect(slugifyRequest('a')).toBe(`a${SHORT_NAME_MARKER}`);
+  it('keeps short names unchanged', () => {
+    expect(slugifyRequest('hi')).toBe('hi');
+    expect(slugifyRequest('ls')).toBe('ls');
+    expect(slugifyRequest('a')).toBe('a');
   });
 
   it('falls back to task for an empty slug', () => {
@@ -36,10 +37,22 @@ describe('natural-language-mode slugifyRequest', () => {
     expect(slugifyRequest('')).toBe('task');
   });
 
-  it('keeps long names unchanged', () => {
-    const slug = slugifyRequest('clean up the temporary build artifacts');
-    expect(slug.length).toBeGreaterThanOrEqual(MIN_SLUG_LENGTH);
-    expect(slug).not.toContain(SHORT_NAME_MARKER);
+  it('keeps names within the byte limit unchanged', () => {
+    expect(slugifyRequest('clean up the temporary build artifacts')).toBe(
+      'clean-up-the-temporary-build-artifacts'
+    );
+  });
+
+  it('truncates over-long names keeping leading and trailing words', () => {
+    const slug = slugifyRequest(
+      Array.from({ length: 60 }, () => 'word').join(' ')
+    );
+    expect(Buffer.byteLength(slug, 'utf8')).toBeLessThanOrEqual(
+      SLUG_BYTE_LIMIT
+    );
+    expect(slug).toContain(TRUNCATION_MARKER);
+    expect(slug.startsWith('word')).toBe(true);
+    expect(slug.endsWith('word')).toBe(true);
   });
 });
 

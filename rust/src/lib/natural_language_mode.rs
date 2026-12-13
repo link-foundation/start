@@ -15,20 +15,23 @@ use uuid::Uuid;
 
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 const SEPARATOR: &str = "==================================================";
+const SLUG_BYTE_LIMIT: usize = 255;
+const TRUNCATION_MARKER: &str = "-_-";
 
 fn timestamp() -> String {
     Utc::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string()
 }
 
 fn slugify_request(request: &str) -> String {
-    let folded = request.to_lowercase();
-    let mut slug = folded
+    let slug = request
+        .to_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join("-");
-    slug.truncate(60);
-    slug.truncate(slug.trim_end_matches('-').len());
+    if slug.is_empty() {
+        return "task".to_owned();
+    }
     let reserved = matches!(slug.as_str(), "con" | "prn" | "aux" | "nul")
         || (slug.len() == 4
             && (slug.starts_with("com") || slug.starts_with("lpt"))
@@ -36,14 +39,34 @@ fn slugify_request(request: &str) -> String {
     if reserved {
         return format!("task-{slug}");
     }
-    match slug.len() {
-        0 => "task".to_owned(),
-        1 | 2 => {
-            slug.insert_str(1, "-_-");
-            slug
-        }
-        _ => slug,
+    if slug.len() <= SLUG_BYTE_LIMIT {
+        return slug;
     }
+    slug_truncated(&slug)
+}
+
+/// Shorten an over-long slug to the 255-byte filename limit by keeping the
+/// leading and trailing words and omitting the middle, marked with '-_-'.
+fn slug_truncated(slug: &str) -> String {
+    let words: Vec<&str> = slug.split('-').collect();
+    let mut keep = words.len() / 2;
+    while keep > 0 {
+        let candidate = format!(
+            "{}{TRUNCATION_MARKER}{}",
+            words[..keep].join("-"),
+            words[words.len() - keep..].join("-")
+        );
+        if candidate.len() <= SLUG_BYTE_LIMIT {
+            return candidate;
+        }
+        keep -= 1;
+    }
+    let limit = SLUG_BYTE_LIMIT - TRUNCATION_MARKER.len();
+    let mut end = limit.min(slug.len());
+    while end > 0 && !slug.is_char_boundary(end) {
+        end -= 1;
+    }
+    slug[..end].to_owned()
 }
 
 fn log_dir(config: &NaturalLanguageConfig) -> io::Result<PathBuf> {

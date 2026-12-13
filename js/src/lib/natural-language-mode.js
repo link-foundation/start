@@ -21,8 +21,8 @@ const { AbortController, setTimeout, clearTimeout } = globalThis;
 
 const DEFAULT_CHAT_PATH = '/chat/completions';
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
-const MIN_SLUG_LENGTH = 3;
-const SHORT_NAME_MARKER = '-_-';
+const SLUG_BYTE_LIMIT = 255;
+const TRUNCATION_MARKER = '-_-';
 
 /**
  * Current timestamp in the start log format.
@@ -57,8 +57,9 @@ function resolveLogDir(config, cwd) {
 
 /**
  * Turn a task into a kebab-case folder name ('list me files' -> 'list-me-files').
- * A name shorter than MIN_SLUG_LENGTH gets '-_-' inserted in the middle so it is
- * not too short to be meaningful.
+ * The name is kept in full unless it would exceed the 255-byte filename limit;
+ * then the leading and trailing words are kept, the middle is omitted, and the
+ * omission is marked with '-_-'.
  * @param {string} request - Task text
  * @returns {string}
  */
@@ -67,20 +68,35 @@ function slugifyRequest(request) {
   const slug = text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .replace(/-+$/g, '');
+    .replace(/^-+|-+$/g, '');
   if (slug.length === 0) {
     return 'task';
   }
   if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(slug)) {
     return `task-${slug}`;
   }
-  if (slug.length < MIN_SLUG_LENGTH) {
-    const mid = Math.ceil(slug.length / 2);
-    return `${slug.slice(0, mid)}${SHORT_NAME_MARKER}${slug.slice(mid)}`;
+  if (Buffer.byteLength(slug, 'utf8') <= SLUG_BYTE_LIMIT) {
+    return slug;
   }
-  return slug;
+  return slugTruncated(slug);
+}
+
+/**
+ * Shorten an over-long slug to the 255-byte filename limit by keeping the
+ * leading and trailing words and omitting the middle, marked with '-_-'.
+ * @param {string} slug - kebab-case slug over the byte limit
+ * @returns {string} the shortened slug
+ */
+function slugTruncated(slug) {
+  const words = slug.split('-');
+  for (let keep = Math.floor(words.length / 2); keep > 0; keep -= 1) {
+    const candidate = `${words.slice(0, keep).join('-')}${TRUNCATION_MARKER}${words.slice(words.length - keep).join('-')}`;
+    if (Buffer.byteLength(candidate, 'utf8') <= SLUG_BYTE_LIMIT) {
+      return candidate;
+    }
+  }
+  const limit = SLUG_BYTE_LIMIT - TRUNCATION_MARKER.length;
+  return Buffer.from(slug, 'utf8').subarray(0, limit).toString('utf8');
 }
 
 /**
@@ -378,8 +394,8 @@ async function runNaturalLanguageMode(options) {
 
 module.exports = {
   DEFAULT_CHAT_PATH,
-  MIN_SLUG_LENGTH,
-  SHORT_NAME_MARKER,
+  SLUG_BYTE_LIMIT,
+  TRUNCATION_MARKER,
   promptFolderName,
   promptMarkdown,
   resolveLogDir,
