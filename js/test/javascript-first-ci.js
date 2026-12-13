@@ -8,7 +8,7 @@ import { checkJavaScriptFirst } from '../../scripts/check-javascript-first.mjs';
 import {
   checkFeatureChanges,
   checkRegressionPairs,
-  withoutModuleMigration,
+  featureChangePaths,
 } from '../../scripts/check-feature-parity.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
@@ -335,22 +335,32 @@ describe('JavaScript first CI gate', () => {
     );
   });
 
-  it('excludes module-only changes and retains edits on either side of the migration', () => {
-    const paths = [
+  it('excludes only the original module conversion regardless of merge strategy', () => {
+    const files = {
+      'js/before.js': 'a b',
+      'js/module.js': 'a b',
+      'js/after.js': 'a b',
+      'js/mode.js': 'a b',
+    };
+    const diff = [
+      ':100644 100644 c b M',
       'js/before.js',
+      ':100644 100644 a b M',
       'js/module.js',
+      ':100644 100644 a c M',
       'js/after.js',
+      ':100644 100755 a b M',
+      'js/mode.js',
+      ':100644 100644 a b M',
       'rust/evidence.rs',
-    ];
-    assert.deepEqual(
-      withoutModuleMigration(
-        paths,
-        ['js/before.js'],
-        ['js/before.js', 'js/module.js', 'js/after.js'],
-        ['js/after.js']
-      ),
-      ['js/before.js', 'js/after.js', 'rust/evidence.rs']
-    );
+      '',
+    ].join('\0');
+    assert.deepEqual(featureChangePaths(diff, files), [
+      'js/before.js',
+      'js/after.js',
+      'js/mode.js',
+      'rust/evidence.rs',
+    ]);
   });
 
   it('keeps both halves of a regression test under one feature', () => {

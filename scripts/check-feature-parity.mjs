@@ -6,40 +6,48 @@ import { resolve, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-// Issue #289 changed the JavaScript module format across feature boundaries.
-const esmMigration = 'e70d4c9bfb249b8d7602e1cb685049e05348a834';
 
 function git(...args) {
   return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
 }
 
-function changedPaths(from, to) {
-  return git('diff', '--no-renames', '--name-only', from, to)
-    .split('\n')
-    .filter(Boolean);
-}
-
-export function withoutModuleMigration(changed, before, migration, after) {
-  const unrelated = new Set([...before, ...after]);
-  const migrated = new Set(migration);
-  return changed.filter((path) => unrelated.has(path) || !migrated.has(path));
+export function featureChangePaths(rawDiff, moduleMigration) {
+  const entries = rawDiff.split('\0');
+  const paths = [];
+  for (let index = 0; index + 1 < entries.length; index += 2) {
+    const [oldMode, newMode, oldBlob, newBlob] = entries[index]
+      .slice(1)
+      .split(' ');
+    const path = entries[index + 1];
+    // Both blob IDs and modes must match the one-time ESM conversion. Extra
+    // changes to the same file require ordinary feature evidence.
+    const migration = moduleMigration[path];
+    if (
+      !migration ||
+      oldMode !== newMode ||
+      `${oldBlob} ${newBlob}` !== migration
+    ) {
+      paths.push(path);
+    }
+  }
+  return paths;
 }
 
 function featureChanges(base) {
   const common = git('merge-base', base, 'HEAD');
-  const changed = changedPaths(common, 'HEAD');
-  const migration = git('rev-list', '--ancestry-path', `${common}..HEAD`)
-    .split('\n')
-    .includes(esmMigration);
-  if (!migration) {
-    return changed;
-  }
-  return withoutModuleMigration(
-    changed,
-    changedPaths(common, `${esmMigration}^`),
-    changedPaths(`${esmMigration}^`, esmMigration),
-    changedPaths(esmMigration, 'HEAD')
+  const moduleMigration = JSON.parse(
+    readFileSync(resolve(root, 'parity/esm-migration.json'))
   );
+  const diff = git(
+    'diff',
+    '--raw',
+    '--no-abbrev',
+    '--no-renames',
+    '-z',
+    common,
+    'HEAD'
+  );
+  return featureChangePaths(diff, moduleMigration.files);
 }
 
 /**
