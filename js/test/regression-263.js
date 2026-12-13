@@ -542,10 +542,10 @@ function withDockerBinary(state, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-docker-263-'));
   const stateFile = path.join(dir, 'state.json');
   fs.writeFileSync(stateFile, JSON.stringify(state));
-  const script = path.join(dir, 'docker.js');
+  const script = path.join(dir, 'docker.mjs');
   fs.writeFileSync(
     script,
-    `const fs = require('fs');
+    `import fs from 'node:fs';
 let args = process.argv.slice(2);
 const c = JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8'));
 if (args[0] !== 'inspect') process.exit(1);

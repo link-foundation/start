@@ -65,8 +65,10 @@ async function holdLockElsewhere(lockPath, holder, holdMs) {
     process.execPath,
     [
       '-e',
-      `const lock = (await import(${JSON.stringify(SAFETY)})).acquireSnapshotLock({lockPath: ${JSON.stringify(lockPath)}, holder: ${JSON.stringify(holder)}});
-       require('fs').writeFileSync(${JSON.stringify(ready)}, '1');
+      `import { writeFileSync } from 'node:fs';
+       import { acquireSnapshotLock } from ${JSON.stringify(SAFETY)};
+       const lock = acquireSnapshotLock({lockPath: ${JSON.stringify(lockPath)}, holder: ${JSON.stringify(holder)}});
+       writeFileSync(${JSON.stringify(ready)}, '1');
        setTimeout(() => { lock.release(); process.exit(0); }, ${holdMs});`,
     ],
     { stdio: 'ignore' }

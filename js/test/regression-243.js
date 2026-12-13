@@ -97,10 +97,10 @@ function withFakeDocker(mode, fn) {
   const state = path.join(dir, 'containers.json');
   const calls = path.join(dir, 'calls');
   fs.writeFileSync(state, JSON.stringify(CONTAINERS));
-  const script = path.join(dir, 'docker.js');
+  const script = path.join(dir, 'docker.mjs');
   fs.writeFileSync(
     script,
-    `const fs = require('fs');
+    `import fs from 'node:fs';
 const args = process.argv.slice(2);
 fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + '\\n');
 if (args[0] !== 'inspect') process.exit(1);
