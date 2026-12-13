@@ -335,9 +335,10 @@ async function runWithIsolation(
 ) {
   const environment = options.isolated;
   const mode = getEffectiveMode(options);
+  const terminalBackend = ['screen', 'tmux'].includes(environment);
   const commandStreamLaunch =
     useCommandStream &&
-    ['screen', 'tmux'].includes(environment) &&
+    terminalBackend &&
     (mode === 'detached' || !hasInteractiveTerminal());
   const startTime = getTimestamp();
   const startTimeMs = Date.now();
@@ -347,21 +348,17 @@ async function runWithIsolation(
     effectiveImage = getDefaultDockerImage();
   }
 
-  // Create log file path (an appended attempt keeps the execution's log)
   const logFilePath = launch.logPath;
 
   const sessionName =
     options.session || generateSessionName(environment || 'start');
 
-  // Determine the shell
   const isWindows = process.platform === 'win32';
   const shell = isWindows ? 'powershell.exe' : process.env.SHELL || '/bin/sh';
 
-  // Collect isolation info lines for start block
   const extraLines = [];
-
-  // Handle --isolated-user option: create a new user with same permissions
-  let createdUser = null;
+  let isolatedUser = null;
+  let userWasCreated = false;
 
   if (options.user) {
     // Check for sudo access
@@ -388,7 +385,6 @@ async function runWithIsolation(
       );
     }
 
-    // Create the isolated user
     const userResult = createIsolatedUser(options.userName);
     if (!userResult.success) {
       console.error(
@@ -397,8 +393,10 @@ async function runWithIsolation(
       return finishCommand(1);
     }
 
-    createdUser = userResult.username;
-    extraLines.push(`[User Isolation] Created user: ${createdUser}`);
+    isolatedUser = userResult.username;
+    userWasCreated = !userResult.alreadyExists;
+    const operation = userWasCreated ? 'Created user' : 'Using existing user';
+    extraLines.push(`[User Isolation] ${operation}: ${isolatedUser}`);
     if (userResult.groups && userResult.groups.length > 0) {
       extraLines.push(
         `[User Isolation] User groups: ${userResult.groups.join(', ')}`
@@ -409,7 +407,6 @@ async function runWithIsolation(
     }
   }
 
-  // Add isolation info to extra lines (session name for reconnecting, see issue #67)
   if (environment) {
     extraLines.push(`[Isolation] Environment: ${environment}, Mode: ${mode}`);
     extraLines.push(`[Isolation] Session: ${sessionName}`);
@@ -424,8 +421,8 @@ async function runWithIsolation(
   if (options.endpoint) {
     extraLines.push(`[Isolation] Endpoint: ${options.endpoint}`);
   }
-  if (createdUser) {
-    extraLines.push(`[Isolation] User: ${createdUser} (isolated)`);
+  if (isolatedUser) {
+    extraLines.push(`[Isolation] User: ${isolatedUser} (isolated)`);
   }
   if (commandStreamLaunch) {
     extraLines.push('[Isolation] Using command-stream library');
@@ -510,7 +507,7 @@ async function runWithIsolation(
     mode,
     sessionName,
     image: effectiveImage,
-    user: createdUser,
+    user: isolatedUser,
     startTime,
   });
 
@@ -530,9 +527,13 @@ async function runWithIsolation(
   );
 
   let result;
+  const cleanupInSession =
+    userWasCreated &&
+    terminalBackend &&
+    mode === 'detached' &&
+    !options.keepUser;
 
   if (environment) {
-    // Run in isolation environment (screen, tmux, docker, ssh)
     result = await runIsolated(environment, cmd, {
       ...options,
       useCommandStream,
@@ -542,7 +543,8 @@ async function runWithIsolation(
       image: effectiveImage,
       endpoint: options.endpoint,
       detached: mode === 'detached',
-      user: createdUser,
+      user: isolatedUser,
+      cleanupUser: cleanupInSession,
       keepAlive: options.keepAlive,
       autoRemoveDockerContainer: options.autoRemoveDockerContainer,
       alwaysCleanupContainer: options.alwaysCleanupContainer,
@@ -556,11 +558,11 @@ async function runWithIsolation(
       // into this record once the container is gone (issue #170.1).
       executionId: executionRecord ? executionRecord.uuid : null,
     });
-  } else if (createdUser) {
+  } else if (isolatedUser) {
     // Run directly as the created user (no isolation environment)
     result = await runAsIsolatedUser(
       launchIdentity.isolatedUserCommand(cmd, sessionId, launch),
-      createdUser
+      isolatedUser
     );
   } else {
     // This shouldn't happen in isolation mode, but handle gracefully
@@ -622,26 +624,26 @@ async function runWithIsolation(
     currentExecutionRecord = null;
   }
 
-  // Cleanup: delete the created user if we created one (unless --keep-user)
-  // This output goes to stdout but NOT inside the boxes - it's operational info
-  if (createdUser && !options.keepUser) {
-    console.log(`[User Isolation] Cleaning up user: ${createdUser}`);
-    const deleteResult = deleteUser(createdUser, { removeHome: true });
+  if (
+    userWasCreated &&
+    !options.keepUser &&
+    !(cleanupInSession && result.success)
+  ) {
+    console.log(`[User Isolation] Cleaning up user: ${isolatedUser}`);
+    const deleteResult = deleteUser(isolatedUser, { removeHome: true });
     if (deleteResult.success) {
       console.log('[User Isolation] User deleted successfully');
     } else {
       console.log(`[User Isolation] Warning: ${deleteResult.message}`);
     }
     console.log('');
-  } else if (createdUser && options.keepUser) {
+  } else if (userWasCreated && options.keepUser) {
     console.log(
-      `[User Isolation] Keeping user: ${createdUser} (use 'sudo userdel -r ${createdUser}' to delete)`
+      `[User Isolation] Keeping user: ${isolatedUser} (use 'sudo userdel -r ${isolatedUser}' to delete)`
     );
     console.log('');
   }
 
-  // Print finish block with isolation metadata repeated
-  // Add empty line before finish block for visual separation
   console.log('');
   const durationMs = Date.now() - startTimeMs;
   console.log(

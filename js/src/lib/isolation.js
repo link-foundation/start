@@ -55,7 +55,7 @@ import {
   relayDockerEnvironment,
   prepareNestedDockerEnvironment,
 } from './docker-runtime-args.js';
-import { runTimedTerminal, runTimedSsh } from './execution-deadline.js';
+import { runTerminalSupervisor, runTimedSsh } from './execution-deadline.js';
 import { runInDocker as runInDockerContainer } from './docker-isolation.js';
 import { buildNextLevelCommand } from './command-builder.js';
 import * as identity from './execution-env.js';
@@ -211,14 +211,14 @@ function wrapCommandWithUser(command, user) {
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
 async function runInScreen(command, options = {}) {
-  if (options.timeoutMs) {
-    return runTimedTerminal(
+  if (options.timeoutMs || (options.cleanupUser && options.user)) {
+    const deadline = options.timeoutMs
+      ? `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; `
+      : '';
+    return runTerminalSupervisor(
       'screen',
       options.user
-        ? wrapCommandWithUser(
-            `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; ${command}`,
-            options.user
-          )
+        ? wrapCommandWithUser(`${deadline}${command}`, options.user)
         : command,
       { ...options, terminalShell: getShell().shell },
       (timedCommand) =>
@@ -395,14 +395,14 @@ async function runTmuxWithoutTerminal(
  * @returns {Promise<{success: boolean, sessionName: string, message: string}>}
  */
 async function runInTmux(command, options = {}) {
-  if (options.timeoutMs) {
-    return runTimedTerminal(
+  if (options.timeoutMs || (options.cleanupUser && options.user)) {
+    const deadline = options.timeoutMs
+      ? `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; `
+      : '';
+    return runTerminalSupervisor(
       'tmux',
       options.user
-        ? wrapCommandWithUser(
-            `export START_TIMEOUT_SECONDS=${options.timeoutMs / 1000}; ${command}`,
-            options.user
-          )
+        ? wrapCommandWithUser(`${deadline}${command}`, options.user)
         : command,
       { ...options, terminalShell: getShell().shell },
       (timedCommand) =>

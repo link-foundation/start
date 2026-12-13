@@ -170,7 +170,8 @@ Pass every argument after the command name through to the child, including
 - `--isolated-user, -u [username]`: Create a new isolated user with same permissions
 - Creates user with same group memberships as current user (sudo, docker, wheel, etc.)
 - Automatically generates username if not specified
-- User is automatically deleted after command completes (unless `--keep-user` is specified)
+- Deletes an account created for the run after the command completes, including detached Screen and tmux commands. Pass `--keep-user` to retain it.
+- Preserves an existing account when the supplied username matches it
 - For screen/tmux: Wraps command with `sudo -n -u <username>`
 - Requires sudo NOPASSWD for useradd/userdel commands
 - Works with screen and tmux isolation (not docker)
@@ -185,20 +186,20 @@ Example usage:
 
 ```bash
 # Create isolated user and run command (user auto-deleted after)
-$ --isolated-user -- npm test
+$ --isolated-user -- whoami
 
 # Custom username for isolated user
-$ --isolated-user myrunner -- npm start
-$ -u myrunner -- npm start
+$ --isolated-user myrunner -- whoami
+$ -u myrunner -- whoami
 
 # Combine with screen isolation
-$ --isolated screen --isolated-user -- npm test
+$ --isolated screen --isolated-user -- whoami
 
 # Combine with tmux detached mode
-$ -i tmux -d --isolated-user testuser -- npm run build
+$ -i tmux -d --isolated-user testuser -- whoami
 
 # Keep user after command completes
-$ --isolated-user --keep-user -- npm test
+$ --isolated-user --keep-user -- whoami
 ```
 
 Benefits:

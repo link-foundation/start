@@ -9,6 +9,7 @@ import {
   createShellLogFooterSnippet,
 } from './isolation-log-utils.js';
 import { DEFAULT_APP_FOLDER, ExecutionStore } from './execution-store.js';
+import { userCleanupCommand } from './user-manager.js';
 
 const units = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 };
 
@@ -126,6 +127,10 @@ function terminalCommand(backend, command, options, state) {
   const finish = options.detached
     ? `__start_command_exit=$code; ${createShellLogFooterSnippet()}; ${completionCommand(options)}; rm -f "$state/run" "$state/expired" "$state/finished" "$state/command-pid"; rmdir "$state/settled" "$state"`
     : 'printf "%s %s\\n" "$code" "$timed_out" > "$state/result"';
+  const cleanup =
+    options.cleanupUser && options.user
+      ? userCleanupCommand(options.user)
+      : ':';
   const commandArgs = [
     options.user ? 'sh' : options.terminalShell,
     '-c',
@@ -134,8 +139,9 @@ function terminalCommand(backend, command, options, state) {
     .map(shellQuote)
     .join(' ');
   const script = [
-    `state=$1; delay=${options.timeoutMs / 1000}; set -- ${commandArgs}`,
+    `state=$1; delay=${options.timeoutMs ? options.timeoutMs / 1000 : ''}; set -- ${commandArgs}`,
     "trap ':' INT",
+    'if [ -n "$delay" ]; then',
     '(',
     '  sleeper=',
     `  cancel='if [ -n "$sleeper" ]; then kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null; fi; exit 0'`,
@@ -152,13 +158,18 @@ function terminalCommand(backend, command, options, state) {
     '  wait "$sleeper" || exit 0',
     forceTerminalStop,
     ') & timer=$!',
-    `START_TIMEOUT_SECONDS=$delay sh -c 'printf "%s\\n" "$$" > "$1/command-pid"; shift; exec "$@"' start-command "$state" "$@"`,
+    'export START_TIMEOUT_SECONDS=$delay',
+    'fi',
+    `sh -c 'printf "%s\\n" "$$" > "$1/command-pid"; shift; exec "$@"' start-command "$state" "$@"`,
     'code=$?',
     ': > "$state/finished"; mkdir "$state/settled" 2>/dev/null',
+    'if [ -n "$delay" ]; then',
     'kill "$timer" 2>/dev/null',
     'wait "$timer" 2>/dev/null',
+    'fi',
     'timed_out=false',
     'if [ -f "$state/expired" ]; then timed_out=true; fi',
+    cleanup,
     finish,
     ...(options.detached && options.keepAlive
       ? ['if [ "$timed_out" = false ]; then exec "$1"; fi']
@@ -170,7 +181,7 @@ function terminalCommand(backend, command, options, state) {
   return ['sh', scriptPath, state].map(shellQuote).join(' ');
 }
 
-async function runTimedTerminal(backend, command, options, run) {
+async function runTerminalSupervisor(backend, command, options, run) {
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'start-deadline-'));
   let detached = false;
   try {
@@ -376,6 +387,6 @@ export {
   parseDeadline,
   deadlineScript,
   startAttachedDeadline,
-  runTimedTerminal,
+  runTerminalSupervisor,
   runTimedSsh,
 };

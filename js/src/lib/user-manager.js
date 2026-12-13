@@ -9,6 +9,7 @@
 
 import { execSync, spawnSync } from 'node:child_process';
 import { randomInt } from 'node:crypto';
+import { shellQuote } from './isolation-log-utils.js';
 
 // Debug mode from environment
 const DEBUG =
@@ -431,6 +432,11 @@ function hasSudoAccess() {
   }
 }
 
+// Executed by the caller's terminal supervisor after it reaps the workload.
+function userCleanupCommand(username) {
+  return `error=$(sudo -n userdel -r -- ${shellQuote(username)} 2>&1) || printf '[User Isolation] Warning: %s\\n' "$error" >&2`;
+}
+
 export {
   getCurrentUser,
   getCurrentUserGroups,
@@ -443,4 +449,5 @@ export {
   setupSudoersForUser,
   getUserInfo,
   hasSudoAccess,
+  userCleanupCommand,
 };

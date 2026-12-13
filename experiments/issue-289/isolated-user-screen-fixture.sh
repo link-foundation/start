@@ -19,8 +19,11 @@ trap cleanup EXIT
 account="start-screen-$$"
 export START_APP_FOLDER="$fixture/store"
 export START_LOG_DIR="$fixture/logs"
+export START_TEMP_ROOT="$fixture/temp"
 export START_DISABLE_AUTO_ISSUE=1 START_DISABLE_LOG_UPLOAD=1
-export START_SHADOW_MODE=0 START_DISABLE_SUBSTITUTIONS=1
+export START_SHADOW_MODE=0 START_DISABLE_SUBSTITUTIONS=1 START_DISABLE_TRACKING=0
+export SCREENDIR="$fixture/screen" TMUX_TMPDIR="$fixture"
+mkdir -m 700 "$SCREENDIR"
 
 if getent passwd myrunner; then
   echo 'The documented example account already exists.' >&2
@@ -59,6 +62,11 @@ kept_user=$username
 getent passwd "$kept_user" > /dev/null
 printf 'Verified --keep-user retains the generated account.\n'
 
+"$@" --isolated-user "$kept_user" -- whoami > "$fixture/stdout"
+grep -qx "$kept_user" "$fixture/stdout"
+getent passwd "$kept_user" > /dev/null
+printf 'Verified a subsequent run preserves the existing account.\n'
+
 if getent passwd "$account"; then
   echo 'The fixture account already exists.' >&2
   exit 1
@@ -78,3 +86,49 @@ if getent passwd "$account"; then
   exit 1
 fi
 printf 'Verified Screen terminal, full username in both timeline blocks, exit 7, saved output, and account cleanup.\n'
+
+# The detached CLI must return while the account is still running the workload.
+# Bound both sides of the rendezvous in case a launcher fails.
+chmod 755 "$fixture"
+for backend in screen tmux; do
+  detached_user="start-$backend-$$"
+  marker="$fixture/finish-$backend"
+  child='printf "detached-user:%s\n" "$(whoami)"'
+  child+='; for wait in $(seq 1 50); do [ ! -e "$1" ] || exit 7; sleep 0.1; done; exit 97'
+  deadline=()
+  if [[ $backend == tmux ]]; then
+    deadline=(--timeout 10s)
+  fi
+  "$@" -i "$backend" -d --session "$detached_user" "${deadline[@]}" --isolated-user "$detached_user" -- sh -c "$child" start-fixture "$marker" > "$fixture/stdout"
+  cat "$fixture/stdout"
+  for ((poll = 0; poll < 50; poll++)); do
+    detached_log=$(grep -rlF "detached-user:$detached_user" "$START_LOG_DIR" | head -n 1)
+    [[ -z $detached_log ]] || break
+    sleep 0.1
+  done
+  if [[ -z $detached_log ]]; then
+    echo "The detached $backend workload did not start as $detached_user." >&2
+    exit 1
+  fi
+  getent passwd "$detached_user" > /dev/null
+  grep -q '^│ mode      detached$' "$fixture/stdout"
+  touch "$marker"
+  for ((poll = 0; poll < 50; poll++)); do
+    if ! getent passwd "$detached_user" >/dev/null && grep -q '^Exit Code: 7' "$detached_log"; then
+      break
+    fi
+    sleep 0.1
+  done
+  if getent passwd "$detached_user"; then
+    echo "Start left $detached_user after its detached workload completed." >&2
+    exit 1
+  fi
+  grep -q '^Exit Code: 7' "$detached_log"
+  for ((poll = 0; poll < 50; poll++)); do
+    "$@" --status "$detached_user" --output-format json > "$fixture/status"
+    grep -Eq '"exitCode":[[:space:]]*7[,[:space:]]' "$fixture/status" && break
+    sleep 0.1
+  done
+  grep -Eq '"exitCode":[[:space:]]*7[,[:space:]]' "$fixture/status"
+  printf 'Verified detached %s keeps the account through execution and removes it afterward.\n' "$backend"
+done

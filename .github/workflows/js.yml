@@ -383,6 +383,10 @@ jobs:
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-docker
           bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-nine
 
+      - name: Verify the isolated-user lifecycle (Linux)
+        if: runner.os == 'Linux'
+        run: sudo -n bash experiments/issue-289/isolated-user-screen-fixture.sh "$(command -v bun)" js/src/bin/cli.js
+
       - name: Verify the memory limit on automatic OOM recovery (Linux)
         if: runner.os == 'Linux'
         run: bun experiments/issue-289/docker-oom-recovery.mjs js

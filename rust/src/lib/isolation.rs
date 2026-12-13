@@ -222,11 +222,16 @@ pub use self::isolation_screen::{get_screen_version, supports_logfile_option};
 
 /// Run command in GNU Screen
 pub fn run_in_screen(command: &str, options: &IsolationOptions) -> IsolationResult {
-    if options.timeout_ms.is_some() {
-        return crate::execution_deadline::run_timed_terminal(
+    run_screen(command, options, false)
+}
+
+fn run_screen(command: &str, options: &IsolationOptions, cleanup_user: bool) -> IsolationResult {
+    if options.timeout_ms.is_some() || cleanup_user {
+        return crate::execution_deadline::run_terminal_supervisor(
             "screen",
             command,
             options,
+            cleanup_user,
             |timed, options| run_screen_command(timed, options, true),
         );
     }
@@ -298,6 +303,10 @@ fn prepare_detached_tmux_session(session: &str) -> io::Result<ExitStatus> {
 
 /// Run command in tmux
 pub fn run_in_tmux(command: &str, options: &IsolationOptions) -> IsolationResult {
+    run_tmux(command, options, false)
+}
+
+fn run_tmux(command: &str, options: &IsolationOptions, cleanup_user: bool) -> IsolationResult {
     let relay = nested_environment(&options.env)
         .map(|relay| -> io::Result<_> {
             let mut file = tempfile::Builder::new().prefix("start-env-").tempfile()?;
@@ -323,10 +332,14 @@ pub fn run_in_tmux(command: &str, options: &IsolationOptions) -> IsolationResult
     let script = relay
         .as_ref()
         .map_or(command, |(_, script)| script.as_str());
-    let result = if options.timeout_ms.is_some() {
-        crate::execution_deadline::run_timed_terminal("tmux", script, options, |timed, options| {
-            run_tmux_command(timed, options, true)
-        })
+    let result = if options.timeout_ms.is_some() || cleanup_user {
+        crate::execution_deadline::run_terminal_supervisor(
+            "tmux",
+            script,
+            options,
+            cleanup_user,
+            |timed, options| run_tmux_command(timed, options, true),
+        )
     } else {
         run_tmux_command(script, options, false)
     };
@@ -882,6 +895,17 @@ pub use self::isolation_docker::run_in_docker;
 
 /// Run command in the specified isolation backend
 pub fn run_isolated(backend: &str, command: &str, options: &IsolationOptions) -> IsolationResult {
+    run_isolated_with_user_cleanup(backend, command, options, false)
+}
+
+/// Launch with deferred cleanup for a detached terminal account created by the caller.
+pub fn run_isolated_with_user_cleanup(
+    backend: &str,
+    command: &str,
+    options: &IsolationOptions,
+    cleanup_user: bool,
+) -> IsolationResult {
+    let cleanup_user = cleanup_user && options.detached && options.user.is_some();
     // START_* identity (issue #230): docker passes it with `-e`; a bare screen
     // shell inherits the spawn env; everything else gets an `export` prefix.
     let prefixed;
@@ -896,8 +920,8 @@ pub fn run_isolated(backend: &str, command: &str, options: &IsolationOptions) ->
             command
         };
     match backend {
-        "screen" => run_in_screen(command, options),
-        "tmux" => run_in_tmux(command, options),
+        "screen" => run_screen(command, options, cleanup_user),
+        "tmux" => run_tmux(command, options, cleanup_user),
         "docker" => run_in_docker(command, options),
         "ssh" => run_in_ssh(command, options),
         _ => IsolationResult {

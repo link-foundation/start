@@ -32,7 +32,10 @@ use start_command::{
     failure_handler::{handle_failure, Config as FailureConfig},
     formal_ai_cli::{request_text, run_formal_ai_cli, CliOptions},
     get_timestamp,
-    isolation::{nested_isolation_command, run_as_isolated_user, run_isolated, IsolationOptions},
+    isolation::{
+        nested_isolation_command, run_as_isolated_user, run_isolated_with_user_cleanup,
+        IsolationOptions,
+    },
     launch_identity::{
         apply_launch, claim_launch, direct_execution_env, isolated_user_command, prepare_launch,
         write_launch_log, ClaimError, LaunchPlan,
@@ -353,7 +356,6 @@ fn run_with_isolation(
     let start_time = get_timestamp();
     let start_instant = std::time::Instant::now();
 
-    // Docker image is now set in validate_options (defaults to OS-matched image)
     let effective_image = wrapper_options.image.clone();
     let log_file_path = launch.log_path.clone();
     let session_name = wrapper_options
@@ -361,17 +363,16 @@ fn run_with_isolation(
         .clone()
         .unwrap_or_else(|| generate_session_name(Some(environment.unwrap_or("start"))));
     let mut extra_lines: Vec<String> = Vec::new();
-    let mut created_user: Option<String> = None;
+    let mut isolated_user: Option<String> = None;
+    let mut user_was_created = false;
 
     if wrapper_options.user {
-        // Check for sudo access
         if !has_sudo_access() {
             eprintln!("Error: --isolated-user requires sudo access without password.");
             eprintln!("Configure NOPASSWD in sudoers or run with appropriate permissions.");
             return 1;
         }
 
-        // Get current user groups
         let current_groups = get_current_user_groups();
         let important_groups: Vec<&str> = ["sudo", "docker", "wheel", "admin"]
             .iter()
@@ -387,7 +388,6 @@ fn run_with_isolation(
             ));
         }
 
-        // Create the isolated user
         let user_result = create_isolated_user(
             wrapper_options.user_name.as_deref(),
             &CreateIsolatedUserOptions::default(),
@@ -402,7 +402,13 @@ fn run_with_isolation(
         }
 
         let username = user_result.username.unwrap();
-        extra_lines.push(format!("[User Isolation] Created user: {}", username));
+        user_was_created = !user_result.already_exists;
+        let operation = if user_was_created {
+            "Created user"
+        } else {
+            "Using existing user"
+        };
+        extra_lines.push(format!("[User Isolation] {operation}: {username}"));
         if let Some(groups) = &user_result.groups {
             if !groups.is_empty() {
                 extra_lines.push(format!(
@@ -415,7 +421,7 @@ fn run_with_isolation(
             extra_lines.push("[User Isolation] User will be kept after completion".to_string());
         }
 
-        created_user = Some(username);
+        isolated_user = Some(username);
     }
 
     // Add isolation info to extra lines (session name for reconnecting, see issue #67)
@@ -430,7 +436,7 @@ fn run_with_isolation(
     if let Some(ref endpoint) = wrapper_options.endpoint {
         extra_lines.push(format!("[Isolation] Endpoint: {}", endpoint));
     }
-    if let Some(ref user) = created_user {
+    if let Some(ref user) = isolated_user {
         extra_lines.push(format!("[Isolation] User: {} (isolated)", user));
     }
 
@@ -466,18 +472,17 @@ fn run_with_isolation(
         mode: mode.to_string(),
         session_name: session_name.clone(),
         image: effective_image.clone(),
-        user: created_user.clone(),
+        user: isolated_user.clone(),
         start_time: start_time.clone(),
     });
 
-    // Create execution tracking record with isolation options
     let mut opts_map = build_isolation_options_map(
         environment,
         mode,
         &session_name,
         effective_image.as_deref(),
         wrapper_options,
-        created_user.as_deref(),
+        isolated_user.as_deref(),
     );
     if use_command_stream {
         opts_map.insert("useCommandStream".into(), true.into());
@@ -524,8 +529,11 @@ fn run_with_isolation(
     let tracked = execution_store.as_ref().map(|_| &execution_record);
     write_launch_log(&log_file_path, &log_content, launch, tracked);
 
+    let cleanup_in_session = user_was_created
+        && mode == "detached"
+        && !wrapper_options.keep_user
+        && matches!(environment, Some("screen" | "tmux"));
     let result = if let Some(env) = environment {
-        // Run in isolation backend
         let options = IsolationOptions {
             session: Some(session_name.clone()),
             image: effective_image.clone(),
@@ -560,7 +568,7 @@ fn run_with_isolation(
             } else {
                 None
             },
-            user: created_user.clone(),
+            user: isolated_user.clone(),
             keep_alive: wrapper_options.keep_alive,
             auto_remove_docker_container: wrapper_options.auto_remove_docker_container,
             always_cleanup_container: wrapper_options.always_cleanup_container,
@@ -568,9 +576,7 @@ fn run_with_isolation(
             keep_container_on_fail: wrapper_options.keep_container_on_fail,
             shell: wrapper_options.shell.clone(),
             log_path: Some(log_file_path.clone()),
-            // A detached backend outlives this process, so its completion
-            // watcher is the only thing that can mark the record terminal
-            // (issue #170.1).
+            // The watcher finalizes detached executions (issue #170.1).
             execution_id: execution_store
                 .as_ref()
                 .map(|_| execution_record.uuid.clone()),
@@ -578,8 +584,8 @@ fn run_with_isolation(
             attempt_number: launch.attempt_number,
         };
         let nested = nested_isolation_command(command, session_id, nested_args, use_command_stream);
-        run_isolated(env, &nested, &options)
-    } else if let Some(ref user) = created_user {
+        run_isolated_with_user_cleanup(env, &nested, &options, cleanup_in_session)
+    } else if let Some(ref user) = isolated_user {
         // Run directly as the created user; sudo resets the environment.
         run_as_isolated_user(&isolated_user_command(command, session_id, launch), user)
     } else {
@@ -662,10 +668,8 @@ fn run_with_isolation(
         clear_current_execution();
     }
 
-    // Cleanup: delete the created user if we created one (unless --keep-user)
-    // This output goes to stdout but NOT inside the boxes - it's operational info
-    if let Some(ref user) = created_user {
-        if !wrapper_options.keep_user {
+    if let Some(ref user) = isolated_user.filter(|_| user_was_created) {
+        if !wrapper_options.keep_user && !(cleanup_in_session && result.success) {
             println!("[User Isolation] Cleaning up user: {}", user);
             let delete_result = delete_user(user, &DeleteUserOptions { remove_home: true });
             if delete_result.success {
@@ -674,7 +678,7 @@ fn run_with_isolation(
                 println!("[User Isolation] Warning: {}", delete_result.message);
             }
             println!();
-        } else {
+        } else if wrapper_options.keep_user {
             println!(
                 "[User Isolation] Keeping user: {} (use 'sudo userdel -r {}' to delete)",
                 user, user
@@ -683,8 +687,6 @@ fn run_with_isolation(
         }
     }
 
-    // Print finish block with result message inside
-    // Add empty line before finish block for visual separation
     println!();
     let duration_ms = start_instant.elapsed().as_secs_f64() * 1000.0;
     // Convert extra_lines to &str references for the finish block

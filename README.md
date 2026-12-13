@@ -1000,7 +1000,8 @@ The `--isolated-user` option:
 
 - Creates a new system user with the same group memberships as your current user
 - Runs the command as that user
-- Automatically deletes the user after the command completes (unless `--keep-user` is specified)
+- Deletes an account it created after the command completes, including detached Screen and tmux commands. Pass `--keep-user` to retain it.
+- Uses an existing account when you supply its name and leaves that account in place
 - Requires sudo access without password (NOPASSWD configuration)
 - Works with screen and tmux isolation environments (not docker)
 

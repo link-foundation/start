@@ -2743,7 +2743,8 @@
           "js/src/lib/user-manager.js"
         ],
         "tests": [
-          "js/test/user-manager.js"
+          "js/test/user-manager.js",
+          "experiments/issue-289/isolated-user-screen-fixture.sh"
         ]
       },
       "rust": {
@@ -2752,7 +2753,8 @@
           "rust/src/lib/local_hostname.rs"
         ],
         "tests": [
-          "rust/tests/user_manager.rs"
+          "rust/tests/user_manager.rs",
+          "experiments/issue-289/isolated-user-screen-fixture.sh"
         ]
       },
       "manualRust": [

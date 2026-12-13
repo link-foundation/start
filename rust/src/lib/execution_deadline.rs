@@ -217,6 +217,7 @@ fn terminal_command(
     command: &str,
     options: &crate::isolation::IsolationOptions,
     state: &std::path::Path,
+    cleanup_user: bool,
 ) -> std::io::Result<String> {
     use crate::isolation::{get_shell, isolation_log::create_shell_log_footer_snippet};
     let stop = match backend {
@@ -224,7 +225,15 @@ fn terminal_command(
         _ => "tmux send-keys -t \"$TMUX_PANE\" C-c",
     };
     let (shell, _) = get_shell();
-    let delay = seconds(options.timeout_ms.unwrap());
+    let delay = options.timeout_ms.map(seconds).unwrap_or_default();
+    let cleanup = options
+        .user
+        .as_deref()
+        .filter(|_| cleanup_user)
+        .map_or_else(
+            || ":".to_string(),
+            crate::user_manager::user_cleanup_command,
+        );
     let finish = if options.detached {
         format!(
             r#"__start_command_exit=$code; {}; {}; rm -f "$state/run" "$state/expired" "$state/finished" "$state/command-pid"; rmdir "$state/settled" "$state""#,
@@ -240,12 +249,14 @@ fn terminal_command(
         ":"
     };
     let (child_shell, child) = if let Some(user) = options.user.as_deref() {
+        let command = if delay.is_empty() {
+            command.to_string()
+        } else {
+            format!("export START_TIMEOUT_SECONDS={delay}; {command}")
+        };
         (
             "sh",
-            crate::isolation::wrap_command_with_user(
-                &format!("export START_TIMEOUT_SECONDS={delay}; {command}"),
-                Some(user),
-            ),
+            crate::isolation::wrap_command_with_user(&command, Some(user)),
         )
     } else {
         (shell.as_str(), command.to_string())
@@ -254,6 +265,7 @@ fn terminal_command(
     let script = format!(
         r#"state=$1; delay={delay}; set -- {command_args}
 trap ':' INT
+if [ -n "$delay" ]; then
 (
   sleeper=
   cancel='if [ -n "$sleeper" ]; then kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null; fi; exit 0'
@@ -270,13 +282,18 @@ trap ':' INT
   wait "$sleeper" || exit 0
   {FORCE_TERMINAL_STOP}
 ) & timer=$!
-START_TIMEOUT_SECONDS=$delay sh -c 'printf "%s\n" "$$" > "$1/command-pid"; shift; exec "$@"' start-command "$state" "$@"
+export START_TIMEOUT_SECONDS=$delay
+fi
+sh -c 'printf "%s\n" "$$" > "$1/command-pid"; shift; exec "$@"' start-command "$state" "$@"
 code=$?
 : > "$state/finished"; mkdir "$state/settled" 2>/dev/null
+if [ -n "$delay" ]; then
 kill "$timer" 2>/dev/null
 wait "$timer" 2>/dev/null
+fi
 timed_out=false
 if [ -f "$state/expired" ]; then timed_out=true; fi
+{cleanup}
 {finish}
 {keep}
 exit "$code""#
@@ -290,16 +307,17 @@ exit "$code""#
     ]))
 }
 
-pub(crate) fn run_timed_terminal(
+pub(crate) fn run_terminal_supervisor(
     backend: &str,
     command: &str,
     options: &crate::isolation::IsolationOptions,
+    cleanup_user: bool,
     run: impl FnOnce(&str, &crate::isolation::IsolationOptions) -> crate::isolation::IsolationResult,
 ) -> crate::isolation::IsolationResult {
     let Ok(state) = tempfile::Builder::new().prefix("start-deadline-").tempdir() else {
         return failure("Could not allocate terminal deadline state");
     };
-    let command = match terminal_command(backend, command, options, state.path()) {
+    let command = match terminal_command(backend, command, options, state.path(), cleanup_user) {
         Ok(command) => command,
         Err(error) => return failure(format!("Could not prepare terminal deadline: {error}")),
     };
