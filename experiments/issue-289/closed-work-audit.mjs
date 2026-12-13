@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
+import { TextDecoder } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 
 const root = new URL('../..', import.meta.url);
@@ -22,8 +23,9 @@ const artifactPath =
 const testCache = new Map();
 const ciLog = 'corrected-ci-49094274748.log.gz';
 const observedTests = new Map();
+const namedIssueResults = new Map();
 
-function observe(path, job, step, outcome, line) {
+function observe(path, job, step, outcome, line, name) {
   if (!observedTests.has(path)) {
     observedTests.set(path, new Map());
   }
@@ -40,6 +42,20 @@ function observe(path, job, step, outcome, line) {
     });
   }
   jobs.get(key)[outcome] += 1;
+
+  const issues = new Set(
+    [...name.matchAll(/#(\d+)\b/g)].map((match) => Number(match[1]))
+  );
+  const regressionIssue = path.match(/\/regression[-_](\d+)\.[a-z]+$/)?.[1];
+  if (regressionIssue) {
+    issues.add(Number(regressionIssue));
+  }
+  for (const issue of issues) {
+    if (!namedIssueResults.has(issue)) {
+      namedIssueResults.set(issue, []);
+    }
+    namedIssueResults.get(issue).push({ path, name, job, step, outcome, line });
+  }
 }
 
 function indexResults() {
@@ -60,14 +76,17 @@ function indexResults() {
       } else if (output === '##[endgroup]') {
         filesByJob.delete(job);
       }
-      const test = output.match(/^\((pass|skip|fail)\) /)?.[1];
+      const test = output.match(
+        /^\((pass|skip|fail)\) (.+?)(?: \[[\d.]+\w+\])?$/
+      );
       if (test && filesByJob.has(job)) {
         observe(
           filesByJob.get(job),
           job,
           step,
-          { pass: 'passed', skip: 'skipped', fail: 'failed' }[test],
-          index + 1
+          { pass: 'passed', skip: 'skipped', fail: 'failed' }[test[1]],
+          index + 1,
+          test[2]
         );
       }
     } else if (job.startsWith('Rust CI/CD / Test (')) {
@@ -94,7 +113,8 @@ function indexResults() {
           job,
           step,
           { ok: 'passed', ignored: 'skipped', FAILED: 'failed' }[test[2]],
-          index + 1
+          index + 1,
+          test[1]
         );
       }
     }
@@ -214,6 +234,9 @@ for (const issue of items) {
       })),
       referencedTests,
       testRuns,
+      ...(namedIssueResults.has(issue.number) && {
+        namedIssueResults: namedIssueResults.get(issue.number),
+      }),
     })
   );
 }

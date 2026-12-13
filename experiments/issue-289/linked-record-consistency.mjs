@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +35,16 @@ try {
     'After changing only the linked command',
     store.verifyConsistency()
   );
+
+  const rustVerifier = process.argv[2];
+  if (rustVerifier) {
+    console.log(
+      'Rust reads the same stores',
+      execFileSync(rustVerifier, [appFolder, record.uuid], {
+        encoding: 'utf8',
+      }).trim()
+    );
+  }
 } finally {
   rmSync(appFolder, { recursive: true, force: true });
 }
