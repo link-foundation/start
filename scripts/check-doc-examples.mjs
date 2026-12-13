@@ -17,6 +17,9 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  verifyDockerCliArguments,
+  verifyDockerPercentages,
+  verifyDockerRecovery,
   verifyDockerRuntime,
   verifyHardenedDockerExample,
 } from './doc-example-docker.mjs';
@@ -839,11 +842,23 @@ for (const implementation of implementations) {
         run: (argv, scoped) => runCommand(implementation, argv, scoped),
         assertReference: assertReferenceExists,
       });
+      await verifyDockerRecovery({
+        implementation,
+        context,
+        run,
+        assertReference: assertReferenceExists,
+      });
     }
     for (const example of manifest.examples) {
       runExample(example, implementation, run);
     }
     if (process.platform !== 'win32') {
+      verifyDockerCliArguments({
+        implementation,
+        context,
+        run: (argv, scoped) => runCommand(implementation, argv, scoped),
+        assertReference: assertReferenceExists,
+      });
       await verifyWorkspaceExamples({
         implementation,
         context,
@@ -901,6 +916,12 @@ for (const implementation of implementations) {
       );
       assert.match(output, /^bounded-container\r?$/m);
       assert.match(output, /^randomized-container\r?$/m);
+      verifyDockerPercentages({
+        implementation,
+        context,
+        run,
+        assertReference: assertReferenceExists,
+      });
       console.log(
         `${implementation}: verified documented Docker resource controls`
       );

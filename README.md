@@ -930,13 +930,14 @@ $ --isolated docker --image ghcr.io/link-foundation/box:latest -- bash -lc 'node
 $ -i docker --image konard/hive-mind-dind:latest \
     -v ~/.config/gh:/root/.config/gh \
     -v ~/.claude:/root/.claude \
-    -e GH_TOKEN=$GH_TOKEN -- gh repo list
+    -e GH_TOKEN -- gh repo list
 
 # Run a Docker-in-Docker image in privileged mode
-$ -i docker --image konard/hive-mind-dind:latest --privileged -- solve <issue-url>
+ISSUE_URL=https://github.com/owner/repo/issues/42
+$ -i docker --image konard/hive-mind-dind:latest --privileged -- solve "$ISSUE_URL"
 
 # Run tini as PID 1 so orphaned processes of a long-running task are reaped
-$ -i docker --init -d -- solve <issue-url>
+$ -i docker --init -d -- solve "$ISSUE_URL"
 
 # Run on remote server via SSH
 $ --isolated ssh --endpoint user@remote.server -- npm test
