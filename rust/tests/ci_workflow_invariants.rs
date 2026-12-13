@@ -690,6 +690,19 @@ fn scopes_codeql_to_this_projects_own_code() {
 }
 
 #[test]
+fn uses_the_same_codeql_analysis_categories_on_pull_requests_and_main() {
+    let security = read_workflow("security.yml");
+    let codeql = parse_jobs(&security)
+        .into_iter()
+        .find(|job| job.name == "codeql")
+        .expect("security.yml has no codeql job");
+    assert_eq!(
+        job_key_at(&codeql.body, "category", 10).as_deref(),
+        Some(".github/workflows/security.yml:codeql/language:${{ matrix.language }}")
+    );
+}
+
+#[test]
 fn fails_a_pull_request_whose_cargo_lock_is_out_of_date() {
     // A release bump that rewrote only Cargo.toml left Cargo.lock behind and
     // every later cargo run silently rewrote it (issue #234).

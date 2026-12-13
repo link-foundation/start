@@ -509,6 +509,16 @@ describe('CI workflow invariants', () => {
     );
   });
 
+  it('uses the same CodeQL analysis categories on pull requests and main', () => {
+    const security = readWorkflow('security.yml');
+    const codeql = parseJobs(security).find((job) => job.name === 'codeql');
+    assert.ok(codeql, 'security.yml has no codeql job');
+    assert.equal(
+      jobKey(codeql.body, 'category', 10),
+      '.github/workflows/security.yml:codeql/language:${{ matrix.language }}'
+    );
+  });
+
   it('fails a pull request whose Cargo.lock is out of date', () => {
     // A release bump that rewrote only Cargo.toml left Cargo.lock behind and
     // every later cargo run silently rewrote it (issue #234).
