@@ -98,6 +98,20 @@ describe('issue #241: daemon-restart evidence without the host journal', () => {
     });
   });
 
+  it('prefers a recorded stop over coincident container exits', () => {
+    const stopped = {
+      exitCode: 137,
+      stopRequestedAt: '2026-10-21T10:04:59Z',
+      finishedAt: FINISHED,
+    };
+    expect(
+      resolveExitReason({ ...stopped, logTail: evidence.DAEMON_RESTART_API })
+    ).toBe('stopped by request (SIGKILL)');
+    expect(
+      resolveExitReason({ ...stopped, logTail: evidence.DAEMON_RESTART })
+    ).toBe('killed (docker daemon restart)');
+  });
+
   it('counts a container restarted after it finished, whose ExitCode moby reset to 0', () => {
     const restarted = state(
       PEER,

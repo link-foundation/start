@@ -333,7 +333,8 @@ function resolveExitReason(input) {
   }
 
   const evidence = input.exitEvidence || fromLog(input.logTail);
-  if (evidence.daemonRestart) {
+  // Correlated container exits are weaker evidence than a recorded stop.
+  if (evidence.daemonRestart && evidence.daemonRestartSource !== 'api') {
     return 'killed (docker daemon restart)';
   }
   const signalName = signalNameForExitCode(input.exitCode);
@@ -346,6 +347,9 @@ function resolveExitReason(input) {
     !isOomKillOfCommand(input)
   ) {
     return `stopped by request (${signalName})`;
+  }
+  if (evidence.daemonRestart) {
+    return 'killed (docker daemon restart)';
   }
   const logReason = detectExitReason(input.logTail);
   if (

@@ -323,7 +323,8 @@ pub fn resolve_exit_reason_with_stop(
     finished_at: Option<&str>,
 ) -> Option<String> {
     let (main_oom, daemon_restart) = crate::exit_evidence::from_log(log_tail);
-    if daemon_restart {
+    // Correlated container exits are weaker evidence than a recorded stop.
+    if daemon_restart && crate::exit_evidence::daemon_restart_source(log_tail) != Some("api") {
         return Some("killed (docker daemon restart)".into());
     }
     let signal = signal_name_for_exit_code(exit_code);
@@ -339,6 +340,9 @@ pub fn resolve_exit_reason_with_stop(
             })
     {
         return signal.map(|name| format!("stopped by request ({})", name));
+    }
+    if daemon_restart {
+        return Some("killed (docker daemon restart)".into());
     }
     if let Some(reason) =
         detect_exit_reason(log_tail).filter(|r| !r.contains("kernel-oom-killer") || main_oom)

@@ -341,16 +341,9 @@ pub fn print_kept_reason(args: &[String]) {
     let code = describe_exit_code_str(exit).code;
     let evidence = completion_evidence(tail.as_deref(), code, oom == "true", sample, finished);
     let main = evidence["mainOom"] == true && code.is_none_or(|code| code == 137 || code < 0);
-    let marker = if evidence["daemonRestart"] == true {
-        Some(crate::exit_evidence::DAEMON_RESTART)
-    } else if main {
-        Some(crate::exit_evidence::MAIN_OOM)
-    } else {
-        None
-    };
-    if let Some(marker) = marker {
+    if main {
         tail.get_or_insert_with(String::new)
-            .push_str(&format!("\n{}", marker));
+            .push_str(&format!("\n{}", crate::exit_evidence::MAIN_OOM));
     }
     let requested = record
         .as_ref()
