@@ -111,7 +111,9 @@ fn cli_parsing_matches_shared_goldens() {
         if let Some(launch) = json!(options.docker_launch).as_object() {
             observed.as_object_mut().unwrap().extend(launch.clone());
         }
-        for (key, expected) in fixture["options"].as_object().unwrap() {
+        let mut expected_options = fixture["options"].as_object().unwrap().clone();
+        expected_options.entry("shadow").or_insert(json!(false));
+        for (key, expected) in &expected_options {
             assert_eq!(&observed[key], expected, "{}: {}", fixture["name"], key);
         }
     }
