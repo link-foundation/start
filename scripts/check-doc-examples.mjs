@@ -245,7 +245,7 @@ function verifyArgumentExamples(implementation, context) {
   }
   const pipeline = 'echo "$HOME" | wc -c';
   assertReferenceExists({ file: 'docs/PIPES.md', text: `$ '${pipeline}'` });
-  assert.match(run([pipeline]), new RegExp(`^ *${home.length + 1}\\r?$`, 'm'));
+  assert.match(run([pipeline]), new RegExp('^ *' + (home.length + 1) + '\\r?$', 'm'));
   console.log(
     `${implementation}: verified documented argument boundaries and variable expansion`
   );

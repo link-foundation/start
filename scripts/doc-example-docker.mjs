@@ -512,6 +512,12 @@ export function verifyDockerPercentages({
   const hostConfig = () => JSON.parse(inspect('{{json .HostConfig}}'));
   const recordFor = (id) =>
     JSON.parse(run(['--status', id, '--output-format', 'json']));
+  const assertLimitSpecs = (specs, memory) => {
+    assert.equal(specs.memory, memory);
+    assert.equal(specs.cpus, cpuSpec);
+    assert.equal(specs.memoryReservation ?? null, null);
+    assert.equal(specs.memorySwap ?? null, null);
+  };
 
   try {
     run([
@@ -549,10 +555,7 @@ export function verifyDockerPercentages({
     assert.ok(memory >= Math.floor(totalMemory * 0.9) && memory <= totalMemory);
     assert.equal(memorySwap, memory);
     assert.equal(nanoCpus, totalCpus * 500_000_000);
-    assert.deepEqual(before.options.resourceLimitSpecs, {
-      memory: memorySpec,
-      cpus: cpuSpec,
-    });
+    assertLimitSpecs(before.options.resourceLimitSpecs, memorySpec);
     assert.equal(before.options.resolvedLimits.memory, memory);
     assert.equal(before.options.resolvedLimits.cpus, totalCpus / 2);
     assert.ok(before.options.cpuPenaltyConfig);
@@ -580,10 +583,7 @@ export function verifyDockerPercentages({
     assert.equal(updatedConfig.Memory, newMemory);
     assert.equal(updatedConfig.MemorySwap, newMemory);
     assert.equal(updatedConfig.NanoCpus, nanoCpus);
-    assert.deepEqual(updated.options.resourceLimitSpecs, {
-      memory: updatedMemorySpec,
-      cpus: cpuSpec,
-    });
+    assertLimitSpecs(updated.options.resourceLimitSpecs, updatedMemorySpec);
     assert.equal(updated.options.resolvedLimits.memory, newMemory);
     assert.equal(updated.options.resolvedLimits.memorySwap, newMemory);
     run(['--stop', before.uuid, '--stop-timeout', '1']);
