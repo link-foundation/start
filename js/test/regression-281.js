@@ -11,7 +11,15 @@ const { canRunLinuxDockerImages } = require('../src/lib/isolation');
 
 const experiment = path.resolve(__dirname, '../../experiments/issue-280');
 const available = (command, arg) => spawnSync(command, [arg]).status === 0;
-const screenVersion = spawnSync('screen', ['-v'], { encoding: 'utf8' });
+const screen = Bun.which('screen');
+const appleScreen = '/usr/bin/screen';
+const hasScreen = (binary) => {
+  if (!binary) {
+    return false;
+  }
+  const version = spawnSync(binary, ['-v'], { encoding: 'utf8' });
+  return /Screen version/i.test(`${version.stdout}${version.stderr}`);
+};
 const python =
   process.platform !== 'win32' && available('python3', '--version');
 
@@ -130,13 +138,17 @@ describe('issue #280: interactive command in a real caller terminal', () => {
     },
     30000
   );
-  for (const [mode, enabled, args, script] of [
+  for (const [mode, enabled, args, script, screenBinary] of [
     ['direct', true, [], app],
+    ['screen', hasScreen(screen), ['-i', 'screen'], app, screen],
     [
-      'screen',
-      /Screen version/i.test(`${screenVersion.stdout}${screenVersion.stderr}`),
+      'macOS system Screen',
+      process.platform === 'darwin' &&
+        screen !== appleScreen &&
+        hasScreen(appleScreen),
       ['-i', 'screen'],
       app,
+      appleScreen,
     ],
     ['tmux', available('tmux', '-V'), ['-i', 'tmux'], app],
     [
@@ -173,8 +185,8 @@ describe('issue #280: interactive command in a real caller terminal', () => {
         delete env.STY;
         fs.mkdirSync(env.SCREENDIR, { mode: 0o700 });
         try {
-          if (mode === 'screen') {
-            env.START_TEST_SCREEN = Bun.which('screen');
+          if (screenBinary) {
+            env.START_TEST_SCREEN = screenBinary;
             env.PATH = `${root}${path.delimiter}${env.PATH}`;
             fs.symlinkSync(
               path.join(experiment, 'screen-exit-mode.sh'),
@@ -213,7 +225,7 @@ describe('issue #280: interactive command in a real caller terminal', () => {
                 : '',
             ].join('\n')
           );
-          if (mode === 'screen') {
+          if (screenBinary) {
             assert.match(
               fs.readFileSync(transcript, 'utf8'),
               /Screen test client changed terminal mode/
