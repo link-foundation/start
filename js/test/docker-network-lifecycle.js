@@ -7,7 +7,7 @@
  * sequence. It must stay OFF unless START_DEBUG is explicitly set.
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import {
   debugLog,

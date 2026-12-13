@@ -5,7 +5,7 @@
  * Extracted from isolation.js to keep file sizes under the 1000-line limit.
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { execSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';

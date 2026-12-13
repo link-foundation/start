@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -252,38 +252,34 @@ describe('log sanitization', () => {
     assert.strictEqual(sanitizeText(text, { env: testEnv() }), text);
   });
 
-  it(
-    'sanitizes dense credentials within a bounded process (#253, sanitizer #51)',
-    { timeout: 25000 },
-    () => {
-      const count = 5700;
-      const input = Array.from({ length: count }, (_, index) => {
-        const token = createHash('sha256').update(String(index)).digest('hex');
-        return `gh${'p_'}${token.slice(0, 36)} keep\n`;
-      }).join('');
-      const { command, args } = resolveSanitizerCommand({});
-      const output = execFileSync(
-        command,
-        [
-          '--max-old-space-size=384',
-          ...args,
-          'redact',
-          '-',
-          '--stream',
-          '--credentials-only',
-          '--allow-binary',
-        ],
-        {
-          input,
-          env: testEnv(),
-          timeout: 20000,
-          killSignal: 'SIGKILL',
-          maxBuffer: 1024 * 1024,
-        }
-      );
-      assert.strictEqual(output.toString(), '[REDACTED] keep\n'.repeat(count));
-    }
-  );
+  it('sanitizes dense credentials within a bounded process (#253, sanitizer #51)', () => {
+    const count = 5700;
+    const input = Array.from({ length: count }, (_, index) => {
+      const token = createHash('sha256').update(String(index)).digest('hex');
+      return `gh${'p_'}${token.slice(0, 36)} keep\n`;
+    }).join('');
+    const { command, args } = resolveSanitizerCommand({});
+    const output = execFileSync(
+      command,
+      [
+        '--max-old-space-size=384',
+        ...args,
+        'redact',
+        '-',
+        '--stream',
+        '--credentials-only',
+        '--allow-binary',
+      ],
+      {
+        input,
+        env: testEnv(),
+        timeout: 20000,
+        killSignal: 'SIGKILL',
+        maxBuffer: 1024 * 1024,
+      }
+    );
+    assert.strictEqual(output.toString(), '[REDACTED] keep\n'.repeat(count));
+  }, 25000);
 
   it('preserves invalid UTF-8 bytes, NUL bytes and line endings', () => {
     const input = Buffer.concat([

@@ -28,7 +28,7 @@
  * Fixed in: PR #92
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import {
   isInteractiveShellCommand,

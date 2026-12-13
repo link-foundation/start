@@ -1,4 +1,4 @@
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert/strict';
 import {
   mkdtempSync,
@@ -46,9 +46,8 @@ describe('JavaScript first CI gate', () => {
     );
   });
 
-  it(
+  it.skipIf(process.platform === 'win32')(
     'reports an unavailable dependency graph as an error on main',
-    { skip: process.platform === 'win32' },
     () => {
       const dependencyReview =
         workflows()['security.yml'].jobs['dependency-review'];

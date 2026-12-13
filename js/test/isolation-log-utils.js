@@ -4,7 +4,7 @@
  * Tests pure utility functions for log file management
  */
 
-import { describe, it } from 'node:test';
+import { describe, it, spyOn } from 'bun:test';
 import assert from 'node:assert';
 import path from 'node:path';
 import { generateSessionName } from '../src/lib/args-parser.js';
@@ -70,13 +70,17 @@ describe('isolation-log-utils', () => {
       assert.notStrictEqual(f1, f2);
     });
 
-    it('does not use Math.random for session names or log filenames', (t) => {
-      t.mock.method(Math, 'random', () => 0);
-      assert.match(generateSessionName('screen'), /^screen-\d+-[a-z0-9]{6}$/);
-      assert.match(
-        generateLogFilename('screen'),
-        /^start-command-screen-\d+-[a-z0-9]{6}\.log$/
-      );
+    it('does not use Math.random for session names or log filenames', () => {
+      const random = spyOn(Math, 'random').mockReturnValue(0);
+      try {
+        assert.match(generateSessionName('screen'), /^screen-\d+-[a-z0-9]{6}$/);
+        assert.match(
+          generateLogFilename('screen'),
+          /^start-command-screen-\d+-[a-z0-9]{6}\.log$/
+        );
+      } finally {
+        random.mockRestore();
+      }
     });
 
     it('should handle different environment names', () => {

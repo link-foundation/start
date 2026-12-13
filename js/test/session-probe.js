@@ -2,7 +2,7 @@
  * Tests for session liveness probing (issue #162)
  */
 
-import { test, describe } from 'node:test';
+import { test, describe } from 'bun:test';
 import assert from 'node:assert';
 import {
   SessionState,

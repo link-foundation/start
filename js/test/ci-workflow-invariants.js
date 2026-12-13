@@ -11,7 +11,7 @@
  * The Rust suite mirrors these checks in `rust/tests/ci_workflow_invariants.rs`.
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

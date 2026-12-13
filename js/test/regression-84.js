@@ -23,7 +23,7 @@
  * Fixed in: PR #87 adding explicit -i for bare shells in docker attached mode
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { isInteractiveShellCommand } from '../src/lib/isolation.js';
 import {

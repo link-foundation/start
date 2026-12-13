@@ -3,7 +3,7 @@
  * Unit tests for shell option in the argument parser
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { parseArgs, VALID_SHELLS } from '../src/lib/args-parser.js';
 

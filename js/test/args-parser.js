@@ -4,7 +4,7 @@
  * Tests wrapper options parsing, validation, and command extraction
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import {
   parseArgs,

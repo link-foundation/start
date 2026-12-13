@@ -20,7 +20,7 @@
  * Reference: https://github.com/link-foundation/start/issues/89
  */
 
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'bun:test';
 import assert from 'node:assert';
 import {
   createVirtualCommandBlock,

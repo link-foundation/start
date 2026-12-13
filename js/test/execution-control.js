@@ -3,7 +3,7 @@
  * Unit tests for detached execution control helpers.
  */
 
-import { describe, it, beforeEach, afterEach } from 'node:test';
+import { describe, it, beforeEach, afterEach } from 'bun:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { buildNextLevelCommand } from '../src/lib/command-builder.js';
 import { toShellWords } from '../src/lib/shell-utils.js';

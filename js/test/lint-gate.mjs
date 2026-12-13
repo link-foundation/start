@@ -36,7 +36,7 @@ function lintWarningOnly(command, cwd, filename) {
 }
 
 describe('lint gate', () => {
-  it('rejects CommonJS files in the maintained source tree', () => {
+  it('enforces native ES modules and Bun test imports', () => {
     const root = mkdtempSync(join(tmpdir(), 'start-syntax-gate-'));
     try {
       mkdirSync(join(root, 'scripts'));
@@ -87,6 +87,21 @@ describe('lint gate', () => {
         'examples/example.js: use native module imports and exports'
       );
       expect(example.status).toBe(1);
+
+      rmSync(join(root, 'examples', 'example.js'));
+      mkdirSync(join(root, 'js', 'test'));
+      const testPath = join(root, 'js', 'test', 'probe.mjs');
+      writeFileSync(testPath, 'import { test } from "node:test";');
+      const nodeTest = spawnSync(process.execPath, [script], {
+        encoding: 'utf8',
+      });
+      expect(nodeTest.stderr).toContain(
+        'js/test/probe.mjs: use bun:test for repository tests'
+      );
+      expect(nodeTest.status).toBe(1);
+
+      writeFileSync(testPath, 'import { test } from "bun:test";');
+      expect(spawnSync(process.execPath, [script]).status).toBe(0);
     } finally {
       rmSync(root, { force: true, recursive: true });
     }

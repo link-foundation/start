@@ -15,7 +15,7 @@
  * The Rust suite mirrors these checks in `rust/tests/check_file_size.rs`.
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';

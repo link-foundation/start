@@ -4,7 +4,7 @@
  * Tests that verify isolation environments release resources after command execution
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import {
   isCommandAvailable,
@@ -247,7 +247,6 @@ describe('Isolation Resource Cleanup Verification', () => {
 
     it(
       'should show docker container as exited after command completes (auto-exit by default)',
-      { timeout: DOCKER_TEST_TIMEOUT },
       async () => {
         if (!canRunLinuxDockerImages()) {
           console.log(
@@ -321,12 +320,12 @@ describe('Isolation Resource Cleanup Verification', () => {
         } catch {
           // Ignore cleanup errors
         }
-      }
+      },
+      DOCKER_TEST_TIMEOUT
     );
 
     it(
       'should keep docker container running when keepAlive is true',
-      { timeout: DOCKER_TEST_TIMEOUT },
       async () => {
         if (!canRunLinuxDockerImages()) {
           console.log(
@@ -377,7 +376,8 @@ describe('Isolation Resource Cleanup Verification', () => {
         } catch {
           // Ignore cleanup errors
         }
-      }
+      },
+      DOCKER_TEST_TIMEOUT
     );
   });
 });

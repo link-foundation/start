@@ -4,7 +4,7 @@
  * Tests user creation, group detection, and cleanup utilities
  */
 
-import { describe, it, mock, beforeEach } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import {
   getCurrentUser,

@@ -4,7 +4,7 @@
 
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
 import './setup/private-snapshot-lock.js';
-import { test, describe } from 'node:test';
+import { test, describe } from 'bun:test';
 import assert from 'node:assert';
 import {
   ResumeMode,

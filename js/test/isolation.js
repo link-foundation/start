@@ -5,7 +5,7 @@
  * Note: Actual isolation execution tests are integration tests that require the tools to be installed
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,9 +39,8 @@ for (const [launcher, args] of [
   ['native', []],
   ['command-stream', ['--use-command-stream']],
 ]) {
-  it(
+  it.skipIf(process.platform === 'win32')(
     `preserves SSH input, arguments and launch errors with the ${launcher} launcher`,
-    { skip: process.platform === 'win32', timeout: 15_000 },
     () => {
       const fixture = fileURLToPath(
         new URL('../../experiments/issue-289/ssh-argv.mjs', import.meta.url)
@@ -50,15 +49,13 @@ for (const [launcher, args] of [
         encoding: 'utf8',
       });
       assert.strictEqual(result.status, 0, result.stdout + result.stderr);
-    }
+    },
+    15_000
   );
 }
 
-it(
+it.skipIf(process.platform === 'win32')(
   'records a failed detached SSH launch with the client exit status',
-  {
-    skip: process.platform === 'win32',
-  },
   () => {
     const cwd = mkdtempSync(path.join(tmpdir(), 'start-detached-ssh-'));
     try {

@@ -9,7 +9,7 @@
  * wrapping `docker run` themselves.
  */
 
-import { describe, it } from 'node:test';
+import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { parseArgs } from '../src/lib/args-parser.js';
 import {

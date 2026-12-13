@@ -40,7 +40,13 @@ for (const path of files) {
         throw new Error('use native module imports and exports');
       }
     } else {
-      parser.scan(source);
+      const { imports } = parser.scan(source);
+      if (
+        path.startsWith('js/test/') &&
+        imports.some((entry) => entry.path === 'node:test')
+      ) {
+        throw new Error('use bun:test for repository tests');
+      }
     }
   } catch (error) {
     console.error(`${path}: ${error.message}`);

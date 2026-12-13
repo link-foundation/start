@@ -2,7 +2,7 @@
  * Tests for the --attach/--resume/--resume-all/--running options (issue #162)
  */
 
-import { test, describe } from 'node:test';
+import { test, describe } from 'bun:test';
 import assert from 'node:assert';
 import { parseArgs, validateOptions } from '../src/lib/args-parser.js';
 
