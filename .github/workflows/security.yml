@@ -109,7 +109,7 @@ jobs:
           status=$(gh api \
             "repos/${GITHUB_REPOSITORY}/dependency-graph/compare/${COMPARE_BASE}...${COMPARE_HEAD}" \
             --silent --include 2>/dev/null | awk '/^HTTP\// { status = $2 } END { print status }' || true)
-          graph_help="A repository administrator must enable Dependency graph under Settings > Advanced Security for ${GITHUB_REPOSITORY}, then re-run the Security workflow."
+          graph_help="Enable Dependency graph under Settings > Advanced Security for ${GITHUB_REPOSITORY} using a repository administrator account, then re-run the Security workflow."
           if [ "$status" = "200" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           elif [ "$status" = "403" ] && [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then

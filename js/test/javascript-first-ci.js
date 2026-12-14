@@ -102,7 +102,7 @@ describe('JavaScript first CI gate', () => {
           if (http === '403') {
             assert.match(
               result.stdout,
-              /enable Dependency graph under Settings > Advanced Security for owner\/repo, then re-run the Security workflow/
+              /Enable Dependency graph under Settings > Advanced Security for owner\/repo using a repository administrator account, then re-run the Security workflow/
             );
           }
         }
