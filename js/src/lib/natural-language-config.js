@@ -48,6 +48,12 @@ const DEFAULT_AGENT_TIME_BUDGET_MS = 24 * 60 * 60 * 1000;
 // traces are handed off; plain receipts stay as they are.
 const DEFAULT_HANDOFF_TRACE = false;
 
+// Whether the completed run is followed by a summary of the work done (what
+// ran, the results, and any failures), so the caller gets a short recap without
+// reading every receipt. Off by default; operators enable it via the
+// `summarize` config key or START_NL_SUMMARIZE.
+const DEFAULT_SUMMARIZE = false;
+
 // How the console timeline is drawn. 'single' (default) is the current
 // one-layer timeline built on the output-blocks.js helpers; 'nested' restores
 // the git-log-graph style renderer: a bar spine with branch connectors, the
@@ -263,7 +269,7 @@ function readFileConfig(file) {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string, handoffTrace: boolean, timelineStyle: string, embedJson: boolean, targetEnv: object}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string, handoffTrace: boolean, summarize: boolean, timelineStyle: string, embedJson: boolean, targetEnv: object}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(configFilePath(env));
@@ -303,6 +309,10 @@ function loadNaturalLanguageConfig(env = process.env) {
     handoffTrace: parseEnabled(
       env.START_NL_HANDOFF_TRACE,
       parseEnabled(fileConfig.handoffTrace, DEFAULT_HANDOFF_TRACE)
+    ),
+    summarize: parseEnabled(
+      env.START_NL_SUMMARIZE,
+      parseEnabled(fileConfig.summarize, DEFAULT_SUMMARIZE)
     ),
     timelineStyle: parseTimelineStyle(
       env.START_NL_TIMELINE_STYLE,

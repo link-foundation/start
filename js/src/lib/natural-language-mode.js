@@ -1,38 +1,27 @@
 /**
  * Natural-language-mode execution for start-command (issue #284).
  *
- * Natural language mode is the multi-agent form of `$`: a task is passed to the
- * configured targets (formal-ai and/or qwen), saving one log per target into a
- * per-task folder named from the task itself. A single collection folder holds
- * one folder per task; each holds the prompt as Markdown and a log subfolder per
- * target, so usage data accumulates in a tidy structure that can be turned into
- * a pull request. Each target is called through its OpenAI-compatible chat
- * completions endpoint when one is configured; when no endpoint is available the
- * task is still recorded so usage data accumulates.
+ * The task is passed to the configured targets (formal-ai and/or qwen), saving
+ * one log per target into a per-task folder named from the task; each target is
+ * called through its OpenAI-compatible chat completions endpoint when
+ * configured. The mode is the single source of console rendering: it streams
+ * every session, the summary block and the final authority answer. With
+ * `config.summarize` (experimental) streaming and the summary block are
+ * silenced and a two-step summarization chain (formal-ai, then qwen; plain chat
+ * completions, no tools) prints only its final summary plus the log locations.
  *
- * The mode is the single source of console rendering: it streams every
- * session, the summary block (verdict, calls, logged targets, final
- * authority) and the final authority answer itself, and the CLI never
- * re-prints what the mode already streamed.
- *
- * Execution: configured agent targets receive the task with the agentic tool
- * set advertised, so their agentic path plans tool calls instead of only
- * answering. Each planned call is executed here in the working directory
- * (shell command, file read, file write), the result is fed back as a tool
- * message, and the loop continues until the target stops planning — so `$ <task>`
- * does the work, not just describes it. Agent targets are opt-in (the
- * `agentTargets` config key or START_NL_AGENT_TARGETS) because the shared
- * golden contract pins the plain question-answering request shape. Every round
- * and every executed call is logged byte-exact for the record.
+ * Agent targets receive the task with the agentic tool set advertised; each
+ * planned call is executed here (shell, file read, file write) and fed back
+ * until the target stops planning. Agent targets are opt-in (`agentTargets` /
+ * START_NL_AGENT_TARGETS); every round is logged byte-exact for the record.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-// The host shell dialect (posix vs powershell) comes from the shared
-// shell utilities so the natural-language executor and start-command
-// agree on which shell runs planned commands.
+// The host shell dialect (posix vs powershell) comes from the shared shell
+// utilities so executor and start-command agree on the shell.
 import { defaultShellQuotingStyle } from './shell-utils.js';
 
 import {
@@ -45,9 +34,7 @@ import {
   slugTruncated,
   targetEnvFor,
 } from './natural-language-config.js';
-// Rendering helpers (single-layer timeline console narration + byte-exact log
-// transcript) live in the sibling module so this client stays within the line
-// budget.
+// Rendering helpers live in the sibling module (line budget).
 import {
   agentVerdict,
   createRenderers,
@@ -55,8 +42,7 @@ import {
   sessionHeaderLines,
   spineGuardedNote,
 } from './natural-language-console.js';
-// Chat-completions request helpers live in the sibling module so this client
-// stays within the line budget; trace handoff helpers likewise.
+// Chat-completions and trace handoff helpers live in sibling modules.
 import {
   postChatCompletion,
   postChatMessages,
@@ -66,8 +52,7 @@ import {
   reasoningTextOf,
   THINKING_FIELDS,
 } from './natural-language-trace.js';
-// Task-folder storage (prompt/log layout and publish-once claims) lives in the
-// sibling module so this client stays within the line budget.
+// Task-folder storage lives in the sibling module (line budget).
 import {
   agentLog,
   claimTaskDir,
@@ -77,18 +62,11 @@ import {
   timestamp,
 } from './natural-language-store.js';
 
-// Agentic execution bounds. The plan-execute-feed loop is bounded only by the
-// per-agent wall-clock budget (DEFAULT_AGENT_TIME_BUDGET_MS, 24h by default);
-// a confused planner cannot spin forever. The command timeout and output cap
-// keep each executed step bounded and the logs readable.
+// Agentic execution bounds: bounded by the wall-clock budget and command cap.
 const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
 const MAX_TOOL_OUTPUT_BYTES = 256 * 1024;
 
-/**
- * The tool set advertised to agent targets. The names match Formal AI's
- * agentic capability table (read_file, write_file, shell aliases), so its
- * planner grounds them and emits executable tool calls.
- */
+// Tool set advertised to agent targets (names match Formal AI's table).
 const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
@@ -136,8 +114,7 @@ const AGENT_TOOLS = Object.freeze([
   },
 ]);
 
-// Tool-name aliases from Formal AI's agentic capability table, so a planner
-// that renames a tool still lands on the right local executor.
+// Tool-name aliases so a renaming planner still lands on the right executor.
 const SHELL_TOOL_NAMES = new Set([
   'run_shell_command',
   'shell',
@@ -159,12 +136,7 @@ const READ_TOOL_NAMES = new Set([
 ]);
 const WRITE_TOOL_NAMES = new Set(['write_file', 'write', 'create_file']);
 
-/**
- * Endpoint URL for a target.
- * @param {string} target - Target name
- * @param {object} config - Natural-language configuration
- * @returns {string|null}
- */
+// Endpoint URL for a target (formal-ai / qwen), or null.
 function targetBaseUrl(target, config) {
   if (target === 'formal-ai') {
     return config.formalAiBaseUrl;
@@ -175,26 +147,10 @@ function targetBaseUrl(target, config) {
   return null;
 }
 
-/**
- * The continuation nudge sent after a tool round to keep the target planning
- * instead of answering from the first settled result. Each target class needs a
- * different nudge:
- *
- * * formal-ai's planner matches its seeded `agentic_continuation` cue as a
- *   whole message and restores the exact task from the dialog history, then
- *   re-plans the remaining work. Any extra phrasing breaks the whole-message
- *   match, so the planner reads the nudge as a new request and extracts a stray
- *   command from the prose (issue: stray bare `git` after a successful
- *   `git log`). It therefore gets the bare seeded cue.
- * * Other targets (qwen and any future LLM planner) have no internal task
- *   restoration: a bare cue is ambiguous to them ("continue what?"), so they
- *   drift into unrelated exploration and keep planning. They get the task
- *   restated so the work to continue is unambiguous.
- *
- * @param {string} target - Target name
- * @param {string} request - Task text
- * @returns {string}
- */
+// Continuation nudge after a tool round: formal-ai's planner matches its seeded
+// `agentic_continuation` cue as a whole message and restores the task from
+// history, so it gets the bare cue; other targets get the task restated so the
+// work to continue is unambiguous.
 function continuationNudge(target, request) {
   if (target === 'formal-ai') {
     return 'please continue';
@@ -207,12 +163,8 @@ function continuationNudge(target, request) {
   );
 }
 
-/**
- * Display text for a target response: the chat message content when the body
- * is an OpenAI-shaped JSON reply, otherwise the raw body text.
- * @param {string} body - Raw response body
- * @returns {string}
- */
+// Display text for a target response: the chat message content when the body is
+// an OpenAI-shaped JSON reply, otherwise the raw body text.
 function responseText(body) {
   if (!body) {
     return '';
@@ -229,11 +181,7 @@ function responseText(body) {
   return body.trim();
 }
 
-/**
- * Parse a tool call's JSON arguments, tolerating malformed input.
- * @param {object} call - A chat-completions tool call
- * @returns {object} Parsed arguments, or an empty object
- */
+// Parse a tool call's JSON arguments, tolerating malformed input.
 function parseToolCallArguments(call) {
   try {
     const parsed = JSON.parse(call?.function?.arguments ?? '{}');
@@ -247,11 +195,7 @@ function parseToolCallArguments(call) {
   }
 }
 
-/**
- * Clamp tool output to the log-friendly byte cap, marking the cut.
- * @param {string} text - Raw output
- * @returns {string} Clamped output
- */
+// Clamp tool output to the log-friendly byte cap, marking the cut.
 function clampToolOutput(text) {
   const buffer = Buffer.from(String(text ?? ''), 'utf8');
   if (buffer.length <= MAX_TOOL_OUTPUT_BYTES) {
@@ -261,16 +205,9 @@ function clampToolOutput(text) {
   return `${head}\n[truncated at ${MAX_TOOL_OUTPUT_BYTES} bytes]`;
 }
 
-/**
- * Execute one planned tool call locally in the working directory. The result
- * text is fed back to the target as the tool message: shell results carry a
- * JSON receipt (exit_code/stdout/stderr) that Formal AI's planner parses,
- * file results are the file content or a JSON error receipt.
- * @param {object} call - A chat-completions tool call
- * @param {string} cwd - Working directory the call runs in
- * @param {number} [commandTimeoutMs] - Per-command time limit
- * @returns {{ok: boolean, output: string}}
- */
+// Execute one planned tool call locally; the result text is fed back as the
+// tool message (shell: a JSON receipt Formal AI's planner parses; file: the
+// content or a JSON error receipt). Bounded by commandTimeoutMs.
 function executeToolCall(
   call,
   cwd,
@@ -291,14 +228,7 @@ function executeToolCall(
         }),
       };
     }
-    // Windows CI has no /bin/sh (windows-2025), so the shell is resolved per
-    // platform from the shared quoting-style helper: `/bin/sh -c` on posix
-    // hosts, the powershell dialect on win32. Natural-language mode exists to
-    // run the shell command the agent planned from the user's own request, so
-    // the shell is intentional: the command is never interpolated into a
-    // larger script — it is the whole argv passed to a fixed shell binary,
-    // bounded by a timeout and a cwd, so the receipt carries the real
-    // exit_code and stdout on every platform.
+    // Shell resolved per platform; the command is the whole argv, bounded.
     // codeql[js/command-line-injection]
     const isPowerShell = defaultShellQuotingStyle() === 'powershell';
     let result;
@@ -333,9 +263,7 @@ function executeToolCall(
       exit_code: exitCode,
       stdout: clampToolOutput(result.stdout ?? ''),
     };
-    // stderr is only reported on failure: Formal AI's result parser treats a
-    // non-empty stderr field as an error signal even when the exit code is 0,
-    // so successful commands must not carry it (the log keeps the command).
+    // stderr only on failure: Formal AI treats non-empty stderr as an error.
     if (exitCode !== 0 || timedOut) {
       receipt.stderr = clampToolOutput(result.stderr ?? '');
     }
@@ -369,9 +297,7 @@ function executeToolCall(
       };
     }
     try {
-      // A structured success receipt plus the source_read metadata formal-ai's
-      // progress tracker binds to the read call (path must match the call's
-      // argument), so the planner verifies the readback as a success.
+      // Structured success receipt plus source_read metadata.
       const content = clampToolOutput(fs.readFileSync(target, 'utf8'));
       return {
         ok: true,
@@ -439,11 +365,7 @@ function executeToolCall(
   };
 }
 
-/**
- * Extract the assistant message from a chat-completions response body.
- * @param {string} body - Raw response body
- * @returns {object|null} The first choice's message, or null
- */
+// The first choice's assistant message from a chat-completions body, or null.
 function assistantMessageOf(body) {
   try {
     const parsed = JSON.parse(body);
@@ -454,28 +376,12 @@ function assistantMessageOf(body) {
   }
 }
 
-/**
- * Run the agentic loop for one agent target: post the task with the tool set
- * advertised, execute every planned tool call locally, feed the results back,
- * and continue until the target stops planning (or the per-agent wall-clock
- * budget elapses). There is no round cap: the loop runs as long as the target
- * keeps planning and the time budget remains. Every round is recorded so the
- * log keeps the byte-exact transcript.
- * @param {string} baseUrl - Target base URL
- * @param {string} target - Target model
- * @param {string} request - Task text
- * @param {object} [options] - Options
- * @param {number} [options.timeoutMs] - Per-request time limit
- * @param {number} [options.commandTimeoutMs] - Per-command time limit
- * @param {number} [options.timeBudgetMs] - Per-agent wall-clock budget for the loop
- * @param {string} [options.cwd] - Working directory tool calls run in
- * @param {Function} [options.note] - Progress note sink
- * @param {object} [options.renderer] - Console renderer set from config
- * @param {object|null} [options.traceMessage] - Trace of the previous agent
- *   target, placed before the user task message so the target does not recheck
- *   work already done
- * @returns {Promise<object>} {receipt, rounds, executed, settled, progress}
- */
+// Run the agentic loop for one agent target: post the task with the tool set
+// advertised, execute every planned tool call locally, feed the results back,
+// and continue until the target stops planning or the wall-clock budget
+// elapses. Options: {timeoutMs, commandTimeoutMs, timeBudgetMs, cwd, note,
+// renderer, traceMessage, env}. Returns {receipt, rounds, executed, settled,
+// progress}.
 async function runAgentTarget(baseUrl, target, request, options = {}) {
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -487,9 +393,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     traceMessage: trace = null,
     env = null,
   } = options;
-  // Spine invariant (docs/output-guidelines.md): every dollar-prefixed command
-  // line is immediately preceded by a bar spine line, even across a speech
-  // block, a footer, the summary block or a round-failure line.
+  // Spine invariant (docs/output-guidelines.md).
   const note = spineGuardedNote(rawNote);
   const messages = [];
   if (trace) {
@@ -498,8 +402,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   messages.push({ role: 'user', content: request });
   const rounds = [];
   const executed = [];
-  // Per-target progress: successful and failed tool call counts plus the
-  // final speech, so the verdict reflects actual work.
+  // Per-target progress counts plus the final speech (verdict input).
   let okCalls = 0;
   let failedCalls = 0;
   let finalSpeech = '';
@@ -523,9 +426,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       round: roundNumber,
       request: { messages: messages.map((entry) => ({ ...entry })) },
       receipt,
-      // The model's thinking for this round, captured from whichever
-      // OpenAI-compatible reasoning field it answers with so it is never
-      // lost from the per-target log.
+      // The model's thinking for this round, never lost from the log.
       reasoning: reasoningTextOf(message),
       toolCalls: calls.map((call) => ({
         id: call?.id ?? null,
@@ -535,8 +436,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       toolResults: [],
     };
     rounds.push(round);
-    // A failed round receipt is narrated on the timeline before breaking: a
-    // cross marker with the failure text, so it is visible in the console.
+    // A failed round receipt is narrated before breaking: marker plus text.
     if (!receipt.ok) {
       for (const line of renderer.roundFailure(
         roundNumber,
@@ -552,9 +452,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     if (!receipt.ok || calls.length === 0) {
       settled = receipt.ok && calls.length === 0;
       finalSpeech = speech;
-      // A settled round that produced neither speech nor tool calls gets the
-      // explicit no-output marker inside the spine, so the emptiness is
-      // visible instead of a bare verdict (new spec, part 2).
+      // No-output marker inside the spine (new spec, part 2).
       if (settled && speech.trim() === '') {
         note(renderer.noOutput());
       }
@@ -565,19 +463,14 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       content: speech,
       tool_calls: calls,
     };
-    // The thinking trace rides back into the conversation under whichever
-    // reasoning field the target used (OpenAI-compatible endpoints such as
-    // Qwen's carry `reasoning_content`), so a thinking model never loses its
-    // own reasoning across rounds.
+    // The thinking trace rides back under the target's reasoning field.
     for (const field of THINKING_FIELDS) {
       if (message[field] !== undefined) {
         assistantMessage[field] = message[field];
       }
     }
     messages.push(assistantMessage);
-    // Intermediate assistant speech sits inside the spine: bar-prefixed
-    // lines with empty spine lines around the group, so speech never breaks
-    // the spine (new spec, part 1) — drawn as it happens (rendering only).
+    // Intermediate speech sits inside the spine (new spec, part 1).
     for (const line of renderer.spacedSpeech(speech)) {
       note(line);
     }
@@ -585,10 +478,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       const name = call?.function?.name ?? 'unknown';
       const args = call?.function?.arguments ?? null;
       const result = executeToolCall(call, cwd, commandTimeoutMs);
-      // The command block breaks the spine: empty line, dollar command,
-      // output, empty line, marker, spine resume (marker adjacent to the
-      // spine) — drawn as one piece so no speech can wedge between the
-      // marker and the spine (new spec, part 3).
+      // The command block breaks the spine, drawn as one piece (part 3).
       for (const line of renderer.result(name, args, result)) {
         note(line);
       }
@@ -615,8 +505,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
         name,
         content: result.output,
       };
-      // Read results carry the source_read metadata formal-ai's progress
-      // tracker binds to the read call; failures are flagged is_error.
+      // Read results carry source_read metadata; failures are is_error.
       if (result.sourceRead) {
         toolMessage.source_read = result.sourceRead;
         if (!result.ok) {
@@ -625,14 +514,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       }
       messages.push(toolMessage);
     }
-    // The planner settles on the first settled tool result and answers from it
-    // even when the task has several steps (it runs `pwd`/`ls`, then reports
-    // that instead of doing the work). Keep it planning until the whole task is
-    // actually done, but only while the per-agent wall-clock budget remains.
-    // continuationNudge picks the phrasing each target class understands:
-    // formal-ai's seeded continuation cue (which restores the exact task from
-    // history) versus a restated task for LLM planners that have no internal
-    // task restoration and would read a bare cue as ambiguous.
+    // Keep planning until the task is done; continuationNudge fits each target.
     if (Date.now() - startedAt >= timeBudgetMs) {
       break;
     }
@@ -647,30 +529,145 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     executed,
     settled,
     progress: { okCalls, failedCalls, speech: finalSpeech },
-    // System messages (the handoff trace and any seeded cue) that opened the
-    // conversation, and the last round's thinking text: both are logged once
-    // at the top of the per-target log so the full trace is recoverable.
+    // Logged once at the top of the per-target log (full trace recoverable).
     systemMessages: messages.filter((entry) => entry.role === 'system'),
     finalReasoning: reasoningTextOf(assistantMessageOf(receipt?.body)),
   };
 }
 
-/**
- * Run natural-language mode for one task across the configured targets.
- * Sequential (the default) runs Formal AI first, then Qwen double-checks the
- * same task; parallel runs both at once when configured.
- * @param {object} options
- * @param {string} options.request - Task text
- * @param {object} options.config - Natural-language configuration (loadNaturalLanguageConfig())
- * @param {string} [options.cwd] - Working directory
- * @param {boolean} [options.handoffTrace] - When true, the next target's
- *   request carries a compact trace of the previous agent target
- * @param {Promise<void>} [options.waitForCommand] - Signals command completion
- * @param {Function} [options.note] - Progress note sink (stderr)
- * @returns {Promise<object>} Summary {logDir, taskDir, taskName, reused,
- *   results, failures, authority, succeeded} — `authority` is the last agent
- *   target that ran (the corrector) and `succeeded` is its verdict.
- */
+// Experimental summarization chaining (config.summarize): formal-ai summarizes
+// the combined run record, then qwen produces the final summary. Plain chat
+// completions, no tools.
+const SUMMARY_INSTRUCTION =
+  'Summarize the run record of this task. When the task expected a full ' +
+  'reading of content, the summary reproduces that content completely. ' +
+  'Summarize away the executed commands and tool noise. Keep the result ' +
+  'short.';
+
+// Build the combined run record: per target, the final answer, the executed
+// tool calls with ok/failed status, and the failure text.
+function buildRunRecord(results, rejected) {
+  const sections = results.map((result) => {
+    const calls = (result.executed ?? [])
+      .map((call) => `- ${call.name} [${call.ok ? 'ok' : 'failed'}]`)
+      .join('\n');
+    const failure = result.error ? `failure: ${result.error}\n` : '';
+    return [
+      `### ${result.target}`,
+      `status: ${result.ok ? 'ok' : 'failed'}`,
+      failure.trim(),
+      `final answer:\n${result.text?.trim() || '(no output)'}`,
+      `executed tool calls:\n${calls || '(none)'}`,
+    ]
+      .filter(Boolean)
+      .join('\n');
+  });
+  for (const entry of rejected) {
+    sections.push(
+      `### ${entry.target}\nstatus: failed\nfailure: ${entry.failure}`
+    );
+  }
+  return sections.join('\n\n');
+}
+
+// One plain chat-completions summarization request, tolerating failure;
+// returns {ok, text, error}.
+async function askForSummary(baseUrl, target, prompt, options) {
+  try {
+    const receipt = await postChatCompletion(baseUrl, target, prompt, options);
+    if (receipt.ok) {
+      return { ok: true, text: responseText(receipt.body), error: null };
+    }
+    const error = receipt.error || `status ${receipt.status}`;
+    return { ok: false, text: '', error };
+  } catch (error) {
+    return { ok: false, text: '', error: error.message };
+  }
+}
+
+// The experimental summarization chain: formal-ai summarizes the combined
+// record (failure tolerated), then qwen gives the final summary from the
+// formal-ai output, the qwen output, and the formal-ai summary when it
+// succeeded. Prints only the final summary, then the full log location, and
+// writes a convergence marker (did qwen add or change anything?).
+async function runSummarizationChain({
+  config,
+  request,
+  results,
+  rejected,
+  taskDir,
+  stamp,
+  renderer,
+  note,
+}) {
+  const record = buildRunRecord(results, rejected);
+  const norm = (text) =>
+    String(text ?? '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  const answerOf = (name) =>
+    results.find((entry) => entry.target === name)?.text?.trim() ?? '';
+  // Step 1: formal-ai summarizes the combined record; failure is tolerated.
+  const formalBaseUrl = targetBaseUrl('formal-ai', config);
+  const formalPrompt = `${SUMMARY_INSTRUCTION}\n\nRun record:\n\n${record}`;
+  const formalSummary = formalBaseUrl
+    ? await askForSummary(formalBaseUrl, 'formal-ai', formalPrompt, {
+        timeoutMs: config.timeoutMs,
+        env: targetEnvFor('formal-ai', config),
+      })
+    : { ok: false, text: '', error: 'endpoint not configured' };
+  // Step 2: qwen produces the final summary; no tools on either step.
+  const qwenPrompt = [
+    SUMMARY_INSTRUCTION,
+    `Task: ${request}`,
+    `Formal AI output:\n${answerOf('formal-ai') || '(no output)'}`,
+    `Qwen output:\n${answerOf('qwen') || '(no output)'}`,
+    ...(formalSummary.ok ? [`Formal AI summary:\n${formalSummary.text}`] : []),
+  ].join('\n\n');
+  const qwenBaseUrl = targetBaseUrl('qwen', config);
+  const qwenSummary = qwenBaseUrl
+    ? await askForSummary(qwenBaseUrl, 'qwen', qwenPrompt, {
+        timeoutMs: config.timeoutMs,
+        env: targetEnvFor('qwen', config),
+      })
+    : { ok: false, text: '', error: 'endpoint not configured' };
+  // Convergence: when qwen changed nothing, formal-ai converged for this task.
+  const qwenChanged = norm(qwenSummary.text) !== norm(formalSummary.text);
+  const marker = {
+    timestamp: timestamp(),
+    formalSummaryOk: formalSummary.ok,
+    formalSummaryError: formalSummary.error,
+    qwenSummaryOk: qwenSummary.ok,
+    qwenSummaryError: qwenSummary.error,
+    qwenChangedFormalSummary: qwenChanged,
+    converged: formalSummary.ok && qwenSummary.ok && !qwenChanged,
+  };
+  try {
+    publishNewFile(
+      path.join(taskDir, `${stamp}.summary-convergence.json`),
+      `${JSON.stringify(marker, null, 2)}\n`
+    );
+  } catch {
+    // The marker is best-effort; the summary still prints.
+  }
+  // CLI: only the final summary, then always the full log location.
+  const finalSummary = qwenSummary.ok ? qwenSummary.text : formalSummary.text;
+  if (finalSummary.trim() !== '') {
+    for (const line of renderer.spacedSpeech(finalSummary)) {
+      note(line);
+    }
+  }
+  note(renderer.noteLine('task', taskDir));
+  for (const result of results) {
+    note(renderer.noteLine('log', `${result.target}: ${result.logPath}`));
+  }
+}
+
+// Run natural-language mode for one task across the configured targets.
+// Sequential (default) runs Formal AI first, then Qwen double-checks; parallel
+// runs both at once when configured. Options: {request, config, cwd,
+// handoffTrace, waitForCommand, note}. Returns {logDir, taskDir, taskName,
+// reused, results, failures, authority, succeeded}.
 async function runNaturalLanguageMode(options) {
   const {
     request,
@@ -680,23 +677,20 @@ async function runNaturalLanguageMode(options) {
     note: rawNote = () => {},
   } = options;
   const handoffTrace = options.handoffTrace ?? config.handoffTrace ?? false;
-  // Renderer set selected from config: timelineStyle (single default, nested
-  // alternative) and embedJson (default false). Receipts/logs unchanged.
+  // Renderer set selected from config (timelineStyle, embedJson).
   const renderer = createRenderers(config);
-  // Spine invariant (docs/output-guidelines.md): every dollar-prefixed command
-  // line is immediately preceded by a bar spine line. The guard is idempotent,
-  // so the sink the agent loop draws through (passed in below) is unchanged
-  // when it was already guarded.
+  // Spine invariant (docs/output-guidelines.md); the guard is idempotent.
   const note = spineGuardedNote(rawNote);
+  // Experimental summarization chaining: when enabled, nothing prints while
+  // targets execute; the summarization chain below replaces the summary print.
+  const summarizeEnabled = config.summarize === true;
+  const streamNote = summarizeEnabled ? () => {} : note;
   const startedAt = timestamp();
   const stamp = `${fileStamp()}-${randomUUID()}`;
   const agentTargets = Array.isArray(config.agentTargets)
     ? config.agentTargets
     : DEFAULT_AGENT_TARGETS;
-  // Compact trace of the previous agent target, handed to the NEXT target as a
-  // system message before its user task message so it does not recheck the
-  // work already done. Only agent-target traces are handed off; plain target
-  // receipts stay as they are (no trace is built for them).
+  // Compact trace of the previous agent target, handed to the NEXT target.
   let previousAgentTrace = null;
   const rememberAgentTrace = (receipt) => {
     if (handoffTrace && receipt.agent) {
@@ -709,47 +703,35 @@ async function runNaturalLanguageMode(options) {
     }
   };
 
-  // Each session streams live in configured order: the header metadata lines
-  // open it, tool calls and result markers narrate as they happen, and closing
-  // the session here prints the agent's speech inside the spine and the
-  // verdict footer. Between one agent section and the next agent header the
-  // The T-shaped handoff separator sits between bar spine lines — never
-  // completely empty lines (new spec, part 4); nothing is re-rendered at the
-  // end, so no line is printed twice.
+  // Sessions stream live in configured order; summarize routes to streamNote.
   let sessionBlocks = 0;
   const separateSessions = () => {
     if (sessionBlocks > 0) {
       for (const line of renderer.handoffSeparator()) {
-        note(line);
+        streamNote(line);
       }
     }
     sessionBlocks += 1;
   };
   const closeSession = (target, ok, detail) => {
     for (const line of renderer.footer(target, ok, detail)) {
-      note(line);
+      streamNote(line);
     }
   };
   const openSession = (target, detail) => {
     for (const line of sessionHeaderLines(target, detail)) {
-      note(line);
+      streamNote(line);
     }
-    // The header block and the command / output / marker / footer block read
-    // as separate beats: the command block breaks the spine with a completely
-    // empty line outside, so no separator line is drawn after the header.
+    // No separator line is drawn after the header.
   };
 
   const callTarget = async (target) => {
     const baseUrl = targetBaseUrl(target, config);
-    // The agent name is printed exactly once in the session header metadata
-    // and once in the footer metadata. An unconfigured endpoint is rendered
-    // exactly once here, as a failed session block (no header — nothing ran).
+    // An unconfigured endpoint renders once as a failed session block.
     if (!baseUrl) {
       const failure = 'endpoint not configured';
       separateSessions();
-      // Rendered exactly once as a failed session block: the header metadata
-      // (agent name once, error detail), then the failed footer. Nothing ran,
-      // so no calls or speech sit between them.
+      // Header metadata then the failed footer; nothing ran.
       openSession(target, failure);
       closeSession(target, false, failure);
       return { target, baseUrl, ok: false, error: failure };
@@ -757,48 +739,36 @@ async function runNaturalLanguageMode(options) {
     separateSessions();
     openSession(target, baseUrl);
     if (agentTargets.includes(target)) {
-      // Agent targets execute: the task is posted with the agentic tool set,
-      // planned tool calls run here, and results are fed back until the target
-      // stops planning. The loop transcript is logged with the receipt. When
-      // handoff is enabled, the previous agent's trace rides along as a system
-      // message before the task.
+      // Agent targets execute with the agentic tool set; trace rides along.
       let agent;
       try {
         agent = await runAgentTarget(baseUrl, target, request, {
           timeoutMs: config.timeoutMs,
           timeBudgetMs: config.agentTimeBudgetMs,
           cwd,
-          note,
+          note: streamNote,
           renderer,
           traceMessage: previousAgentTrace,
           env: targetEnvFor(target, config),
         });
       } finally {
-        // The session closes with the agent's final speech as plain lines and
-        // the verdict footer, even when the loop threw. Rendering must never
-        // change the receipt or the run.
+        // Rendering never changes the receipt.
         try {
           const receipt = agent?.receipt;
           if (receipt?.error) {
             closeSession(target, false, `receipt error: ${receipt.error}`);
           } else {
-            // The agent's final speech is always drawn between the header
-            // spine and the footer marker: a settled session with no tool
-            // calls still prints its speech here, so it is never dropped.
+            // The final speech is never dropped.
             for (const line of renderer.spacedSpeech(
               responseText(receipt?.body)
             )) {
-              note(line);
+              streamNote(line);
             }
             const detail =
               agent?.settled === true
                 ? `settled after ${agent.rounds?.length ?? 0} round(s)`
                 : 'time budget elapsed without settling';
-            // The verdict reflects actual work: succeeded only when at
-            // least one tool call succeeded, failed when the session ran
-            // only failing tool calls or settled with speech but zero tool
-            // calls, and no progress when it settled with no tool calls and
-            // no speech. The settled detail stays on the line.
+            // The verdict reflects actual work (agentVerdict).
             const verdict = agentVerdict(
               receipt?.ok === true,
               agent?.progress,
@@ -819,11 +789,10 @@ async function runNaturalLanguageMode(options) {
       traceMessage: previousAgentTrace,
       env: targetEnvFor(target, config),
     });
-    // The session closes with the answer as a spaced speech block and the
-    // verdict footer, even when the request threw.
+    // The session closes with the answer and the verdict footer.
     try {
       for (const line of renderer.spacedSpeech(responseText(receipt.body))) {
-        note(line);
+        streamNote(line);
       }
       const detail = receipt.error
         ? `receipt error: ${receipt.error}`
@@ -839,8 +808,7 @@ async function runNaturalLanguageMode(options) {
   if (config.executionMode === 'parallel') {
     settled = await Promise.allSettled(config.targets.map(callTarget));
   } else {
-    // Sequential is the default: each target answers in order (Formal AI first,
-    // then Qwen double-checks), so the operational order always holds.
+    // Sequential is the default: each target answers in order.
     settled = [];
     for (const target of config.targets) {
       try {
@@ -861,18 +829,17 @@ async function runNaturalLanguageMode(options) {
     reused,
   } = claimTaskDir(logDir, request);
   const results = [];
+  const rejectedTargets = [];
   let failures = 0;
   for (const [index, result] of settled.entries()) {
     if (result.status === 'rejected') {
       failures += 1;
       const failure = result.reason.message;
-      // A rejected target's session never streamed live, so it is rendered
-      // exactly once here as a failed session block: the failed footer plus a
-      // bar-prefixed note carrying the failure text, preceded by an empty bar
-      // separator line when a session came before it.
+      // A rejected target renders once here as a failed session block.
+      rejectedTargets.push({ target: config.targets[index], failure });
       separateSessions();
       closeSession(config.targets[index], false, failure);
-      note(renderer.noteLine('error', failure));
+      streamNote(renderer.noteLine('error', failure));
       continue;
     }
     const receipt = result.value;
@@ -903,19 +870,11 @@ async function runNaturalLanguageMode(options) {
         progress: receipt.agent?.progress ?? null,
       });
     } catch (error) {
-      note(renderer.noteLine('error', error.message));
+      streamNote(renderer.noteLine('error', error.message));
     }
   }
 
-  // Corrector semantics: targets run in configured order and the last agent
-  // target is the final authority. Its verdict reflects actual work — the
-  // same rule as the session footer: succeeded requires at least one
-  // successful tool call, and a session that settles with speech but zero
-  // tool calls is failed with the no tool calls note, so the final verdict
-  // never claims success for a failed-only or no-work session. Exploratory
-  // and earlier-target failures are dataset backlog, not command failures.
-  // With no agent target, the established contract holds: only rejected
-  // targets or failed tool calls fail the command.
+  // Corrector semantics: the last agent target is the final authority.
   const authority = [...results].reverse().find((result) => result.ranAsAgent);
   const executed = results.flatMap((result) => result.executed ?? []);
   const authorityVerdict = authority
@@ -929,35 +888,39 @@ async function runNaturalLanguageMode(options) {
     ? authorityVerdict === 'succeeded'
     : failures === 0 && executed.every((entry) => entry.ok);
 
-  // Console rendering: a final summary block closes the timeline after all
-  // sessions — bar-prefixed metadata lines for the final verdict, total tool
-  // calls with ok and failed counts, the logged targets and the final
-  // authority with its verdict (folded in from the CLI so nothing is
-  // re-printed: the mode is the single source of console rendering), and the
-  // log directory path. Rendering only — receipts and log files are untouched.
-  const okCalls = executed.filter((entry) => entry.ok).length;
-  for (const line of renderer.summary({
-    verdict: succeeded ? 'succeeded' : 'failed',
-    total: executed.length,
-    ok: okCalls,
-    failed: executed.length - okCalls,
-    logged: results.map((result) => result.target).join(', '),
-    authority: authority ? `${authority.target} (${authorityVerdict})` : null,
-    logDir,
-  })) {
-    note(line);
-  }
-
-  // End-of-output self-sufficiency: the final authority answer is the very
-  // last spaced speech block, so reading only the end gives the complete
-  // answer. It is drawn only when the session has not already streamed it
-  // (a non-agent or missing authority) — otherwise the block would appear
-  // twice, once in the session and once at the end.
-  const finalAnswer = authority?.text ? authority.text.trim() : '';
-  if (finalAnswer && !authority?.ranAsAgent) {
-    note(renderer.separator());
-    for (const line of renderer.spacedSpeech(finalAnswer)) {
+  if (summarizeEnabled) {
+    // Summarize the combined record; print only the summary and log paths.
+    await runSummarizationChain({
+      config,
+      request,
+      results,
+      rejected: rejectedTargets,
+      taskDir,
+      stamp,
+      renderer,
+      note,
+    });
+  } else {
+    // Console rendering: the summary block closes the timeline. Rendering only.
+    const okCalls = executed.filter((entry) => entry.ok).length;
+    for (const line of renderer.summary({
+      verdict: succeeded ? 'succeeded' : 'failed',
+      total: executed.length,
+      ok: okCalls,
+      failed: executed.length - okCalls,
+      logged: results.map((result) => result.target).join(', '),
+      authority: authority ? `${authority.target} (${authorityVerdict})` : null,
+      logDir,
+    })) {
       note(line);
+    }
+    // The final answer is printed only when the session did not stream it.
+    const finalAnswer = authority?.text ? authority.text.trim() : '';
+    if (finalAnswer && !authority?.ranAsAgent) {
+      note(renderer.separator());
+      for (const line of renderer.spacedSpeech(finalAnswer)) {
+        note(line);
+      }
     }
   }
 
