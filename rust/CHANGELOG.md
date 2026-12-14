@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.0.1] - 2026-12-14
+
+Ignore fatal error text quoted in Codex and Claude tool events. Attribute SIGTERM and SIGKILL exits to a timely operator stop when there is no evidence of a main-process OOM kill.
+
 ## [1.0.0] - 2026-12-13
 
 Read global shadow settings and natural language aliases from indented Links Notation. Migrate `shadow.json` to `shadow.lino` and use indented `rule` links for custom aliases. Ship default substitutions inside the installed executable.
