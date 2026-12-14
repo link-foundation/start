@@ -84,6 +84,34 @@ const AGENT_TOOLS = Object.freeze([
   {
     type: 'function',
     function: {
+      name: 'edit',
+      description:
+        'Replace the literal text old_string with new_string in one file: old_string must occur exactly once unless replace_all is true, and nothing else in the file changes.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: 'File path.' },
+          old_string: {
+            type: 'string',
+            description: 'Literal text to replace.',
+          },
+          new_string: {
+            type: 'string',
+            description: 'Literal replacement text.',
+          },
+          replace_all: {
+            type: 'boolean',
+            description:
+              'Replace every occurrence instead of requiring exactly one match.',
+          },
+        },
+        required: ['path', 'old_string', 'new_string'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'write_file',
       description:
         'Write content to a file in the working directory, creating parent directories.',
@@ -135,6 +163,16 @@ const READ_TOOL_NAMES = new Set([
   'file_read',
 ]);
 const WRITE_TOOL_NAMES = new Set(['write_file', 'write', 'create_file']);
+const EDIT_TOOL_NAMES = new Set([
+  'edit',
+  'edit_file',
+  'str_replace_editor',
+  'str_replace',
+  'apply_patch',
+  'Edit',
+  'patch',
+  'replace',
+]);
 
 // Endpoint URL for a target (formal-ai / qwen), or null.
 function targetBaseUrl(target, config) {
@@ -328,6 +366,90 @@ function executeToolCall(
           error_code: error.code === 'ENOENT' ? 'ENOENT' : null,
           error: error.message,
         },
+      };
+    }
+  }
+  if (EDIT_TOOL_NAMES.has(name.toLowerCase())) {
+    const rawPath =
+      typeof args.path === 'string' && args.path.trim()
+        ? args.path.trim()
+        : typeof args.filePath === 'string'
+          ? args.filePath.trim()
+          : typeof args.file_path === 'string'
+            ? args.file_path.trim()
+            : '';
+    const target = rawPath ? path.resolve(cwd, rawPath) : '';
+    if (!target) {
+      return { ok: false, output: JSON.stringify({ error: 'missing path' }) };
+    }
+    if (
+      typeof args.old_string !== 'string' ||
+      typeof args.new_string !== 'string'
+    ) {
+      return {
+        ok: false,
+        output: JSON.stringify({
+          error: 'old_string and new_string must be strings',
+          path: rawPath,
+        }),
+      };
+    }
+    const replaceAll = args.replace_all === true;
+    try {
+      // Literal replacement: replace_all swaps every occurrence; otherwise
+      // exactly one match is required and zero or several matches are errors.
+      const content = fs.readFileSync(target, 'utf8');
+      if (replaceAll) {
+        const parts = content.split(args.old_string);
+        const replacements = parts.length - 1;
+        if (replacements === 0) {
+          return {
+            ok: false,
+            output: JSON.stringify({
+              error: 'no occurrence of old_string',
+              path: rawPath,
+            }),
+          };
+        }
+        const updated = parts.join(args.new_string);
+        fs.writeFileSync(target, updated, 'utf8');
+        return {
+          ok: true,
+          output: JSON.stringify({ ok: true, path: rawPath, replacements }),
+        };
+      }
+      const index = content.indexOf(args.old_string);
+      if (index === -1) {
+        return {
+          ok: false,
+          output: JSON.stringify({
+            error: 'no occurrence of old_string',
+            path: rawPath,
+          }),
+        };
+      }
+      if (content.indexOf(args.old_string, index + 1) !== -1) {
+        return {
+          ok: false,
+          output: JSON.stringify({
+            error: 'multiple occurrences of old_string',
+            path: rawPath,
+          }),
+        };
+      }
+      const updated =
+        content.slice(0, index) +
+        args.new_string +
+        content.slice(index + args.old_string.length);
+      fs.writeFileSync(target, updated, 'utf8');
+      return {
+        ok: true,
+        output: JSON.stringify({ ok: true, path: rawPath, replacements: 1 }),
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        output: JSON.stringify({ error: error.message, path: rawPath }),
       };
     }
   }
