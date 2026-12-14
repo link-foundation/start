@@ -843,3 +843,114 @@ describe('natural-language-mode agent target integration', () => {
     cleanup(logDir);
   });
 });
+
+describe('natural-language-mode request-context bounding', () => {
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  // One distinctly-marked file per round: the markers are long enough that a
+  // compacted or dropped tool result cannot carry them.
+  function seedFiles(tmp, markers) {
+    for (const marker of markers) {
+      fs.writeFileSync(
+        path.join(tmp, `${marker}.txt`),
+        marker.repeat(200),
+        'utf8'
+      );
+    }
+  }
+
+  // Stub fetch: one read_file round per marker, then the final answer, plus the
+  // record of every posted request body.
+  function roundStub(markers) {
+    const payloads = [];
+    let calls = 0;
+    const stub = async (_url, init) => {
+      payloads.push(JSON.parse(init.body));
+      calls += 1;
+      return calls <= markers.length
+        ? toolCallResponse(`c${calls}`, 'read_file', {
+            path: `${markers[calls - 1]}.txt`,
+          })
+        : stopResponse('read every file');
+    };
+    return { stub, payloads };
+  }
+
+  // Every tool result must still pair with the assistant tool call that asked
+  // for it, or the endpoint rejects the request.
+  function expectPaired(messages) {
+    for (const message of messages) {
+      if (message.role !== 'tool') {
+        continue;
+      }
+      const asker = messages.find(
+        (entry) =>
+          entry.role === 'assistant' &&
+          Array.isArray(entry.tool_calls) &&
+          entry.tool_calls.some((call) => call.id === message.tool_call_id)
+      );
+      expect(asker).toBeDefined();
+    }
+  }
+
+  it('bounds every round the agent loop sends', async () => {
+    const tmp = tempDir();
+    const markers = ['alpha', 'bravo', 'charlie', 'delta', 'echo'];
+    seedFiles(tmp, markers);
+    const { stub } = roundStub(markers);
+    globalThis.fetch = stub;
+    const agent = await runAgentTarget(
+      'http://example.test/v1',
+      'formal-ai',
+      'read every file',
+      { cwd: tmp, timeoutMs: 5000, contextBudget: 2000 }
+    );
+    expect(agent.rounds).toHaveLength(6);
+    for (const payload of agent.rounds.map((round) => round.request.messages)) {
+      expectPaired(payload);
+    }
+    const last = agent.rounds.at(-1).request.messages;
+    const text = JSON.stringify(last);
+    // The task prompt is never dropped, the newest result rides whole, and the
+    // oldest result is compacted or dropped.
+    expect(text).toContain('read every file');
+    expect(text).toContain('echo'.repeat(20));
+    expect(text).not.toContain('alpha'.repeat(20));
+    // The round record logs exactly what was sent, bounded.
+    expect(text).not.toContain('bravo'.repeat(20));
+    cleanup(tmp);
+  });
+
+  it('passes the configured budget to every agent round', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const markers = ['one', 'two', 'three', 'four', 'five'];
+    seedFiles(tmp, markers);
+    const { stub, payloads } = roundStub(markers);
+    globalThis.fetch = stub;
+    const summary = await runNaturalLanguageMode({
+      request: 'read every file',
+      config: {
+        ...agentConfig(logDir, ['formal-ai']),
+        formalAiBaseUrl: 'http://example.test/v1',
+        // The configured budget bounds every round of this session.
+        agentContextBudget: 2000,
+      },
+      cwd: tmp,
+    });
+    expect(summary.succeeded).toBe(true);
+    expect(payloads).toHaveLength(6);
+    const last = payloads.at(-1);
+    const text = JSON.stringify(last.messages);
+    expect(text).toContain('read every file');
+    expect(text).toContain('five'.repeat(20));
+    expect(text).not.toContain('one'.repeat(20));
+    expectPaired(last.messages);
+    cleanup(tmp);
+    cleanup(logDir);
+  });
+});

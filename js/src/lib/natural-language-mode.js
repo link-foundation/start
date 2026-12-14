@@ -28,6 +28,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   DEFAULT_AGENT_TARGETS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
+  DEFAULT_AGENT_CONTEXT_BUDGET,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
   agentSystemPromptFor,
@@ -68,6 +69,13 @@ import {
   reasoningTextOf,
   THINKING_FIELDS,
 } from './natural-language-trace.js';
+// Request-context bounding lives in the sibling module (line budget).
+import {
+  PRUNED_TOOL_RESULT,
+  agentContextBudgetFor,
+  boundAgentMessages,
+  contextCharacters,
+} from './natural-language-context.js';
 // Task-folder storage lives in the sibling module (line budget).
 import {
   agentLog,
@@ -428,9 +436,13 @@ function assistantMessageOf(body) {
 // advertised, execute every planned tool call locally, feed the results back,
 // and continue until the target stops planning or the wall-clock budget
 // elapses. Options: {timeoutMs, commandTimeoutMs, timeBudgetMs, cwd, note,
-// renderer, traceMessage, env, systemPrompt}. A non-empty systemPrompt rides
-// as the leading system message (the configured executing prompt for the
-// target); empty keeps the plain request shape. Returns {receipt, rounds,
+// renderer, traceMessage, env, systemPrompt, contextBudget}. A non-empty
+// systemPrompt rides as the leading system message (the configured executing
+// prompt for the target); empty keeps the plain request shape. Every round
+// sends a bounded copy of the history — contextBudget is the safe character
+// budget (`agentContextBudget` / START_NL_AGENT_CONTEXT_BUDGET) — so a long
+// task can never overflow the target's context window; the full transcript
+// still rides in the round records and the log. Returns {receipt, rounds,
 // executed, settled, progress}.
 async function runAgentTarget(baseUrl, target, request, options = {}) {
   const {
@@ -443,6 +455,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     traceMessage: trace = null,
     env = null,
     systemPrompt: rawSystemPrompt = '',
+    contextBudget = DEFAULT_AGENT_CONTEXT_BUDGET,
   } = options;
   // Spine invariant (docs/output-guidelines.md).
   const note = spineGuardedNote(rawNote);
@@ -468,7 +481,13 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   let roundNumber = 0;
   for (;;) {
     roundNumber += 1;
-    receipt = await postChatMessages(baseUrl, target, messages, {
+    // Bound the assembled request before it goes out: older tool results are
+    // compacted and older reasoning dropped once the history grows past the
+    // safe budget, so the request can never overflow the target's window. The
+    // system message, the handoff trace and the task prompt always ride, and
+    // the most recent rounds stay byte-exact.
+    const requestMessages = boundAgentMessages(messages, contextBudget);
+    receipt = await postChatMessages(baseUrl, target, requestMessages, {
       timeoutMs,
       tools: AGENT_TOOLS,
       toolChoice: 'auto',
@@ -478,7 +497,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
     const round = {
       round: roundNumber,
-      request: { messages: messages.map((entry) => ({ ...entry })) },
+      request: { messages: requestMessages.map((entry) => ({ ...entry })) },
       receipt,
       // The model's thinking for this round, never lost from the log.
       reasoning: reasoningTextOf(message),
@@ -676,6 +695,9 @@ async function runNaturalLanguageMode(options) {
           // The configured executing system prompt for this target (empty
           // when none is declared, keeping the plain request shape).
           systemPrompt: agentSystemPromptFor(target, 'executing', config),
+          // Safe character budget for every round's assembled request, so a
+          // long task never overflows the target's context window.
+          contextBudget: agentContextBudgetFor(config),
         });
       } finally {
         // Rendering never changes the receipt.
@@ -858,17 +880,22 @@ async function runNaturalLanguageMode(options) {
 export {
   AGENT_TOOLS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
+  DEFAULT_AGENT_CONTEXT_BUDGET,
   SLUG_BYTE_LIMIT,
   SUMMARY_INSTRUCTION,
   slugTruncated,
   TRUNCATION_MARKER,
+  agentContextBudgetFor,
+  boundAgentMessages,
   buildRunRecord,
+  contextCharacters,
   claimTaskDir,
   executeToolCall,
   fileStamp,
   publishNewFile,
   parseToolCallArguments,
   planSummaryParts,
+  PRUNED_TOOL_RESULT,
   renderAgentTranscript,
   renderSummaryLines,
   resolveLogDir,

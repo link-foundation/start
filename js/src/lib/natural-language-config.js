@@ -77,6 +77,19 @@ const DEFAULT_SUMMARY_SPINE = false;
 // START_NL_SUMMARY_INPUT_BUDGET.
 const DEFAULT_SUMMARY_INPUT_BUDGET = 12000;
 
+// Safe request budget (characters) for one executing-agent round. The agent
+// loop resends the whole dialog every round, so a long task grows the request
+// until the target refuses it: one qwen round failed at 196917 tokens against
+// its 196608-token limit. The assembled request is kept under this budget —
+// older tool results are compacted and older reasoning dropped, the system
+// message, the handoff trace, the task prompt and the most recent rounds are
+// never dropped. At roughly three to four characters per token, 240000
+// characters is about 60000–80000 tokens: comfortably under a typical
+// 200k-token window with room for the tool schemas and the target's answer.
+// Configurable via the `agentContextBudget` config key or
+// START_NL_AGENT_CONTEXT_BUDGET.
+const DEFAULT_AGENT_CONTEXT_BUDGET = 240000;
+
 // Base part count for the map step: content over the budget splits into 2
 // parts by default, escalating to 4 parts when the content is over four
 // budgets and 8 parts when it is over eight budgets. Configurable via the
@@ -389,7 +402,7 @@ function readFileConfig(file) {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, targetEnv: object, agentSystemPrompts: object}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(configFilePath(env));
@@ -441,6 +454,13 @@ function loadNaturalLanguageConfig(env = process.env) {
     summarySpine: parseEnabled(
       env.START_NL_SUMMARY_SPINE,
       parseEnabled(fileConfig.summarySpine, DEFAULT_SUMMARY_SPINE)
+    ),
+    agentContextBudget: parsePositiveInt(
+      env.START_NL_AGENT_CONTEXT_BUDGET,
+      parsePositiveInt(
+        fileConfig.agentContextBudget,
+        DEFAULT_AGENT_CONTEXT_BUDGET
+      )
     ),
     summaryInputBudget: parsePositiveInt(
       env.START_NL_SUMMARY_INPUT_BUDGET,
@@ -641,6 +661,7 @@ export {
   DEFAULT_SUMMARY_SPINE,
   DEFAULT_SUMMARY_INPUT_BUDGET,
   DEFAULT_SUMMARY_PARTS,
+  DEFAULT_AGENT_CONTEXT_BUDGET,
   DEFAULT_AGENT_SYSTEM_PROMPTS,
   TIMELINE_STYLES,
   EXECUTION_MODES,

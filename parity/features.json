@@ -11,6 +11,7 @@
           "js/src/lib/natural-language-cli.js",
           "js/src/lib/natural-language-console.js",
           "js/src/lib/natural-language-trace.js",
+          "js/src/lib/natural-language-context.js",
           "js/src/lib/natural-language-store.js",
           "js/src/lib/natural-language-chat.js",
           "js/src/lib/natural-language-summary.js",
@@ -22,6 +23,7 @@
           "js/test/regression-286.js",
           "js/test/regression-255-cli.js",
           "js/test/natural-language-console.js",
+          "js/test/natural-language-context.js",
           "js/test/natural-language-trace.js"
         ]
       },

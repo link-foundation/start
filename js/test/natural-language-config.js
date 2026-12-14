@@ -16,6 +16,7 @@ import {
   DEFAULT_SUMMARY_FORMAT,
   DEFAULT_SUMMARY_SPINE,
   DEFAULT_AGENT_SYSTEM_PROMPTS,
+  DEFAULT_AGENT_CONTEXT_BUDGET,
   agentSystemPromptFor,
   configFilePath,
   targetEnvFor,
@@ -494,5 +495,64 @@ describe('natural-language-config agentSystemPrompts', () => {
     expect(agentSystemPromptFor('other', 'executing', cfg)).toBe('');
     expect(agentSystemPromptFor('formal-ai', 'executing', {})).toBe('');
     fs.rmSync(tmp, { recursive: true, force: true });
+  });
+});
+
+describe('natural-language-config agentContextBudget', () => {
+  it('defaults to a budget comfortably under a typical context window', () => {
+    const { tmp, env } = isolatedEnv();
+    expect(DEFAULT_AGENT_CONTEXT_BUDGET).toBe(240000);
+    expect(loadNaturalLanguageConfig(env).agentContextBudget).toBe(
+      DEFAULT_AGENT_CONTEXT_BUDGET
+    );
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('reads the budget from the environment', () => {
+    const { tmp, env } = isolatedEnv({ START_NL_AGENT_CONTEXT_BUDGET: '5000' });
+    expect(loadNaturalLanguageConfig(env).agentContextBudget).toBe(5000);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('reads the budget from the config file', () => {
+    const { tmp, env } = isolatedEnv();
+    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.writeFileSync(
+      configFilePath(env),
+      JSON.stringify({ agentContextBudget: 8000 })
+    );
+    expect(loadNaturalLanguageConfig(env).agentContextBudget).toBe(8000);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('lets the environment win and falls back on invalid values', () => {
+    const { tmp, env } = isolatedEnv({
+      START_NL_AGENT_CONTEXT_BUDGET: 'not-a-number',
+    });
+    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.writeFileSync(
+      configFilePath(env),
+      JSON.stringify({ agentContextBudget: 8000 })
+    );
+    // An invalid environment value falls back to the config file.
+    expect(loadNaturalLanguageConfig(env).agentContextBudget).toBe(8000);
+    fs.rmSync(tmp, { recursive: true, force: true });
+    const override = isolatedEnv({ START_NL_AGENT_CONTEXT_BUDGET: '5000' });
+    fs.mkdirSync(path.dirname(configFilePath(override.env)), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      configFilePath(override.env),
+      JSON.stringify({ agentContextBudget: 8000 })
+    );
+    expect(loadNaturalLanguageConfig(override.env).agentContextBudget).toBe(
+      5000
+    );
+    fs.rmSync(override.tmp, { recursive: true, force: true });
+    const bare = isolatedEnv({ START_NL_AGENT_CONTEXT_BUDGET: '0' });
+    expect(loadNaturalLanguageConfig(bare.env).agentContextBudget).toBe(
+      DEFAULT_AGENT_CONTEXT_BUDGET
+    );
+    fs.rmSync(bare.tmp, { recursive: true, force: true });
   });
 });
