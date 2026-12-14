@@ -629,7 +629,14 @@ async function runNaturalLanguageMode(options) {
   // Experimental summarization chaining: when enabled, nothing prints while
   // targets execute; the summarization chain below replaces the summary print.
   const summarizeEnabled = config.summarize === true;
-  const streamNote = summarizeEnabled ? () => {} : note;
+  // The full CLI output of the run is captured line by line (complete, never
+  // a truncated excerpt) and written beside the logs as the summarization
+  // source for the layered chain.
+  const cliOutputLines = [];
+  const captureNote = (line) => {
+    cliOutputLines.push(String(line ?? ''));
+  };
+  const streamNote = summarizeEnabled ? captureNote : note;
   const startedAt = timestamp();
   const stamp = `${fileStamp()}-${randomUUID()}`;
   const agentTargets = Array.isArray(config.agentTargets)
@@ -830,7 +837,10 @@ async function runNaturalLanguageMode(options) {
     : failures === 0 && executed.every((entry) => entry.ok);
 
   if (summarizeEnabled) {
-    // Summarize the combined record; print only the summary and log paths.
+    // Layered summarization: formal-ai summarizes the full CLI output of both
+    // task agents (captured completely above), qwen produces the final
+    // summary from the task outputs plus the first summary; print the final
+    // summary and exactly one command-added line: the log folder path.
     await runSummarizationChain({
       config,
       request,
@@ -838,6 +848,8 @@ async function runNaturalLanguageMode(options) {
       rejected: rejectedTargets,
       taskDir,
       stamp,
+      logDir,
+      cliOutput: cliOutputLines.join('\n'),
       renderer,
       note,
     });

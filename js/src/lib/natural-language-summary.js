@@ -1,18 +1,27 @@
 /**
  * Summarization chaining for natural-language mode (issue #284).
  *
- * The experimental summarization chain (config.summarize): formal-ai
- * summarizes the combined run record, then qwen produces the final summary.
- * Plain chat completions, no tools. Each summarizing agent receives its
- * configured summarizing system prompt (agentSystemPrompts formalAi/qwen
- * summarizing) as the leading system message, so they summarize as defined.
- * The run record published beside the logs captures the task prompt, the
- * summarization prompts sent to formal-ai and qwen, and the qwen
- * summarization response text. The final summary prints
+ * The experimental summarization chain (config.summarize) is layered so each
+ * next summarizer can fix or improve the work of the previous one: the first
+ * summarizer formal-ai summarizes the full CLI output of both task agents
+ * (the complete run log, never a truncated excerpt), and the second
+ * summarizer qwen produces the final summary from the two task agent outputs
+ * plus the formal-ai summary. Plain chat completions, no tools. Each
+ * summarizing agent receives its configured summarizing system prompt
+ * (agentSystemPrompts formalAi/qwen summarizing) as the leading system
+ * message, so they summarize as defined. The content passed to each
+ * summarizer carries explicit boundary marker lines: the content given to
+ * the first summarizer ends with FIRST_SUMMARY_END_MARKER and the content
+ * given to the second summarizer begins with SECOND_SUMMARY_BEGIN_MARKER.
+ * The full CLI output of the run is captured to a log file beside the logs
+ * and is the summarization source. The run record published beside the logs
+ * captures the task prompt, the summarization prompts sent to formal-ai and
+ * qwen, and the qwen summarization response text. The final summary prints
  * as plain text by default: no markdown formatting and no timeline spine
  * prefix, so each summary line is two symbols shorter than the
  * spine-prefixed rendering; `summaryFormat` ('markdown') and `summarySpine`
- * configure that.
+ * configure that. The command's own final output is exactly one line: the
+ * folder path where all logs are written.
  */
 
 import path from 'node:path';
@@ -32,6 +41,14 @@ import { publishNewFile, timestamp } from './natural-language-store.js';
 // completions, no tools.
 const SUMMARY_INSTRUCTION =
   'Summarize the run record of this task. When the task expected a full reading of content, the summary reproduces that content completely. Summarize away the executed commands and tool noise. Keep the result short.';
+
+// Explicit boundary marker lines in the content passed to each summarizer:
+// the content given to the first summarizer (formal-ai) ends with
+// FIRST_SUMMARY_END_MARKER, and the content given to the second summarizer
+// (qwen) begins with SECOND_SUMMARY_BEGIN_MARKER, so the layer boundary is
+// always visible to the agent receiving it.
+const FIRST_SUMMARY_END_MARKER = '=== END OF FIRST SUMMARIZER CONTENT ===';
+const SECOND_SUMMARY_BEGIN_MARKER = '=== BEGIN SECOND SUMMARIZER CONTENT ===';
 
 // Recursive map-reduce summarization bounds. The input budget (characters)
 // keeps every summarization request under the agent context window; over the
@@ -394,18 +411,21 @@ async function askForSummary(baseUrl, target, prompt, options) {
   }
 }
 
-// The experimental summarization chain: formal-ai summarizes the combined
-// record (failure tolerated), then qwen gives the final summary from the
-// formal-ai output, the qwen output, and the formal-ai summary when it
-// succeeded. Each summarizing agent receives its configured summarizing
-// system prompt (agentSystemPrompts formalAi/qwen summarizing) as the leading
-// system message, so they summarize as defined. The run record published
-// beside the logs captures the task prompt and the summarization prompts sent
-// to formal-ai and qwen, and the qwen summarization response text. The final
-// summary prints as plain text by default
-// (no markdown formatting, no timeline spine prefix; `summaryFormat` and
-// `summarySpine` configure that), then the full log locations, and a
-// convergence marker (did qwen add or change anything?).
+// The layered summarization chain: formal-ai (first summarizer) summarizes
+// the full CLI output of both task agents (failure tolerated), then qwen
+// (second summarizer) gives the final summary from the two task agent outputs
+// plus the formal-ai summary, so each next agent can fix or improve the work
+// of the previous agents; no tools on either step. The content given to the
+// first summarizer ends with FIRST_SUMMARY_END_MARKER and the content given
+// to the second summarizer begins with SECOND_SUMMARY_BEGIN_MARKER. Each
+// summarizing agent receives its configured summarizing system prompt
+// (agentSystemPrompts formalAi/qwen summarizing) as the leading system
+// message, so they summarize as defined. The full CLI output of the run is
+// captured to a log file beside the logs and is the summarization source.
+// The final summary prints as plain text by default (no markdown formatting,
+// no timeline spine prefix; `summaryFormat` and `summarySpine` configure
+// that), and the command's own final output is exactly one line: the folder
+// path where all logs are written.
 async function runSummarizationChain({
   config,
   request,
@@ -413,6 +433,8 @@ async function runSummarizationChain({
   rejected,
   taskDir,
   stamp,
+  logDir,
+  cliOutput,
   renderer,
   note,
 }) {
@@ -432,8 +454,26 @@ async function runSummarizationChain({
     timeoutMs: config.timeoutMs,
     env: targetEnvFor(target, config),
   });
-  // Step 1: formal-ai summarizes the combined record; failure is tolerated.
+  // The full CLI output of the run (the complete run log, never a truncated
+  // excerpt) is captured to a log file beside the logs; the run record
+  // remains as the fallback source when no CLI output was captured.
+  const fullCliOutput = String(cliOutput ?? '').trim();
+  const cliLogPath = path.join(taskDir, `${stamp}.cli-output.log`);
+  try {
+    publishNewFile(
+      cliLogPath,
+      `${fullCliOutput !== '' ? fullCliOutput : record}\n`
+    );
+  } catch {
+    // Best-effort; the summary still prints.
+  }
+  // Step 1 (first summarizer): formal-ai summarizes the CLI outputs of both
+  // task agents; the content ends with the explicit boundary marker line;
+  // failure is tolerated.
   const formalBaseUrl = targetBaseUrl('formal-ai', config);
+  const formalSource = `${
+    fullCliOutput !== '' ? fullCliOutput : record
+  }\n${FIRST_SUMMARY_END_MARKER}`;
   const formalPrompt = (content) =>
     `${SUMMARY_INSTRUCTION}\n\nRun record:\n\n${content}`;
   const formalSystemPrompt = agentSystemPromptFor(
@@ -442,7 +482,7 @@ async function runSummarizationChain({
     config
   );
   const formalSummary = formalBaseUrl
-    ? await summarizeContent(record, {
+    ? await summarizeContent(formalSource, {
         config,
         summarize: (content) =>
           askForSummary(formalBaseUrl, 'formal-ai', formalPrompt(content), {
@@ -451,8 +491,12 @@ async function runSummarizationChain({
           }),
       })
     : { ok: false, text: '', error: 'endpoint not configured' };
-  // Step 2: qwen produces the final summary; no tools on either step.
+  // Step 2 (second summarizer): qwen produces the final summary from the two
+  // task agent outputs plus the first summary, so it can fix or improve the
+  // formal-ai work; the content begins with the explicit boundary marker
+  // line. No tools on either step.
   const qwenContext = [
+    SECOND_SUMMARY_BEGIN_MARKER,
     `Task: ${request}`,
     `Formal AI output:\n${answerOf('formal-ai') || '(no output)'}`,
     `Qwen output:\n${answerOf('qwen') || '(no output)'}`,
@@ -493,13 +537,14 @@ async function runSummarizationChain({
   // The run record captures the task prompt, both summarization prompts (and
   // the configured summarizing system prompts), and the qwen summarization
   // response text, published beside the logs so the prompts sent and the
-  // final summary are always recoverable.
+  // final summary are always recoverable. The formal-ai prompt sent carries
+  // the full CLI output source with its end boundary marker.
   try {
     publishNewFile(
       path.join(taskDir, `${stamp}.run-record.txt`),
       `${buildRunRecord(results, rejected, {
         request,
-        formalAiPrompt: formalPrompt(record),
+        formalAiPrompt: formalPrompt(formalSource),
         formalAiSystemPrompt: formalSystemPrompt,
         qwenPrompt: qwenPrompt(qwenContext),
         qwenSystemPrompt,
@@ -509,23 +554,24 @@ async function runSummarizationChain({
   } catch {
     // Best-effort; the summary still prints.
   }
-  // CLI: only the final summary, then always the full log location. The
-  // summary is plain text by default: no markdown formatting and no timeline
-  // spine prefix (summaryFormat / summarySpine configure that).
+  // CLI: the final summary, then exactly one line added by the command
+  // itself: the folder path where all logs are written (including the full
+  // CLI output logs used for summarization). The summary is plain text by
+  // default: no markdown formatting and no timeline spine prefix
+  // (summaryFormat / summarySpine configure that).
   const finalSummary = qwenSummary.ok ? qwenSummary.text : formalSummary.text;
   if (finalSummary.trim() !== '') {
     for (const line of renderSummaryLines(finalSummary, config)) {
       note(line);
     }
   }
-  note(renderer.noteLine('task', taskDir));
-  for (const result of results) {
-    note(renderer.noteLine('log', `${result.target}: ${result.logPath}`));
-  }
+  note(renderer.noteLine('log', logDir ?? taskDir));
 }
 export {
   BOUNDARY_LINE,
+  FIRST_SUMMARY_END_MARKER,
   MAX_SUMMARY_DEPTH,
+  SECOND_SUMMARY_BEGIN_MARKER,
   SUMMARY_INSTRUCTION,
   askForSummary,
   boundaryPositions,
