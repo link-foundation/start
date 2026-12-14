@@ -11,6 +11,7 @@ import {
 } from '../src/lib/natural-language-config.js';
 import {
   boundaryPositions,
+  buildRunRecord,
   planSummaryParts,
   runSummarizationChain,
   splitIntoParts,
@@ -264,6 +265,24 @@ describe('natural-language-summary config keys', () => {
   });
 });
 
+describe('natural-language-summary buildRunRecord qwen response', () => {
+  it('records the qwen summarization response text when given', () => {
+    const record = buildRunRecord([], [], {
+      request: 'the task',
+      qwenSummaryText: 'the final summary',
+    });
+    expect(record).toContain('qwen summarization response:\nthe final summary');
+    // The existing recorded fields are unchanged.
+    expect(record).toContain('task prompt:\nthe task');
+  });
+
+  it('omits the response section when no qwen summary text is given', () => {
+    const record = buildRunRecord([], [], { request: 'the task' });
+    expect(record).not.toContain('qwen summarization response:');
+    expect(record).toContain('task prompt:\nthe task');
+  });
+});
+
 describe('natural-language-summary chain integration', () => {
   const realFetch = globalThis.fetch;
 
@@ -339,6 +358,73 @@ describe('natural-language-summary chain integration', () => {
     }
     // The final summary prints as plain text.
     expect(notes.some((line) => line.startsWith('summary of'))).toBe(true);
+    // The run record carries the qwen summarization response text: the
+    // summary of the last (reduce) qwen request, recorded on the
+    // map-reduce path as well as the direct path.
+    const record = fs.readFileSync(
+      path.join(tmp, 'test.run-record.txt'),
+      'utf8'
+    );
+    expect(record).toContain(
+      `qwen summarization response:\nsummary of ${qwenRequests.at(-1).length} characters`
+    );
+    cleanup(tmp);
+  });
+
+  it('records the qwen summarization response in the run record (direct path)', async () => {
+    const tmp = tempDir();
+    const results = [
+      {
+        target: 'formal-ai',
+        ok: true,
+        logPath: '/tmp/formal.log',
+        text: 'small answer',
+        executed: [],
+      },
+      {
+        target: 'qwen',
+        ok: true,
+        logPath: '/tmp/qwen.log',
+        text: 'small answer',
+        executed: [],
+      },
+    ];
+    const qwenRequests = [];
+    globalThis.fetch = async (url, init) => {
+      const payload = JSON.parse(init.body);
+      const content = payload.messages.at(-1).content;
+      if (!String(url).includes('formal')) {
+        qwenRequests.push(content);
+      }
+      return summaryResponse(content);
+    };
+    await runSummarizationChain({
+      config: {
+        formalAiBaseUrl: 'http://formal.test/v1',
+        qwenBaseUrl: 'http://qwen.test/v1',
+        timeoutMs: 5000,
+      },
+      request: 'small task',
+      results,
+      rejected: [],
+      taskDir: tmp,
+      stamp: 'test',
+      renderer: createRenderers({}),
+      note: () => {},
+    });
+    // Within the default budget, the qwen step runs as one direct pass: one
+    // request, and its response text lands in the run record.
+    expect(qwenRequests).toHaveLength(1);
+    const record = fs.readFileSync(
+      path.join(tmp, 'test.run-record.txt'),
+      'utf8'
+    );
+    const expected = `summary of ${qwenRequests[0].length} characters`;
+    expect(record).toContain(`qwen summarization response:\n${expected}`);
+    // The existing recorded fields are unchanged.
+    expect(record).toContain('task prompt:\nsmall task');
+    expect(record).toContain('summarization prompt sent to formal-ai:');
+    expect(record).toContain('summarization prompt sent to qwen:');
     cleanup(tmp);
   });
 });

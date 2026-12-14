@@ -6,8 +6,9 @@
  * Plain chat completions, no tools. Each summarizing agent receives its
  * configured summarizing system prompt (agentSystemPrompts formalAi/qwen
  * summarizing) as the leading system message, so they summarize as defined.
- * The run record published beside the logs captures the task prompt and the
- * summarization prompts sent to formal-ai and qwen. The final summary prints
+ * The run record published beside the logs captures the task prompt, the
+ * summarization prompts sent to formal-ai and qwen, and the qwen
+ * summarization response text. The final summary prints
  * as plain text by default: no markdown formatting and no timeline spine
  * prefix, so each summary line is two symbols shorter than the
  * spine-prefixed rendering; `summaryFormat` ('markdown') and `summarySpine`
@@ -253,10 +254,11 @@ async function summarizeContent(content, options = {}) {
 
 // Build the combined run record: per target, the final answer, the executed
 // tool calls with ok/failed status, and the failure text. When `prompts` is
-// given, the record also captures the task prompt and the summarization
+// given, the record also captures the task prompt, the summarization
 // prompts sent to formal-ai and qwen (and their configured summarizing
-// system prompts), so the record carries both the task prompts and the
-// summarization prompts.
+// system prompts), and the qwen summarization response text, so the record
+// carries the task prompts, the summarization prompts, and the final
+// summary qwen produced.
 function buildRunRecord(results, rejected, prompts = {}) {
   const sections = results.map((result) => {
     const calls = (result.executed ?? [])
@@ -309,6 +311,17 @@ function buildRunRecord(results, rejected, prompts = {}) {
   ) {
     promptParts.push(
       `qwen summarizing system prompt:\n${prompts.qwenSystemPrompt}`
+    );
+  }
+  // The qwen summarization response text: the final summary qwen produced,
+  // recorded whether the summarization ran in one direct pass or through the
+  // recursive map-reduce path (the receipt is the same either way).
+  if (
+    typeof prompts.qwenSummaryText === 'string' &&
+    prompts.qwenSummaryText !== ''
+  ) {
+    promptParts.push(
+      `qwen summarization response:\n${prompts.qwenSummaryText}`
     );
   }
   if (promptParts.length > 0) {
@@ -388,7 +401,8 @@ async function askForSummary(baseUrl, target, prompt, options) {
 // system prompt (agentSystemPrompts formalAi/qwen summarizing) as the leading
 // system message, so they summarize as defined. The run record published
 // beside the logs captures the task prompt and the summarization prompts sent
-// to formal-ai and qwen. The final summary prints as plain text by default
+// to formal-ai and qwen, and the qwen summarization response text. The final
+// summary prints as plain text by default
 // (no markdown formatting, no timeline spine prefix; `summaryFormat` and
 // `summarySpine` configure that), then the full log locations, and a
 // convergence marker (did qwen add or change anything?).
@@ -476,9 +490,10 @@ async function runSummarizationChain({
   } catch {
     // The marker is best-effort; the summary still prints.
   }
-  // The run record captures the task prompt and both summarization prompts
-  // (and the configured summarizing system prompts), published beside the
-  // logs so the prompts sent are always recoverable.
+  // The run record captures the task prompt, both summarization prompts (and
+  // the configured summarizing system prompts), and the qwen summarization
+  // response text, published beside the logs so the prompts sent and the
+  // final summary are always recoverable.
   try {
     publishNewFile(
       path.join(taskDir, `${stamp}.run-record.txt`),
@@ -488,6 +503,7 @@ async function runSummarizationChain({
         formalAiSystemPrompt: formalSystemPrompt,
         qwenPrompt: qwenPrompt(qwenContext),
         qwenSystemPrompt,
+        qwenSummaryText: qwenSummary.text,
       })}\n`
     );
   } catch {
