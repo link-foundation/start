@@ -308,6 +308,47 @@ describe('natural-language-summary chain integration', () => {
       ],
     });
 
+  it('ends the output with a spine-free "Full log: <path>" footer', async () => {
+    const tmp = tempDir();
+    const results = [
+      {
+        target: 'formal-ai',
+        ok: true,
+        logPath: '/tmp/formal.log',
+        text: 'small result',
+        executed: [{ name: 'read_file', ok: true }],
+      },
+    ];
+    globalThis.fetch = async () => summaryResponse('small result');
+    const notes = [];
+    await runSummarizationChain({
+      config: {
+        formalAiBaseUrl: 'http://formal.test/v1',
+        qwenBaseUrl: 'http://qwen.test/v1',
+        timeoutMs: 5000,
+      },
+      request: 'task',
+      results,
+      rejected: [],
+      taskDir: tmp,
+      logDir: path.join(tmp, 'logs'),
+      stamp: 'test',
+      renderer: createRenderers({}),
+      note: (line) => notes.push(line),
+    });
+
+    const lastLine = notes.at(-1);
+    const penultimate = notes.at(-2);
+    // The final line reads exactly `Full log:` followed by the log folder
+    // path, with no timeline spine prefix.
+    expect(lastLine).toBe(`Full log: ${path.join(tmp, 'logs')}`);
+    expect(lastLine.startsWith('│')).toBe(false);
+    expect(lastLine.includes('│')).toBe(false);
+    // An empty line separates the footer from the summary content above it.
+    expect(penultimate).toBe('');
+    cleanup(tmp);
+  });
+
   it('map-reduces large content on both the formal-ai and qwen steps', async () => {
     const tmp = tempDir();
     const big = `word `.repeat(200);

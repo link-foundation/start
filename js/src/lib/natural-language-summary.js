@@ -725,18 +725,23 @@ async function runSummarizationChain({
   writeSections(runRecordSections(results, rejected));
   writeSections(promptSectionsOf(recordPrompts));
   recordLog.close();
-  // CLI: the final summary, then exactly one line added by the command
-  // itself: the folder path where all logs are written (including the full
-  // CLI output logs used for summarization). The summary is plain text by
-  // default: no markdown formatting and no timeline spine prefix
-  // (summaryFormat / summarySpine configure that).
+  // CLI: the final summary, then an empty line separator followed by exactly
+  // one line added by the command itself: `Full log:` followed by the folder
+  // path where all logs are written (including the full CLI output logs used
+  // for summarization). The footer carries no timeline spine prefix: it reads
+  // exactly `Full log: <path>`. The summary is plain text by default: no
+  // markdown formatting and no timeline spine prefix (summaryFormat /
+  // summarySpine configure that).
   const finalSummary = qwenSummary.ok ? qwenSummary.text : formalSummary.text;
   if (finalSummary.trim() !== '') {
     for (const line of renderSummaryLines(finalSummary, config)) {
       note(line);
     }
   }
-  note(renderer.noteLine('log', logDir ?? taskDir));
+  const separator =
+    typeof renderer?.separator === 'function' ? renderer.separator() : '';
+  note(separator);
+  note(`Full log: ${logDir ?? taskDir}`);
 }
 export {
   BOUNDARY_LINE,
