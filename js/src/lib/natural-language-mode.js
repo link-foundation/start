@@ -66,123 +66,72 @@ import {
 const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
 const MAX_TOOL_OUTPUT_BYTES = 256 * 1024;
 
-// Tool set advertised to agent targets (names match Formal AI's table).
+// Tool set advertised to agent targets (names match Formal AI's table); every entry is the same OpenAI function-tool envelope.
+const toolSpec = (name, description, properties, required) => ({
+  type: 'function',
+  function: {
+    name,
+    description,
+    parameters: { type: 'object', properties, required },
+  },
+});
+const filePathProp = { type: 'string', description: 'File path.' };
+const fileContentProp = { type: 'string', description: 'Full file content.' };
 const AGENT_TOOLS = Object.freeze([
-  {
-    type: 'function',
-    function: {
-      name: 'read_file',
-      description:
-        'Read a file from the working directory and return its content.',
-      parameters: {
-        type: 'object',
-        properties: { path: { type: 'string', description: 'File path.' } },
-        required: ['path'],
+  toolSpec(
+    'read_file',
+    'Read a file from the working directory and return its content.',
+    { path: filePathProp },
+    ['path']
+  ),
+  toolSpec(
+    'edit',
+    'Replace the literal text old_string with new_string in one file: old_string must occur exactly once unless replace_all is true, and nothing else in the file changes.',
+    {
+      path: filePathProp,
+      old_string: { type: 'string', description: 'Literal text to replace.' },
+      new_string: { type: 'string', description: 'Literal replacement text.' },
+      replace_all: {
+        type: 'boolean',
+        description:
+          'Replace every occurrence instead of requiring exactly one match.',
       },
     },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'edit',
-      description:
-        'Replace the literal text old_string with new_string in one file: old_string must occur exactly once unless replace_all is true, and nothing else in the file changes.',
-      parameters: {
-        type: 'object',
-        properties: {
-          path: { type: 'string', description: 'File path.' },
-          old_string: {
-            type: 'string',
-            description: 'Literal text to replace.',
-          },
-          new_string: {
-            type: 'string',
-            description: 'Literal replacement text.',
-          },
-          replace_all: {
-            type: 'boolean',
-            description:
-              'Replace every occurrence instead of requiring exactly one match.',
-          },
-        },
-        required: ['path', 'old_string', 'new_string'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'write_file',
-      description:
-        'Write content to a file in the working directory, creating parent directories.',
-      parameters: {
-        type: 'object',
-        properties: {
-          path: { type: 'string', description: 'File path.' },
-          content: { type: 'string', description: 'Full file content.' },
-        },
-        required: ['path', 'content'],
-      },
-    },
-  },
-  {
-    type: 'function',
-    function: {
-      name: 'run_shell_command',
-      description:
-        'Run a shell command in the working directory and return its stdout, stderr and exit code.',
-      parameters: {
-        type: 'object',
-        properties: {
-          command: { type: 'string', description: 'The shell command.' },
-        },
-        required: ['command'],
-      },
-    },
-  },
+    ['path', 'old_string', 'new_string']
+  ),
+  toolSpec(
+    'write_file',
+    'Write content to a file in the working directory, creating parent directories.',
+    { path: filePathProp, content: fileContentProp },
+    ['path', 'content']
+  ),
+  toolSpec(
+    'run_shell_command',
+    'Run a shell command in the working directory and return its stdout, stderr and exit code.',
+    { command: { type: 'string', description: 'The shell command.' } },
+    ['command']
+  ),
 ]);
 
 // Tool-name aliases so a renaming planner still lands on the right executor.
-const SHELL_TOOL_NAMES = new Set([
-  'run_shell_command',
-  'shell',
-  'bash',
-  'exec_command',
-  'run_command',
-  'run_terminal_command',
-  'computer_use',
-  'code_interpreter',
-]);
-const READ_TOOL_NAMES = new Set([
-  'read_file',
-  'read',
-  'view_file',
-  'open_file',
-  'openFile',
-  'read_local_file',
-  'file_read',
-]);
+const aliasSet = (names) => new Set(names.split(' '));
+const SHELL_TOOL_NAMES = aliasSet(
+  'run_shell_command shell bash exec_command run_command run_terminal_command computer_use code_interpreter'
+);
+const READ_TOOL_NAMES = aliasSet(
+  'read_file read view_file open_file openFile read_local_file file_read'
+);
 const WRITE_TOOL_NAMES = new Set(['write_file', 'write', 'create_file']);
-const EDIT_TOOL_NAMES = new Set([
-  'edit',
-  'edit_file',
-  'str_replace_editor',
-  'str_replace',
-  'apply_patch',
-  'Edit',
-  'patch',
-  'replace',
-]);
+const EDIT_TOOL_NAMES = aliasSet(
+  'edit edit_file str_replace_editor str_replace apply_patch Edit patch replace'
+);
 
 // Endpoint URL for a target (formal-ai / qwen), or null.
 function targetBaseUrl(target, config) {
   if (target === 'formal-ai') {
     return config.formalAiBaseUrl;
   }
-  if (target === 'qwen') {
-    return config.qwenBaseUrl;
-  }
-  return null;
+  return target === 'qwen' ? config.qwenBaseUrl : null;
 }
 
 // Continuation nudge after a tool round: formal-ai's planner matches its seeded
@@ -193,12 +142,7 @@ function continuationNudge(target, request) {
   if (target === 'formal-ai') {
     return 'please continue';
   }
-  return (
-    `The task is not complete yet. The task is: "${request}". ` +
-    'Continue executing it with the tools until every part of the task ' +
-    'has actually been done. When the whole task is finished, give the ' +
-    'final answer.'
-  );
+  return `The task is not complete yet. The task is: "${request}". Continue executing it with the tools until every part of the task has actually been done. When the whole task is finished, give the final answer.`;
 }
 
 // Display text for a target response: the chat message content when the body is
@@ -223,9 +167,7 @@ function responseText(body) {
 function parseToolCallArguments(call) {
   try {
     const parsed = JSON.parse(call?.function?.arguments ?? '{}');
-    return parsed !== null &&
-      typeof parsed === 'object' &&
-      !Array.isArray(parsed)
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
       ? parsed
       : {};
   } catch {
@@ -241,6 +183,14 @@ function clampToolOutput(text) {
   }
   const head = buffer.subarray(0, MAX_TOOL_OUTPUT_BYTES).toString('utf8');
   return `${head}\n[truncated at ${MAX_TOOL_OUTPUT_BYTES} bytes]`;
+}
+
+// First non-blank path argument across the planner's naming variants.
+function pathArgOf(args) {
+  const keys = ['path', 'filePath', 'file_path'].filter(
+    (key) => typeof args[key] === 'string' && args[key].trim()
+  );
+  return keys.length ? args[keys[0]].trim() : '';
 }
 
 // Execute one planned tool call locally; the result text is fed back as the
@@ -312,26 +262,20 @@ function executeToolCall(
     return { ok: !timedOut && exitCode === 0, output: JSON.stringify(receipt) };
   }
   if (READ_TOOL_NAMES.has(name.toLowerCase())) {
-    const rawPath =
-      typeof args.path === 'string' && args.path.trim()
-        ? args.path.trim()
-        : typeof args.filePath === 'string'
-          ? args.filePath.trim()
-          : typeof args.file_path === 'string'
-            ? args.file_path.trim()
-            : '';
+    const rawPath = pathArgOf(args);
     const target = rawPath ? path.resolve(cwd, rawPath) : '';
+    // One source_read shape shared by every outcome; spreads keep key order.
+    const sourceRead = {
+      path: rawPath,
+      success: false,
+      complete: false,
+      format: 'raw',
+    };
     if (!target) {
       return {
         ok: false,
         output: JSON.stringify({ error: 'missing path' }),
-        sourceRead: {
-          path: rawPath,
-          success: false,
-          complete: false,
-          format: 'raw',
-          error: 'missing path',
-        },
+        sourceRead: { ...sourceRead, error: 'missing path' },
       };
     }
     try {
@@ -347,22 +291,14 @@ function executeToolCall(
           exit_code: 0,
           content,
         }),
-        sourceRead: {
-          path: rawPath,
-          success: true,
-          complete: true,
-          format: 'raw',
-        },
+        sourceRead: { ...sourceRead, success: true, complete: true },
       };
     } catch (error) {
       return {
         ok: false,
         output: JSON.stringify({ error: error.message, path: rawPath }),
         sourceRead: {
-          path: rawPath,
-          success: false,
-          complete: false,
-          format: 'raw',
+          ...sourceRead,
           error_code: error.code === 'ENOENT' ? 'ENOENT' : null,
           error: error.message,
         },
@@ -370,14 +306,7 @@ function executeToolCall(
     }
   }
   if (EDIT_TOOL_NAMES.has(name.toLowerCase())) {
-    const rawPath =
-      typeof args.path === 'string' && args.path.trim()
-        ? args.path.trim()
-        : typeof args.filePath === 'string'
-          ? args.filePath.trim()
-          : typeof args.file_path === 'string'
-            ? args.file_path.trim()
-            : '';
+    const rawPath = pathArgOf(args);
     const target = rawPath ? path.resolve(cwd, rawPath) : '';
     if (!target) {
       return { ok: false, output: JSON.stringify({ error: 'missing path' }) };
@@ -661,10 +590,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
 // the combined run record, then qwen produces the final summary. Plain chat
 // completions, no tools.
 const SUMMARY_INSTRUCTION =
-  'Summarize the run record of this task. When the task expected a full ' +
-  'reading of content, the summary reproduces that content completely. ' +
-  'Summarize away the executed commands and tool noise. Keep the result ' +
-  'short.';
+  'Summarize the run record of this task. When the task expected a full reading of content, the summary reproduces that content completely. Summarize away the executed commands and tool noise. Keep the result short.';
 
 // Build the combined run record: per target, the final answer, the executed
 // tool calls with ok/failed status, and the failure text.
@@ -827,25 +753,22 @@ async function runNaturalLanguageMode(options) {
 
   // Sessions stream live in configured order; summarize routes to streamNote.
   let sessionBlocks = 0;
+  const announce = (lines) => {
+    for (const line of lines) {
+      streamNote(line);
+    }
+  };
   const separateSessions = () => {
     if (sessionBlocks > 0) {
-      for (const line of renderer.handoffSeparator()) {
-        streamNote(line);
-      }
+      announce(renderer.handoffSeparator());
     }
     sessionBlocks += 1;
   };
-  const closeSession = (target, ok, detail) => {
-    for (const line of renderer.footer(target, ok, detail)) {
-      streamNote(line);
-    }
-  };
-  const openSession = (target, detail) => {
-    for (const line of sessionHeaderLines(target, detail)) {
-      streamNote(line);
-    }
-    // No separator line is drawn after the header.
-  };
+  const closeSession = (target, ok, detail) =>
+    announce(renderer.footer(target, ok, detail));
+  // No separator line is drawn after the header.
+  const openSession = (target, detail) =>
+    announce(sessionHeaderLines(target, detail));
 
   const callTarget = async (target) => {
     const baseUrl = targetBaseUrl(target, config);
@@ -881,11 +804,7 @@ async function runNaturalLanguageMode(options) {
             closeSession(target, false, `receipt error: ${receipt.error}`);
           } else {
             // The final speech is never dropped.
-            for (const line of renderer.spacedSpeech(
-              responseText(receipt?.body)
-            )) {
-              streamNote(line);
-            }
+            announce(renderer.spacedSpeech(responseText(receipt?.body)));
             const detail =
               agent?.settled === true
                 ? `settled after ${agent.rounds?.length ?? 0} round(s)`
@@ -913,9 +832,7 @@ async function runNaturalLanguageMode(options) {
     });
     // The session closes with the answer and the verdict footer.
     try {
-      for (const line of renderer.spacedSpeech(responseText(receipt.body))) {
-        streamNote(line);
-      }
+      announce(renderer.spacedSpeech(responseText(receipt.body)));
       const detail = receipt.error
         ? `receipt error: ${receipt.error}`
         : `status ${receipt.status}`;
@@ -926,12 +843,11 @@ async function runNaturalLanguageMode(options) {
     return { target, baseUrl, ...receipt };
   };
 
-  let settled;
+  let settled = [];
   if (config.executionMode === 'parallel') {
     settled = await Promise.allSettled(config.targets.map(callTarget));
   } else {
     // Sequential is the default: each target answers in order.
-    settled = [];
     for (const target of config.targets) {
       try {
         settled.push({ status: 'fulfilled', value: await callTarget(target) });
