@@ -182,7 +182,7 @@ fn natural_language_cli_matches_shared_contract() {
             // js/src/lib/natural-language-config.js DEFAULT_TARGET_GRANTS): formal-ai
             // carries the workspace install grant in the request body; qwen and
             // unknown targets carry none.
-            let expected_body =
+            let mut expected_body =
                 json!({"model": target, "messages": [{"role": "user", "content": request}]});
             if target == "formal-ai" {
                 expected_body["env"] = json!({"FORMAL_AI_INSTALL_GRANT": "workspace"});

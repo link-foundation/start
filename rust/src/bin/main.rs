@@ -8,7 +8,7 @@
 
 use std::env;
 use std::io::{self, IsTerminal};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{self, Command};
 
 // Non-panicking print macros: a closed stdout pipe must not abort (issue #222)
