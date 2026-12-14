@@ -217,10 +217,10 @@ function executeToolCall(
       };
     }
     // Shell resolved per platform; the command is the whole argv, bounded.
-    // codeql[js/command-line-injection]
     const isPowerShell = defaultShellQuotingStyle() === 'powershell';
     let result;
     try {
+      // codeql[js/command-line-injection]
       result = spawnSync(
         isPowerShell ? 'powershell' : '/bin/sh',
         isPowerShell
