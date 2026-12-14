@@ -158,6 +158,7 @@ impl NaturalLanguageConfig {
     /// Per-target environment: a declared entry (an object of string values)
     /// replaces the default grant entirely; an undeclared target falls back to
     /// the shipped default grants; unknown targets get an empty environment.
+    #[allow(dead_code)]
     pub(crate) fn target_env_for(&self, target: &str) -> Vec<(String, String)> {
         if let Value::Object(map) = &self.target_env_declared {
             if let Some(entry) = map.get(target) {
