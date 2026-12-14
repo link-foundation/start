@@ -4,7 +4,7 @@
  * Instant version bump script for manual releases
  * Bypasses the changeset workflow and directly updates version and changelog
  *
- * Usage: node scripts/instant-version-bump.mjs --bump-type <major|minor|patch> [--description <description>]
+ * Usage: bun scripts/instant-version-bump.mjs --bump-type <major|minor|patch> [--description <description>]
  *
  * Uses link-foundation libraries:
  * - use-m: Dynamic package loading without package.json dependencies
@@ -60,7 +60,7 @@ try {
 
   if (!bumpType || !['major', 'minor', 'patch'].includes(bumpType)) {
     console.error(
-      'Usage: node scripts/instant-version-bump.mjs --bump-type <major|minor|patch> [--description <description>]'
+      'Usage: bun scripts/instant-version-bump.mjs --bump-type <major|minor|patch> [--description <description>]'
     );
     process.exit(1);
   }
@@ -72,11 +72,11 @@ try {
   const oldVersion = packageJson.version;
   console.log(`Current version: ${oldVersion}`);
 
-  // Bump version using npm version (doesn't create git tag)
+  // Prepare the release version without creating a tag
   // checked(): command-stream resolves on a non-zero exit (#234).
   await checked(
-    $`npm version ${bumpType} --no-git-tag-version`,
-    `npm version ${bumpType}`
+    $`bun pm version ${bumpType} --no-git-tag-version`,
+    `bun pm version ${bumpType}`
   );
 
   // Get new version

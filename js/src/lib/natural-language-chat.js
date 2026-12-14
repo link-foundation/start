@@ -10,7 +10,7 @@
  */
 
 const { AbortController, setTimeout, clearTimeout } = globalThis;
-const { DEFAULT_TIMEOUT_MS } = require('./natural-language-config');
+import { DEFAULT_TIMEOUT_MS } from './natural-language-config.js';
 
 const DEFAULT_CHAT_PATH = '/chat/completions';
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
@@ -93,7 +93,7 @@ function postChatCompletion(baseUrl, target, request, options = {}) {
   return postChatMessages(baseUrl, target, messages, requestOptions);
 }
 
-module.exports = {
+export {
   DEFAULT_CHAT_PATH,
   MAX_RESPONSE_BYTES,
   postChatCompletion,

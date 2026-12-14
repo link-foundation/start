@@ -25,7 +25,7 @@
  * read.
  */
 
-const { shellQuote } = require('./isolation-log-utils');
+import { shellQuote } from './isolation-log-utils.js';
 
 /** Default seconds between samples; the watcher environment may override it. */
 const CGROUP_SAMPLE_INTERVAL_SECONDS = 5;
@@ -396,7 +396,7 @@ function formatCgroupMemory(memory) {
   );
 }
 
-module.exports = {
+export {
   CGROUP_SAMPLE_BACKOFF_MAX_SECONDS,
   CGROUP_SAMPLE_INTERVAL_SECONDS,
   CGROUP_SAMPLING_OFF_REASON,

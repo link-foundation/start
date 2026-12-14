@@ -3,6 +3,7 @@
 //! Parses .lino files and matches natural language commands to shell commands.
 //! Uses Links Notation style patterns with variables like $packageName, $version
 
+use links_notation::{parse_lino_to_links, LiNo};
 use regex::Regex;
 use std::env;
 use std::fs;
@@ -44,72 +45,32 @@ pub fn parse_lino_file(file_path: &Path) -> Vec<Rule> {
 
 /// Parse .lino content string
 pub fn parse_lino_content(content: &str) -> Vec<Rule> {
-    let mut rules = Vec::new();
-    let lines: Vec<&str> = content.lines().collect();
-
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i].trim();
-
-        // Skip empty lines and comments
-        if line.is_empty() || line.starts_with('#') {
-            i += 1;
-            continue;
+    let links = match parse_lino_to_links(content) {
+        Ok(links) => links,
+        Err(_) => {
+            if matches!(env::var("START_DEBUG").as_deref(), Ok("1" | "true")) {
+                eprintln!("[substitution] invalid Links Notation");
+            }
+            return Vec::new();
         }
-
-        // Look for opening parenthesis of doublet link
-        if line == "(" {
-            i += 1;
-
-            // Find the pattern line (first non-empty, non-comment line)
-            let mut pattern: Option<&str> = None;
-            while i < lines.len() {
-                let pattern_line = lines[i].trim();
-                if !pattern_line.is_empty() && !pattern_line.starts_with('#') && pattern_line != ")"
+    };
+    links
+        .into_iter()
+        .filter_map(|link| match link {
+            LiNo::Link {
+                id: Some(id),
+                values,
+            } if id == "rule" => match values.as_slice() {
+                [LiNo::Ref(pattern), LiNo::Ref(replacement)]
+                    if !pattern.is_empty() && !replacement.is_empty() =>
                 {
-                    pattern = Some(pattern_line);
-                    i += 1;
-                    break;
+                    create_rule(pattern, replacement)
                 }
-                i += 1;
-            }
-
-            // Find the replacement line (second non-empty, non-comment line)
-            let mut replacement: Option<&str> = None;
-            while i < lines.len() {
-                let replacement_line = lines[i].trim();
-                if !replacement_line.is_empty()
-                    && !replacement_line.starts_with('#')
-                    && replacement_line != ")"
-                {
-                    replacement = Some(replacement_line);
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-
-            // Find closing parenthesis
-            while i < lines.len() {
-                let close_line = lines[i].trim();
-                if close_line == ")" {
-                    break;
-                }
-                i += 1;
-            }
-
-            // Create rule if both pattern and replacement found
-            if let (Some(p), Some(r)) = (pattern, replacement) {
-                if let Some(rule) = create_rule(p, r) {
-                    rules.push(rule);
-                }
-            }
-        }
-
-        i += 1;
-    }
-
-    rules
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 /// Create a rule object from pattern and replacement strings
@@ -217,30 +178,21 @@ pub fn match_and_substitute(input: &str, rules: &[Rule]) -> SubstitutionResult {
 
 /// Load default substitutions from the package's substitutions.lino file
 pub fn load_default_substitutions() -> Vec<Rule> {
-    // Look for substitutions.lino relative to the executable or in standard locations
-    let possible_paths = [
-        // Same directory as executable
-        std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.join("substitutions.lino"))),
-        // In src/lib relative to current dir (for development)
-        Some(std::path::PathBuf::from("src/lib/substitutions.lino")),
-        // In the Rust source directory
-        Some(std::path::PathBuf::from("rust/src/lib/substitutions.lino")),
-        // In js source directory (shared)
-        Some(std::path::PathBuf::from("js/src/lib/substitutions.lino")),
-    ];
+    let executable = env::current_exe().ok();
+    load_packaged_substitutions(executable.as_deref().and_then(Path::parent))
+}
 
-    for path in possible_paths.iter().flatten() {
-        if path.exists() {
-            let rules = parse_lino_file(path);
+fn load_packaged_substitutions(directory: Option<&Path>) -> Vec<Rule> {
+    if let Some(directory) = directory {
+        let path = directory.join("substitutions.lino");
+        if path.is_file() {
+            let rules = parse_lino_file(&path);
             if !rules.is_empty() {
                 return rules;
             }
         }
     }
-
-    Vec::new()
+    parse_lino_content(include_str!("substitutions.lino"))
 }
 
 /// Load user substitutions from custom path or home directory
@@ -315,24 +267,70 @@ mod tests {
     use super::*;
 
     #[test]
+    fn resolves_installed_aliases_with_a_bundled_fallback() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("substitutions.lino");
+        let command = "show current directory";
+        let match_command = || {
+            let rules = load_packaged_substitutions(Some(directory.path()));
+            match_and_substitute(command, &rules).command
+        };
+
+        assert_eq!(match_command(), "pwd");
+        fs::write(
+            &path,
+            "rule:\n  \"show current directory\"\n  \"printf custom\"\n",
+        )
+        .unwrap();
+        assert_eq!(match_command(), "printf custom");
+        fs::write(&path, "(\n  show current directory\n  printf legacy\n)\n").unwrap();
+        assert_eq!(match_command(), "pwd");
+    }
+
+    #[test]
     fn test_parse_lino_content() {
         let content = r#"
 # Test comment
-(
-  install $packageName npm package
-  npm install $packageName
-)
+rule:
+  "install $packageName npm package"
+  "npm install $packageName"
 
-(
-  clone $url
-  git clone $url
-)
+rule:
+  "clone $url"
+  "git clone $url"
 "#;
         let rules = parse_lino_content(content);
         assert_eq!(rules.len(), 2);
         assert_eq!(rules[0].pattern, "install $packageName npm package");
         assert_eq!(rules[0].replacement, "npm install $packageName");
         assert_eq!(rules[0].variables, vec!["packageName"]);
+    }
+
+    #[test]
+    fn matches_shared_substitution_contract() {
+        let contracts: serde_json::Value =
+            serde_json::from_str(include_str!("../../../parity/fixtures/contracts.json")).unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("substitutions.lino");
+        for case in contracts["substitutions"].as_array().unwrap() {
+            let input = case["input"].as_str().unwrap();
+            let mut config = case["config"].as_str().unwrap().as_bytes().to_vec();
+            if let Some(bytes) = case["trailingBytes"].as_array() {
+                config.extend(
+                    bytes
+                        .iter()
+                        .map(|byte| u8::try_from(byte.as_u64().unwrap()).unwrap()),
+                );
+            }
+            fs::write(&file, config).unwrap();
+            let rules = parse_lino_file(&file);
+            assert_eq!(
+                match_and_substitute(input, &rules).command,
+                case["expected"].as_str().unwrap(),
+                "{}",
+                case["name"]
+            );
+        }
     }
 
     #[test]

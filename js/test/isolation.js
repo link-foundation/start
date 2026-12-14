@@ -5,10 +5,13 @@
  * Note: Actual isolation execution tests are integration tests that require the tools to be installed
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const path = require('path');
-const {
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
   isCommandAvailable,
   hasTTY,
   detectShellInEnvironment,
@@ -17,12 +20,105 @@ const {
   resetScreenVersionCache,
   getDefaultDockerImage,
   canRunLinuxDockerImages,
-} = require('../src/lib/isolation');
+  wrapCommandWithUser,
+  runInScreen,
+  runInTmux,
+  runInDocker,
+  runInSsh,
+  runIsolated,
+  isInteractiveShellCommand,
+} from '../src/lib/isolation.js';
+import { isDockerAvailable } from '../src/lib/docker-utils.js';
+import { execSync, spawnSync } from 'node:child_process';
+import {
+  SCREEN_UNLISTED_GRACE_POLLS,
+  isScreenRunFinished,
+} from '../src/lib/screen-isolation.js';
+
+for (const [launcher, args] of [
+  ['native', []],
+  ['command-stream', ['--use-command-stream']],
+]) {
+  it.skipIf(process.platform === 'win32')(
+    `preserves SSH input, arguments and launch errors with the ${launcher} launcher`,
+    () => {
+      const fixture = fileURLToPath(
+        new URL('../../experiments/issue-289/ssh-argv.mjs', import.meta.url)
+      );
+      const result = spawnSync(process.execPath, [fixture, ...args], {
+        encoding: 'utf8',
+      });
+      assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+    },
+    15_000
+  );
+}
+
+it.skipIf(process.platform === 'win32')(
+  'records a failed detached SSH launch with the client exit status',
+  () => {
+    const cwd = mkdtempSync(path.join(tmpdir(), 'start-detached-ssh-'));
+    try {
+      writeFileSync(path.join(cwd, 'ssh'), '#!/bin/sh\nexit 255\n', {
+        mode: 0o700,
+      });
+      const env = {
+        ...process.env,
+        PATH: `${cwd}${path.delimiter}${process.env.PATH}`,
+        START_APP_FOLDER: path.join(cwd, 'app'),
+        START_LOG_DIR: path.join(cwd, 'logs'),
+        START_DISABLE_AUTO_ISSUE: '1',
+        START_DISABLE_LOG_UPLOAD: '1',
+        START_SHADOW_MODE: '0',
+      };
+      delete env.START_EXECUTION_ID;
+      delete env.START_ATTEMPT;
+      const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
+      const run = (args) =>
+        spawnSync(process.execPath, [cli, ...args], {
+          cwd,
+          env,
+          encoding: 'utf8',
+        });
+      const launch = run([
+        '--isolated',
+        'ssh',
+        '--detached',
+        '--endpoint',
+        'user@127.0.0.1',
+        '--session',
+        'offline-ssh',
+        '--shell',
+        'sh',
+        '--',
+        'echo',
+        'hello',
+      ]);
+      assert.strictEqual(launch.status, 255, launch.stdout + launch.stderr);
+      assert.ok(
+        !launch.stdout.includes('Command started in detached SSH session')
+      );
+      const query = run(['--list', '--running', '--output-format', 'json']);
+      assert.strictEqual(query.status, 0, query.stderr);
+      assert.deepStrictEqual(JSON.parse(query.stdout).executions, []);
+      const result = run([
+        '--status',
+        'offline-ssh',
+        '--output-format',
+        'json',
+      ]);
+      assert.strictEqual(result.status, 0, result.stderr);
+      const record = JSON.parse(result.stdout);
+      assert.strictEqual(record.status, 'executed');
+      assert.strictEqual(record.exitCode, 255);
+    } finally {
+      rmSync(cwd, { force: true, recursive: true });
+    }
+  }
+);
 
 describe('Isolation Module', () => {
   describe('wrapCommandWithUser', () => {
-    const { wrapCommandWithUser } = require('../src/lib/isolation');
-
     it('should return command unchanged when user is null', () => {
       const command = 'echo hello';
       const result = wrapCommandWithUser(command, null);
@@ -211,12 +307,6 @@ describe('Isolation Module', () => {
 describe('Isolation Runner Error Handling', () => {
   // These tests verify error messages when backends are not available
 
-  const {
-    runInScreen,
-    runInTmux,
-    runInDocker,
-  } = require('../src/lib/isolation');
-
   describe('runInScreen', () => {
     it('should return informative error if screen is not installed', async () => {
       // Skip if screen is installed
@@ -278,7 +368,7 @@ describe('Isolation Runner Error Handling', () => {
       // Skip if the daemon is not running - the error will be about the daemon
       // instead of the missing image (Windows CI runners ship the docker CLI
       // without a running daemon).
-      if (!require('../src/lib/docker-utils').isDockerAvailable()) {
+      if (!isDockerAvailable()) {
         console.log('  Skipping: docker daemon not running');
         return;
       }
@@ -295,8 +385,6 @@ describe('Isolation Runner Error Handling', () => {
   });
 
   describe('runInSsh', () => {
-    const { runInSsh } = require('../src/lib/isolation');
-
     it('should return informative error if ssh is not installed', async () => {
       // Skip if ssh is installed
       if (isCommandAvailable('ssh')) {
@@ -332,13 +420,6 @@ describe('Isolation Runner Error Handling', () => {
 describe('Isolation Keep-Alive Behavior', () => {
   // Tests for the --keep-alive option behavior
   // These test the message output and options handling
-
-  const {
-    runInScreen,
-    runInTmux,
-    runInDocker,
-  } = require('../src/lib/isolation');
-  const { execSync } = require('child_process');
 
   describe('runInScreen keep-alive messages', () => {
     it('should include auto-exit message by default in detached mode', async () => {
@@ -459,7 +540,6 @@ describe('Isolation Keep-Alive Behavior', () => {
   describe('runInDocker keep-alive messages', () => {
     // Use the canRunLinuxDockerImages function from isolation module
     // to properly detect if Linux containers can run (handles Windows containers mode)
-    const { canRunLinuxDockerImages } = require('../src/lib/isolation');
 
     it('should include auto-exit message by default in detached mode', async () => {
       if (!canRunLinuxDockerImages()) {
@@ -526,13 +606,6 @@ describe('Isolation Keep-Alive Behavior', () => {
 describe('Isolation Runner with Available Backends', () => {
   // Integration-style tests that run if backends are available
   // These test actual execution in detached mode (quick and non-blocking)
-
-  const {
-    runInScreen,
-    runInTmux,
-    runIsolated,
-  } = require('../src/lib/isolation');
-  const { execSync } = require('child_process');
 
   // Screen integration tests moved to screen-integration.js
   // to keep file under the 1000-line limit.
@@ -700,8 +773,6 @@ describe('Shell option forwarding to isolation runners', () => {
   // These tests verify that the shell option is properly forwarded
   // through the call chain: cli.js -> runIsolated -> runInDocker/runInSsh
 
-  const { runInDocker, runInSsh } = require('../src/lib/isolation');
-
   describe('runInDocker shell option', () => {
     it('should accept shell option in options object', async () => {
       if (!canRunLinuxDockerImages()) {
@@ -758,8 +829,6 @@ describe('Shell option forwarding to isolation runners', () => {
 });
 
 describe('isInteractiveShellCommand (issue #84)', () => {
-  const { isInteractiveShellCommand } = require('../src/lib/isolation');
-
   it('should return true for "bash"', () => {
     assert.strictEqual(isInteractiveShellCommand('bash'), true);
   });
@@ -816,10 +885,6 @@ describe('isInteractiveShellCommand (issue #84)', () => {
 describe('isScreenRunFinished', () => {
   // `screen -dmS` can return before `screen -ls` lists the session; a failed
   // command then read as exit 0 (Rust CI run 39873000384).
-  const {
-    SCREEN_UNLISTED_GRACE_POLLS,
-    isScreenRunFinished,
-  } = require('../src/lib/screen-isolation');
 
   it('waits while the session is listed', () => {
     assert.strictEqual(isScreenRunFinished(true, true, 0), false);

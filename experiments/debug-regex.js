@@ -3,7 +3,7 @@
  * Debug script to understand regex generation
  */
 
-const { createRule, parseLinoContent } = require('../src/lib/substitution');
+import { createRule, parseLinoContent } from '../js/src/lib/substitution.js';
 
 // Test creating a simple rule
 const rule = createRule(

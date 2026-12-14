@@ -8,34 +8,31 @@
  */
 
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { describe, it, expect, afterEach } = require('bun:test');
-const { spawn, spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const { parseArgs } = require('../src/lib/args-parser');
-const {
+import './setup/private-snapshot-lock.js';
+import { describe, it, expect, afterEach } from 'bun:test';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { parseArgs } from '../src/lib/args-parser.js';
+import {
   EX_TEMPFAIL,
   acquireSnapshotLock,
   preflightSnapshot,
-} = require('../src/lib/docker-snapshot-safety');
-const {
+} from '../src/lib/docker-snapshot-safety.js';
+import {
   commitWithProgress,
   formatElapsed,
-} = require('../src/lib/docker-snapshot-resume');
-const { resumeExecution } = require('../src/lib/execution-resume');
-const {
-  chainImages,
-  cleanupExecution,
-} = require('../src/lib/execution-cleanup');
-const { SessionState } = require('../src/lib/session-probe');
-const {
+} from '../src/lib/docker-snapshot-resume.js';
+import { resumeExecution } from '../src/lib/execution-resume.js';
+import { chainImages, cleanupExecution } from '../src/lib/execution-cleanup.js';
+import { SessionState } from '../src/lib/session-probe.js';
+import {
   ExecutionRecord,
   ExecutionStatus,
   ExecutionStore,
-} = require('../src/lib/execution-store');
+} from '../src/lib/execution-store.js';
+import { reportResult } from '../src/lib/query-commands.js';
 
 const GiB = 1024 ** 3;
 const tempDirs = [];
@@ -56,7 +53,8 @@ afterEach(() => {
   }
 });
 
-const SAFETY = require.resolve('../src/lib/docker-snapshot-safety');
+const SAFETY = new URL('../src/lib/docker-snapshot-safety.js', import.meta.url)
+  .href;
 
 /** Hold the snapshot lock in another process for `holdMs`. */
 // A waiter polls for 1 s before it reads the holder's name, so tests that
@@ -67,8 +65,10 @@ async function holdLockElsewhere(lockPath, holder, holdMs) {
     process.execPath,
     [
       '-e',
-      `const lock = require(${JSON.stringify(SAFETY)}).acquireSnapshotLock({lockPath: ${JSON.stringify(lockPath)}, holder: ${JSON.stringify(holder)}});
-       require('fs').writeFileSync(${JSON.stringify(ready)}, '1');
+      `import { writeFileSync } from 'node:fs';
+       import { acquireSnapshotLock } from ${JSON.stringify(SAFETY)};
+       const lock = acquireSnapshotLock({lockPath: ${JSON.stringify(lockPath)}, holder: ${JSON.stringify(holder)}});
+       writeFileSync(${JSON.stringify(ready)}, '1');
        setTimeout(() => { lock.release(); process.exit(0); }, ${holdMs});`,
     ],
     { stdio: 'ignore' }
@@ -342,7 +342,7 @@ describe('issue #224 item 1: waiting for the snapshot lock', () => {
     expect(result.exitCode).toBe(75);
     expect(calls.some((args) => args[0] === 'commit')).toBe(false);
     expect(current().options.sessionName).toBe('box');
-    const { reportResult } = require('../src/lib/query-commands');
+
     const original = console.error;
     console.error = () => {};
     try {
@@ -651,7 +651,7 @@ describe('issue #224 item 4: $ --cleanup <execution>', () => {
     fs.chmodSync(docker, 0o755);
     const run = spawnSync(
       process.execPath,
-      [path.join(__dirname, '../src/bin/cli.js'), '--cleanup', 'box'],
+      [path.join(import.meta.dirname, '../src/bin/cli.js'), '--cleanup', 'box'],
       {
         encoding: 'utf8',
         env: {

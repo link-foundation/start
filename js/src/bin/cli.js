@@ -1,18 +1,17 @@
 #!/usr/bin/env bun
 
-const process = require('process');
-const os = require('os');
-const path = require('path');
-
-// Import modules
-const { processCommand } = require('../lib/substitution');
-const {
+import process from 'node:process';
+import os from 'node:os';
+import path from 'node:path';
+import { processCommand } from '../lib/substitution.js';
+import {
   parseArgs,
   hasIsolation,
   getEffectiveMode,
+  generateSessionName,
   generateUUID,
-} = require('../lib/args-parser');
-const {
+} from '../lib/args-parser.js';
+import {
   runIsolated,
   runAsIsolatedUser,
   getTimestamp,
@@ -23,26 +22,35 @@ const {
   getDefaultDockerImage,
   buildDockerRuntimeStatusLines,
   buildDockerRuntimeMetadata,
-} = require('../lib/isolation');
-const {
+} from '../lib/isolation.js';
+import {
   createIsolatedUser,
   deleteUser,
   hasSudoAccess,
   getCurrentUserGroups,
-} = require('../lib/user-manager');
-const { handleFailure } = require('../lib/failure-handler');
-const { ExecutionStore, ExecutionRecord } = require('../lib/execution-store');
-const { reconcileFinalizedRecord } = require('../lib/detached-finalize');
-const { dispatchQueryCommand, hasQueryMode } = require('../lib/query-commands');
-const { handleVersionGate } = require('../lib/version-gate');
-const { createNaturalLanguageRunner } = require('../lib/natural-language-cli');
-const { createStartBlock, createFinishBlock } = require('../lib/output-blocks');
-const { runWithBunSpawn, runWithNodeSpawn } = require('../lib/spawn-helpers');
-const { hasInteractiveTerminal } = require('../lib/interactive-terminal');
-const { resolveChildExitCode } = require('../lib/exit-reason');
-const { printUsage } = require('../lib/usage');
-const { buildDisplayCommand, getCommandName } = require('../lib/shell-utils');
-const launchIdentity = require('../lib/launch-identity');
+} from '../lib/user-manager.js';
+import { handleFailure } from '../lib/failure-handler.js';
+import { ExecutionStore, ExecutionRecord } from '../lib/execution-store.js';
+import { reconcileFinalizedRecord } from '../lib/detached-finalize.js';
+import { dispatchQueryCommand, hasQueryMode } from '../lib/query-commands.js';
+import { handleVersionGate } from '../lib/version-gate.js';
+import { createNaturalLanguageRunner } from '../lib/natural-language-cli.js';
+import { createStartBlock, createFinishBlock } from '../lib/output-blocks.js';
+import { runWithBunSpawn, runWithNodeSpawn } from '../lib/spawn-helpers.js';
+import { hasInteractiveTerminal } from '../lib/interactive-terminal.js';
+import { resolveChildExitCode } from '../lib/exit-reason.js';
+import { printUsage } from '../lib/usage.js';
+import { buildDisplayCommand, getCommandName } from '../lib/shell-utils.js';
+import * as launchIdentity from '../lib/launch-identity.js';
+import { requestText, runFormalAiCli } from '../lib/formal-ai-cli.js';
+import { resolveResourceOptions } from '../lib/docker-resource-options.js';
+import { runCommand } from '../lib/execution-control.js';
+import { markLaunch } from '../lib/launch-owner.js';
+import { markContainerRemoved } from '../lib/container-removal.js';
+import { failLaunchedPersistence } from '../lib/launch-persistence.js';
+import { getCommandStream, outputText } from '../lib/command-stream.js';
+
+// Import modules
 
 // A closed stdout/stderr pipe (`$ --version | head -1`) must neither crash
 // start nor replace the command's exit code: drop the failed output and keep
@@ -199,12 +207,9 @@ if (!isQueryMode && (!parsedCommand || parsedCommand.trim() === '')) {
 let command = parsedCommand;
 let substitutionResult = null;
 
-// Natural language mode routes the input to the agents instead of the shell,
-// so pattern recognition is disabled (the input is not a command).
-const naturalLanguage = createNaturalLanguageRunner(
-  wrapperOptions,
-  parsedArgs.rawCommand.join(' ')
-);
+// Natural language mode routes the input to the agents instead of the shell.
+const nlRequest = parsedArgs.rawCommand.join(' ');
+const naturalLanguage = createNaturalLanguageRunner(wrapperOptions, nlRequest);
 
 // A --use-formal-ai request bypasses shell execution and substitutions.
 const useFormalAi = wrapperOptions.useFormalAi;
@@ -252,24 +257,29 @@ async function finishCommand(exitCode) {
 
   // An explicit --session-id must not overwrite a tracked execution (#229).
   try {
+    const store = getExecutionStore();
+    const backend = wrapperOptions.isolated || 'direct';
     launch = launchIdentity.prepareLaunch(
-      getExecutionStore(),
+      store,
       wrapperOptions,
       sessionId,
-      createLogPath(wrapperOptions.isolated || 'direct', sessionId)
+      createLogPath(backend, sessionId)
     );
+    if (launch.nested) {
+      // Reusing a backend can put multiple levels on the same filesystem.
+      launch.logPath = createLogPath(backend, generateUUID());
+      launch.sharedStore = store?.get(sessionId)?.uuid === sessionId;
+    }
   } catch (error) {
     console.error(`Error: ${error.message}`);
     process.exit(1);
   }
 
-  // Mirror receipts alongside a --use-formal-ai run (that path bypasses the
-  // shell, so logging can complete while the request runs).
+  // Mirror receipts alongside the --use-formal-ai run that bypasses the shell.
   if (!launch.nested && useFormalAi) {
     naturalLanguage.startMirror();
   }
   if (useFormalAi) {
-    const { requestText, runFormalAiCli } = require('../lib/formal-ai-cli');
     const request = requestText(parsedArgs.rawCommand);
     const store = getExecutionStore();
     return finishCommand(
@@ -278,23 +288,15 @@ async function finishCommand(exitCode) {
   }
 
   // Natural language mode: the agents answer the task; the shell does not run.
-  const naturalLanguageExit = await naturalLanguage.runAsExecution(
-    launch.nested
-  );
-  if (naturalLanguageExit !== null) {
-    return finishCommand(naturalLanguageExit);
+  const agentExit = await naturalLanguage.runAsExecution(launch.nested);
+  if (agentExit !== null) {
+    return finishCommand(agentExit);
   }
 
   if (wrapperOptions.isolated === 'docker') {
-    const {
-      resolveResourceOptions,
-    } = require('../lib/docker-resource-options');
     Object.assign(
       wrapperOptions,
-      resolveResourceOptions(
-        wrapperOptions,
-        require('../lib/execution-control').runCommand
-      )
+      resolveResourceOptions(wrapperOptions, runCommand)
     );
   }
   if (hasIsolation(wrapperOptions) || wrapperOptions.user) {
@@ -333,6 +335,11 @@ async function runWithIsolation(
 ) {
   const environment = options.isolated;
   const mode = getEffectiveMode(options);
+  const terminalBackend = ['screen', 'tmux'].includes(environment);
+  const commandStreamLaunch =
+    useCommandStream &&
+    terminalBackend &&
+    (mode === 'detached' || !hasInteractiveTerminal());
   const startTime = getTimestamp();
   const startTimeMs = Date.now();
 
@@ -341,23 +348,17 @@ async function runWithIsolation(
     effectiveImage = getDefaultDockerImage();
   }
 
-  // Create log file path (an appended attempt keeps the execution's log)
   const logFilePath = launch.logPath;
 
-  // Get session name (will be generated by runIsolated if not provided)
   const sessionName =
-    options.session ||
-    `${environment || 'start'}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
+    options.session || generateSessionName(environment || 'start');
 
-  // Determine the shell
   const isWindows = process.platform === 'win32';
   const shell = isWindows ? 'powershell.exe' : process.env.SHELL || '/bin/sh';
 
-  // Collect isolation info lines for start block
   const extraLines = [];
-
-  // Handle --isolated-user option: create a new user with same permissions
-  let createdUser = null;
+  let isolatedUser = null;
+  let userWasCreated = false;
 
   if (options.user) {
     // Check for sudo access
@@ -384,7 +385,6 @@ async function runWithIsolation(
       );
     }
 
-    // Create the isolated user
     const userResult = createIsolatedUser(options.userName);
     if (!userResult.success) {
       console.error(
@@ -393,8 +393,10 @@ async function runWithIsolation(
       return finishCommand(1);
     }
 
-    createdUser = userResult.username;
-    extraLines.push(`[User Isolation] Created user: ${createdUser}`);
+    isolatedUser = userResult.username;
+    userWasCreated = !userResult.alreadyExists;
+    const operation = userWasCreated ? 'Created user' : 'Using existing user';
+    extraLines.push(`[User Isolation] ${operation}: ${isolatedUser}`);
     if (userResult.groups && userResult.groups.length > 0) {
       extraLines.push(
         `[User Isolation] User groups: ${userResult.groups.join(', ')}`
@@ -405,7 +407,6 @@ async function runWithIsolation(
     }
   }
 
-  // Add isolation info to extra lines (session name for reconnecting, see issue #67)
   if (environment) {
     extraLines.push(`[Isolation] Environment: ${environment}, Mode: ${mode}`);
     extraLines.push(`[Isolation] Session: ${sessionName}`);
@@ -420,16 +421,16 @@ async function runWithIsolation(
   if (options.endpoint) {
     extraLines.push(`[Isolation] Endpoint: ${options.endpoint}`);
   }
-  if (createdUser) {
-    extraLines.push(`[Isolation] User: ${createdUser} (isolated)`);
+  if (isolatedUser) {
+    extraLines.push(`[Isolation] User: ${isolatedUser} (isolated)`);
   }
-  if (useCommandStream) {
+  if (commandStreamLaunch) {
     extraLines.push('[Isolation] Using command-stream library');
   }
 
   // Create execution record for tracking with provided session ID
   let executionRecord = null;
-  const store = getExecutionStore();
+  const store = launch.sharedStore ? null : getExecutionStore();
   if (store) {
     executionRecord = new ExecutionRecord({
       uuid: sessionId, // Use the provided session ID
@@ -477,7 +478,7 @@ async function runWithIsolation(
   // Save initial execution record and set global reference for signal cleanup
   if (executionRecord && store) {
     currentExecutionRecord = executionRecord;
-    require('../lib/launch-owner').markLaunch(executionRecord);
+    markLaunch(executionRecord);
     try {
       launchIdentity.claimLaunch(store, executionRecord, launch);
     } catch (err) {
@@ -506,7 +507,7 @@ async function runWithIsolation(
     mode,
     sessionName,
     image: effectiveImage,
-    user: createdUser,
+    user: isolatedUser,
     startTime,
   });
 
@@ -526,20 +527,24 @@ async function runWithIsolation(
   );
 
   let result;
+  const cleanupInSession =
+    userWasCreated &&
+    terminalBackend &&
+    mode === 'detached' &&
+    !options.keepUser;
 
   if (environment) {
-    // Run in isolation environment (screen, tmux, docker, ssh)
-    // Note: Isolation environments currently use native spawn/execSync
-    // Future: Add command-stream support with raw() function for multiplexers
     result = await runIsolated(environment, cmd, {
       ...options,
+      useCommandStream,
       session: sessionName,
       sessionId,
       attemptNumber: launch.attemptNumber,
       image: effectiveImage,
       endpoint: options.endpoint,
       detached: mode === 'detached',
-      user: createdUser,
+      user: isolatedUser,
+      cleanupUser: cleanupInSession,
       keepAlive: options.keepAlive,
       autoRemoveDockerContainer: options.autoRemoveDockerContainer,
       alwaysCleanupContainer: options.alwaysCleanupContainer,
@@ -553,11 +558,11 @@ async function runWithIsolation(
       // into this record once the container is gone (issue #170.1).
       executionId: executionRecord ? executionRecord.uuid : null,
     });
-  } else if (createdUser) {
+  } else if (isolatedUser) {
     // Run directly as the created user (no isolation environment)
     result = await runAsIsolatedUser(
       launchIdentity.isolatedUserCommand(cmd, sessionId, launch),
-      createdUser
+      isolatedUser
     );
   } else {
     // This shouldn't happen in isolation mode, but handle gracefully
@@ -581,7 +586,7 @@ async function runWithIsolation(
     appendLogFile(logFilePath, createLogFooter(endTime, exitCode));
   }
 
-  // Update execution record: detached keeps "executing" (resolved at query time)
+  // A successfully detached launch remains executing until the backend finishes.
   if (executionRecord && store) {
     executionRecord.options.launchPending = false;
     if (result.diagnostics) {
@@ -591,12 +596,12 @@ async function runWithIsolation(
     if (result.containerId) {
       executionRecord.options.containerId = result.containerId;
     }
-    if (mode !== 'detached') {
+    if (mode !== 'detached' || !result.success) {
       executionRecord.complete(exitCode, result.timedOut);
     }
     if (result.containerRemoved) {
       // The cleanup policy removed the container (issue #225).
-      require('../lib/container-removal').markContainerRemoved(executionRecord);
+      markContainerRemoved(executionRecord);
     }
     try {
       store.save(
@@ -607,12 +612,7 @@ async function runWithIsolation(
     } catch (err) {
       if (environment === 'docker' && mode === 'detached' && result.success) {
         console.error(
-          require('../lib/launch-persistence').failLaunchedPersistence(
-            store,
-            executionRecord,
-            require('../lib/execution-control').runCommand,
-            err
-          )
+          failLaunchedPersistence(store, executionRecord, runCommand, err)
         );
         currentExecutionRecord = null;
         return finishCommand(1);
@@ -624,26 +624,26 @@ async function runWithIsolation(
     currentExecutionRecord = null;
   }
 
-  // Cleanup: delete the created user if we created one (unless --keep-user)
-  // This output goes to stdout but NOT inside the boxes - it's operational info
-  if (createdUser && !options.keepUser) {
-    console.log(`[User Isolation] Cleaning up user: ${createdUser}`);
-    const deleteResult = deleteUser(createdUser, { removeHome: true });
+  if (
+    userWasCreated &&
+    !options.keepUser &&
+    !(cleanupInSession && result.success)
+  ) {
+    console.log(`[User Isolation] Cleaning up user: ${isolatedUser}`);
+    const deleteResult = deleteUser(isolatedUser, { removeHome: true });
     if (deleteResult.success) {
       console.log('[User Isolation] User deleted successfully');
     } else {
       console.log(`[User Isolation] Warning: ${deleteResult.message}`);
     }
     console.log('');
-  } else if (createdUser && options.keepUser) {
+  } else if (userWasCreated && options.keepUser) {
     console.log(
-      `[User Isolation] Keeping user: ${createdUser} (use 'sudo userdel -r ${createdUser}' to delete)`
+      `[User Isolation] Keeping user: ${isolatedUser} (use 'sudo userdel -r ${isolatedUser}' to delete)`
     );
     console.log('');
   }
 
-  // Print finish block with isolation metadata repeated
-  // Add empty line before finish block for visual separation
   console.log('');
   const durationMs = Date.now() - startTimeMs;
   console.log(
@@ -810,7 +810,7 @@ async function runDirect(cmd, sessionId) {
   if (typeof Bun !== 'undefined') {
     await runWithBunSpawn(spawnOptions);
   } else {
-    runWithNodeSpawn(spawnOptions);
+    await runWithNodeSpawn(spawnOptions);
   }
 }
 
@@ -828,7 +828,7 @@ async function runDirectWithCommandStream(
   sessionId
 ) {
   // Lazy load command-stream
-  const { getCommandStream, outputText } = require('../lib/command-stream');
+
   const { $, raw } = await getCommandStream();
 
   // Get the command name (first word of the actual command to execute)

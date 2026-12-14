@@ -1,13 +1,15 @@
-const { spawn, spawnSync } = require('node:child_process');
-const { randomUUID } = require('node:crypto');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { setTimeout: delay } = require('node:timers/promises');
-const {
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import {
   shellQuote,
   createShellLogFooterSnippet,
-} = require('./isolation-log-utils');
+} from './isolation-log-utils.js';
+import { DEFAULT_APP_FOLDER, ExecutionStore } from './execution-store.js';
+import { userCleanupCommand } from './user-manager.js';
 
 const units = { ms: 1, s: 1000, m: 60000, h: 3600000, d: 86400000 };
 
@@ -84,13 +86,13 @@ function completionCommand({ executionId, attemptNumber = 1 }) {
   if (!executionId) {
     return ':';
   }
-  const { DEFAULT_APP_FOLDER } = require('./execution-store');
+
   const appFolder = path.resolve(
     process.env.START_APP_FOLDER || DEFAULT_APP_FOLDER
   );
   return `START_APP_FOLDER=${shellQuote(appFolder)} START_DISABLE_TRACKING=${shellQuote(process.env.START_DISABLE_TRACKING || '')} ${[
     process.execPath,
-    __filename,
+    import.meta.filename,
     executionId,
     attemptNumber,
   ]
@@ -125,6 +127,10 @@ function terminalCommand(backend, command, options, state) {
   const finish = options.detached
     ? `__start_command_exit=$code; ${createShellLogFooterSnippet()}; ${completionCommand(options)}; rm -f "$state/run" "$state/expired" "$state/finished" "$state/command-pid"; rmdir "$state/settled" "$state"`
     : 'printf "%s %s\\n" "$code" "$timed_out" > "$state/result"';
+  const cleanup =
+    options.cleanupUser && options.user
+      ? userCleanupCommand(options.user)
+      : ':';
   const commandArgs = [
     options.user ? 'sh' : options.terminalShell,
     '-c',
@@ -133,8 +139,9 @@ function terminalCommand(backend, command, options, state) {
     .map(shellQuote)
     .join(' ');
   const script = [
-    `state=$1; delay=${options.timeoutMs / 1000}; set -- ${commandArgs}`,
+    `state=$1; delay=${options.timeoutMs ? options.timeoutMs / 1000 : ''}; set -- ${commandArgs}`,
     "trap ':' INT",
+    'if [ -n "$delay" ]; then',
     '(',
     '  sleeper=',
     `  cancel='if [ -n "$sleeper" ]; then kill "$sleeper" 2>/dev/null; wait "$sleeper" 2>/dev/null; fi; exit 0'`,
@@ -151,13 +158,18 @@ function terminalCommand(backend, command, options, state) {
     '  wait "$sleeper" || exit 0',
     forceTerminalStop,
     ') & timer=$!',
-    `START_TIMEOUT_SECONDS=$delay sh -c 'printf "%s\\n" "$$" > "$1/command-pid"; shift; exec "$@"' start-command "$state" "$@"`,
+    'export START_TIMEOUT_SECONDS=$delay',
+    'fi',
+    `sh -c 'printf "%s\\n" "$$" > "$1/command-pid"; shift; exec "$@"' start-command "$state" "$@"`,
     'code=$?',
     ': > "$state/finished"; mkdir "$state/settled" 2>/dev/null',
+    'if [ -n "$delay" ]; then',
     'kill "$timer" 2>/dev/null',
     'wait "$timer" 2>/dev/null',
+    'fi',
     'timed_out=false',
     'if [ -f "$state/expired" ]; then timed_out=true; fi',
+    cleanup,
     finish,
     ...(options.detached && options.keepAlive
       ? ['if [ "$timed_out" = false ]; then exec "$1"; fi']
@@ -169,7 +181,7 @@ function terminalCommand(backend, command, options, state) {
   return ['sh', scriptPath, state].map(shellQuote).join(' ');
 }
 
-async function runTimedTerminal(backend, command, options, run) {
+async function runTerminalSupervisor(backend, command, options, run) {
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'start-deadline-'));
   let detached = false;
   try {
@@ -354,7 +366,7 @@ function finalizeTimedSession(executionId, attemptNumber, code, timedOut) {
   if (!Number.isInteger(exitCode) || exitCode < 0 || exitCode > 255) {
     return;
   }
-  const { ExecutionStore } = require('./execution-store');
+
   const store = new ExecutionStore({ appFolder: process.env.START_APP_FOLDER });
   const record = store.get(executionId);
   if (
@@ -367,14 +379,14 @@ function finalizeTimedSession(executionId, attemptNumber, code, timedOut) {
   store.save(record);
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   finalizeTimedSession(...process.argv.slice(2));
 }
 
-module.exports = {
+export {
   parseDeadline,
   deadlineScript,
   startAttachedDeadline,
-  runTimedTerminal,
+  runTerminalSupervisor,
   runTimedSsh,
 };

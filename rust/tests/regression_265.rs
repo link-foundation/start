@@ -75,15 +75,14 @@ fn rejects_missing_negative_fractional_and_textual_values() {
         vec!["--stop", UUID, "--stop-timeout", "-5"],
     ] {
         let error = parse_args(&args(&argv)).err().unwrap();
-        assert!(error.contains("requires a number of seconds"), "{}", error);
+        assert!(error.contains("requires a number of seconds"), "{argv:?}");
     }
     for value in ["1.5", "ten", "10s", ""] {
         let flag = format!("--stop-timeout={}", value);
         let error = parse_args(&args(&["--stop", UUID, &flag])).err().unwrap();
         assert!(
             error.contains("non-negative whole number of seconds"),
-            "{}",
-            error
+            "The error should reject {flag}"
         );
     }
 }
@@ -94,13 +93,12 @@ fn rejects_the_flag_outside_stop_and_docker_launches() {
         vec!["--stop-timeout", "30", "--", "ls"],
         vec!["-i", "screen", "--stop-timeout", "30", "--", "ls"],
         vec!["--terminate", UUID, "--stop-timeout", "30"],
+        vec!["--resume", UUID, "--stop-timeout", "30"],
     ] {
         let error = parse_args(&args(&argv)).err().unwrap();
         assert!(
             error.contains("only valid with --stop or when isolation stack includes docker"),
-            "{:?}: {}",
-            argv,
-            error
+            "The error should explain the invalid context for {argv:?}"
         );
     }
 }
@@ -577,18 +575,19 @@ fn docker_resume_reloads_environment_and_keeps_hardening() {
     let env_file = home.0.path().join("worker.env");
     std::fs::write(&env_file, "FROM_FILE=first-file\n").unwrap();
     let launched = home.cli_env(&[
-        "-i", "docker", "-d", "--keep-container", "--image", IMAGE, "--session", &name.0,
+        "--use-command-stream", "-i", "docker", "-d", "--keep-container", "--image", IMAGE, "--session", &name.0,
         "--hardened", "--cap-add", "CHOWN", "--pids-limit", "32", "--docker-user", "12345:12345",
         "--env", "FROM_HOST", "--env", "INLINE=one=draft", "--env", "PATH=/usr/bin:/bin",
         "--env", "start.test-with-dash=docker-compatible",
         "--env-file", env_file.to_str().unwrap(), "--",
         r#"test "$(id -u)" = 12345 && touch /tmp/probe && ! touch /probe && printf "%s:%s:%s\n" "$FROM_HOST" "$INLINE" "$FROM_FILE""#,
-    ], &[("FROM_HOST", "first-host")]);
+    ], &[("FROM_HOST", "first-host"), ("START_DEBUG", "1"), ("COMMAND_STREAM_TRACE", "false")]);
     assert!(
         launched.status.success(),
         "{}",
         String::from_utf8_lossy(&launched.stderr)
     );
+    assert!(String::from_utf8_lossy(&launched.stderr).contains("[command-stream] Launching docker"));
     assert_eq!(docker(&["wait", &name.0]).1, "0");
     assert!(docker(&["inspect", "-f", "{{json .Config.Env}}", &name.0])
         .1

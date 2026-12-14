@@ -15,18 +15,42 @@
  * whose CLI invocation is long gone, so it must never throw and never block.
  */
 
-const path = require('path');
-
-const {
+import path from 'node:path';
+import {
   SHELL_VARS,
   describeExitCode,
   normalizeDockerTimestamp,
-} = require('./docker-post-mortem');
-const { shellQuote } = require('./isolation-log-utils');
-const {
-  CGROUP_SHELL_VARS,
-  parseCgroupMemorySample,
-} = require('./cgroup-memory');
+} from './docker-post-mortem.js';
+import {
+  shellQuote,
+  FATAL_MARKER_TAIL_BYTES,
+  readLogTail,
+} from './isolation-log-utils.js';
+import { CGROUP_SHELL_VARS, parseCgroupMemorySample } from './cgroup-memory.js';
+import {
+  readAttemptLogTail,
+  appendLifecycle,
+  readAttemptActivity,
+} from './execution-attempt.js';
+import {
+  markContainerRemoved,
+  CONTAINER_REMOVED_ENV,
+} from './container-removal.js';
+import {
+  CGROUP_OOM_EXIT_REASON,
+  invalidatedMemoryEvidence,
+  isOomKillOfCommand,
+  isQuotedExitEvidence,
+  resolveExitReason,
+  resolveMemoryExhaustion,
+} from './exit-reason.js';
+import { fromLog, recentOomDelta, sourceOf } from './exit-evidence.js';
+import {
+  OOM_FLAG_BLIND_NOTE,
+  SELF_ABORT_EXIT_CODES,
+  STICKY_OOM_NOTE,
+} from './docker-cleanup.js';
+import { ExecutionStore } from './execution-store.js';
 
 /** Provenance markers for `endTime` (issue #170.2). */
 const END_TIME_SOURCE = {
@@ -167,12 +191,8 @@ function finalizeDetachedExecution(options = {}) {
     record.cgroupMemory = cgroupMemory;
   }
 
-  const { FATAL_MARKER_TAIL_BYTES } = require('./isolation-log-utils');
   const logTail = record.logPath
-    ? require('./execution-attempt').readAttemptLogTail(
-        record,
-        FATAL_MARKER_TAIL_BYTES
-      )
+    ? readAttemptLogTail(record, FATAL_MARKER_TAIL_BYTES)
     : null;
   record.options.exitEvidence = completionEvidence(
     logTail,
@@ -181,12 +201,7 @@ function finalizeDetachedExecution(options = {}) {
     options.cgroupMemory,
     options.finishedAt
   );
-  const exitReason =
-    resolveReason(record, logTail) ||
-    (finishedAt ? null : WATCHER_LOST_CONTAINER);
-  if (exitReason) {
-    record.exitReason = exitReason;
-  }
+  attachCompletionDiagnostics(record, logTail);
 
   const containerError = normalizeContainerError(options.containerError);
   if (containerError) {
@@ -195,13 +210,9 @@ function finalizeDetachedExecution(options = {}) {
   if (containerRemoved) {
     // The cleanup policy removed the container: say so, and keep its id as
     // history (issue #225).
-    require('./container-removal').markContainerRemoved(record);
+    markContainerRemoved(record);
   }
 
-  const {
-    appendLifecycle,
-    readAttemptActivity,
-  } = require('./execution-attempt');
   readAttemptActivity(record);
   try {
     store.save(record);
@@ -220,34 +231,51 @@ function finalizeDetachedExecution(options = {}) {
 }
 
 /**
- * Derive the `exitReason` hint from the same evidence `--status` would use.
- * Kept in a helper so a failure to read the log never aborts finalization.
+ * Derive exit diagnostics from the same evidence `--status` uses.
  * @param {Object} record - Execution record being finalized
  * @param {string|null} logTail - Attempt-scoped output
- * @returns {string|null} Reason hint, or null
  */
-function resolveReason(record, logTail) {
+function attachCompletionDiagnostics(record, logTail) {
+  const input = recordExitInput(record, logTail);
+  let exitReason;
   try {
-    const { resolveExitReason } = require('./exit-reason');
-    return resolveExitReason({
-      exitCode: record.exitCode,
-      logTail,
-      oomKilled: record.oomKilled,
-      cgroupMemory: record.cgroupMemory,
-      exitEvidence: record.options?.exitEvidence,
-      stopRequestedAt: record.options?.stopRequestedAt,
-      finishedAt:
-        record.endTimeSource === END_TIME_SOURCE.DOCKER_FINISHED_AT
-          ? record.endTime
-          : null,
-    });
+    exitReason = resolveExitReason(input);
+    const memory = resolveMemoryExhaustion(input);
+    if (memory) {
+      Object.assign(record, memory);
+    } else if (invalidatedMemoryEvidence(record, input)) {
+      delete record.memoryExhausted;
+      delete record.memoryExhaustedReason;
+    }
   } catch {
-    return null;
+    // Diagnostic hints are best effort.
+  }
+  if (exitReason || !input.finishedAt) {
+    record.exitReason = exitReason || WATCHER_LOST_CONTAINER;
+  } else if (
+    record.exitReason === CGROUP_OOM_EXIT_REASON ||
+    isQuotedExitEvidence(record.exitReason, logTail)
+  ) {
+    delete record.exitReason;
   }
 }
 
+function recordExitInput(record, logTail) {
+  return {
+    exitCode: record.exitCode,
+    logTail,
+    oomKilled: record.oomKilled,
+    cgroupMemory: record.cgroupMemory,
+    exitEvidence: record.options?.exitEvidence,
+    stopRequestedAt: record.options?.stopRequestedAt,
+    finishedAt:
+      record.endTimeSource === END_TIME_SOURCE.DOCKER_FINISHED_AT
+        ? record.endTime
+        : null,
+  };
+}
+
 function completionEvidence(logTail, code, oomKilled, sample, finishedAt) {
-  const { fromLog, recentOomDelta, sourceOf } = require('./exit-evidence');
   const logged = fromLog(logTail);
   return {
     daemonRestart: logged.daemonRestart,
@@ -269,12 +297,6 @@ function formatKeptReason({
   finishedAt,
   stopRequestedAt,
 }) {
-  const {
-    OOM_FLAG_BLIND_NOTE,
-    SELF_ABORT_EXIT_CODES,
-    STICKY_OOM_NOTE,
-  } = require('./docker-cleanup');
-  const { isOomKillOfCommand, resolveExitReason } = require('./exit-reason');
   const code = describeExitCode(exitCode).code;
   const input = {
     exitCode: code,
@@ -311,7 +333,7 @@ function formatKeptReason({
 
 function buildKeptReasonCommand(executionId, attemptNumber, quotedLogPath) {
   return (
-    `${shellQuote(process.execPath)} ${shellQuote(__filename)} --kept-reason ` +
+    `${shellQuote(process.execPath)} ${shellQuote(import.meta.filename)} --kept-reason ` +
     `${shellQuote(executionId || '')} ${shellQuote(attemptNumber || '')} ${quotedLogPath} ` +
     `"$${SHELL_VARS.exit}" "$${SHELL_VARS.oom}" "$${SHELL_VARS.finished}" "$${CGROUP_SHELL_VARS.sample}" 2>/dev/null`
   );
@@ -326,13 +348,8 @@ function printKeptReason([
   finishedAt,
   sample,
 ]) {
-  const {
-    FATAL_MARKER_TAIL_BYTES,
-    readLogTail,
-  } = require('./isolation-log-utils');
   let record;
   if (executionId && process.env.START_DISABLE_TRACKING !== 'true') {
-    const { ExecutionStore } = require('./execution-store');
     const folder = process.env.START_APP_FOLDER;
     const stored = new ExecutionStore(
       folder ? { appFolder: path.resolve(folder) } : {}
@@ -345,10 +362,7 @@ function printKeptReason([
     }
   }
   const logTail = record
-    ? require('./execution-attempt').readAttemptLogTail(
-        record,
-        FATAL_MARKER_TAIL_BYTES
-      )
+    ? readAttemptLogTail(record, FATAL_MARKER_TAIL_BYTES)
     : readLogTail(logPath, FATAL_MARKER_TAIL_BYTES);
   console.log(
     formatKeptReason({
@@ -442,10 +456,10 @@ function reconcileFinalizedRecord(store, record) {
  */
 function buildDetachedFinalizeSnippet(executionId, attemptNumber = null) {
   const v = SHELL_VARS;
-  const { CONTAINER_REMOVED_ENV } = require('./container-removal');
+
   return (
     `${CONTAINER_REMOVED_ENV}="$${v.removed}" START_INTERNAL_TIMED_OUT="$start_timed_out" ` +
-    `${shellQuote(process.execPath)} ${shellQuote(__filename)} ` +
+    `${shellQuote(process.execPath)} ${shellQuote(import.meta.filename)} ` +
     `${shellQuote(executionId)} "$${v.exit}" "$${v.oom}" ` +
     `"$${v.started}" "$${v.finished}" "$${v.error}" "$${v.running}" ` +
     `"$${CGROUP_SHELL_VARS.sample}"${attemptNumber === null ? '' : ` ${shellQuote(attemptNumber)}`} >/dev/null 2>&1 || true`
@@ -482,7 +496,6 @@ function main(argv) {
     return;
   }
   try {
-    const { ExecutionStore } = require('./execution-store');
     const store = new ExecutionStore(
       process.env.START_APP_FOLDER
         ? { appFolder: path.resolve(process.env.START_APP_FOLDER) }
@@ -500,19 +513,18 @@ function main(argv) {
       cgroupMemory,
       attemptNumber: attemptNumber || null,
       timedOut: process.env.START_INTERNAL_TIMED_OUT,
-      containerRemoved:
-        process.env[require('./container-removal').CONTAINER_REMOVED_ENV],
+      containerRemoved: process.env[CONTAINER_REMOVED_ENV],
     });
   } catch {
     // Deliberately silent: see the exit-0 contract above.
   }
 }
 
-if (require.main === module) {
+if (import.meta.main) {
   main(process.argv.slice(2));
 }
 
-module.exports = {
+export {
   END_TIME_SOURCE,
   WATCHER_LOST_CONTAINER,
   buildDetachedFinalizeSnippet,
@@ -520,5 +532,6 @@ module.exports = {
   finalizeDetachedExecution,
   formatKeptReason,
   main,
+  recordExitInput,
   reconcileFinalizedRecord,
 };

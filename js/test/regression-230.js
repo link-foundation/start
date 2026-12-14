@@ -3,27 +3,27 @@
  * START_ATTEMPT to the command it runs, so a supervisor can recognise its
  * own executions without parsing the start block.
  */
-const { describe, it, expect } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const {
+import { describe, it, expect } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
   buildExecutionEnv,
   buildExecutionEnvExport,
   executionEnvFromOptions,
   isNestedLaunchOf,
   prefixWithExecutionEnv,
-} = require('../src/lib/execution-env');
-const { buildDockerRuntimeArgs } = require('../src/lib/docker-runtime-args');
-const {
+} from '../src/lib/execution-env.js';
+import { buildDockerRuntimeArgs } from '../src/lib/docker-runtime-args.js';
+import {
   buildCommandHandoffArgs,
   writeExecutionEnvHandoff,
-} = require('../src/lib/docker-command-handoff');
-const { nextAttemptNumber } = require('../src/lib/execution-attempt');
-const { isolatedUserCommand } = require('../src/lib/launch-identity');
+} from '../src/lib/docker-command-handoff.js';
+import { nextAttemptNumber } from '../src/lib/execution-attempt.js';
+import { isolatedUserCommand } from '../src/lib/launch-identity.js';
 
-const CLI = path.join(__dirname, '../src/bin/cli.js');
+const CLI = path.join(import.meta.dirname, '../src/bin/cli.js');
 const UUID = '23000000-0000-4000-8000-000000000230';
 const PRINT =
   'echo "ID=$START_EXECUTION_ID S=$START_SESSION_NAME A=$START_ATTEMPT"';

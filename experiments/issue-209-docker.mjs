@@ -1,16 +1,14 @@
 /** Sequential probes, 128 MiB memory+swap, 32 PIDs, half a CPU, finite allocations. */
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-const require = createRequire(import.meta.url);
-const {
+import {
   collectExitEvidence,
   recentDockerOom,
-} = require('../js/src/lib/exit-evidence');
-const {
+} from '../js/src/lib/exit-evidence.js';
+import {
   resolveExitReason,
   resolveMemoryExhaustion,
-} = require('../js/src/lib/exit-reason');
+} from '../js/src/lib/exit-reason.js';
 const worker = readFileSync(
   new URL('./issue-209-worker.py', import.meta.url),
   'utf8'

@@ -1,8 +1,8 @@
 // Simulate what happens if screen session exits BEFORE first poll check
 // i.e. test the race condition where the session is gone before we even start polling
-const { execSync, spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
+import { execSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
 
 const sessionName = `screen-test-race-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
 const logFile = os.tmpdir() + `/screen-output-${sessionName}.log`;

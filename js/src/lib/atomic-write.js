@@ -1,7 +1,7 @@
 /** Keep the previous database intact when a write fails, including ENOSPC. */
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
 
 function atomicWrite(file, content) {
   const temporary = `${file}.${process.pid}.${crypto.randomUUID()}.tmp`;
@@ -31,4 +31,4 @@ function atomicWrite(file, content) {
   }
 }
 
-module.exports = { atomicWrite };
+export { atomicWrite };

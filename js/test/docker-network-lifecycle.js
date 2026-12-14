@@ -7,12 +7,12 @@
  * sequence. It must stay OFF unless START_DEBUG is explicitly set.
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const {
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import {
   debugLog,
   getDockerNetworks,
-} = require('../src/lib/docker-network-lifecycle');
+} from '../src/lib/docker-network-lifecycle.js';
 
 /** Capture everything written to console.error while `run` executes. */
 function captureStderr(run) {

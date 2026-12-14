@@ -2,12 +2,11 @@
  * Unit tests for execution-store.js
  */
 
-const { describe, it, expect, beforeEach, afterEach } = require('bun:test');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const {
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
@@ -16,7 +15,8 @@ const {
   LINO_DB_FILE,
   LINKS_DB_FILE,
   LOCK_FILE,
-} = require('../src/lib/execution-store');
+} from '../src/lib/execution-store.js';
+import { execFileSync } from 'node:child_process';
 
 // Use temp directory for tests
 const TEST_APP_FOLDER = path.join(
@@ -452,7 +452,10 @@ describe('ExecutionStore with lino-objects-codec', () => {
   it('reads a store written by lino-objects-codec 0.4.0 and rewrites it readable (#253)', () => {
     fs.mkdirSync(TEST_APP_FOLDER, { recursive: true });
     fs.copyFileSync(
-      path.join(__dirname, 'fixtures/executions-lino-objects-codec-0.4.0.lino'),
+      path.join(
+        import.meta.dirname,
+        'fixtures/executions-lino-objects-codec-0.4.0.lino'
+      ),
       path.join(TEST_APP_FOLDER, LINO_DB_FILE)
     );
     const uuid = '25300000-0000-4000-8000-000000000253';
@@ -476,7 +479,10 @@ describe('ExecutionStore with lino-objects-codec', () => {
     // rust/tests/regression_253.rs reads the same fixture
     fs.mkdirSync(TEST_APP_FOLDER, { recursive: true });
     fs.copyFileSync(
-      path.join(__dirname, 'fixtures/executions-lino-objects-codec-0.9.3.lino'),
+      path.join(
+        import.meta.dirname,
+        'fixtures/executions-lino-objects-codec-0.9.3.lino'
+      ),
       path.join(TEST_APP_FOLDER, LINO_DB_FILE)
     );
 
@@ -657,7 +663,6 @@ describe('ExecutionStore.execClink', () => {
       return; // /bin/sh stub is POSIX-only
     }
 
-    const { execFileSync } = require('child_process');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-clink-'));
     try {
       const argvFile = path.join(dir, 'argv');
@@ -674,11 +679,14 @@ describe('ExecutionStore.execClink', () => {
       fs.chmodSync(clinkPath, 0o755);
 
       const query = `() (("x.command: command it's fine"))`;
-      const modulePath = require.resolve('../src/lib/execution-store');
+      const modulePath = new URL(
+        '../src/lib/execution-store.js',
+        import.meta.url
+      ).href;
       // A child process is required: the runtime resolves PATH at startup, so
       // mutating process.env.PATH in-process does not affect command lookup.
       const script = `
-        const { ExecutionStore } = require(${JSON.stringify(modulePath)});
+        const { ExecutionStore } = (await import(${JSON.stringify(modulePath)}));
         const store = new ExecutionStore({ appFolder: ${JSON.stringify(dir)} });
         const result = store.execClink(${JSON.stringify(query)});
         process.stdout.write(JSON.stringify(result));

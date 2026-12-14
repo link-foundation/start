@@ -12,7 +12,7 @@
 #   1. Fetch the merge base (from `--base-ref`, default `origin/main`).
 #   2. Create a throw-away worktree under .git/.simulate-merge-XXXX.
 #   3. Merge the PR head into that worktree without committing.
-#   4. Run a verification command (default: `bash scripts/check-mjs-syntax.sh`).
+#   4. Run a verification command (default: `bun scripts/check-js-syntax.mjs`).
 #   5. Always clean up the worktree, even on failure.
 #
 # Inspired by the JS pipeline template
@@ -22,7 +22,7 @@
 # Usage:
 #   bash scripts/simulate-fresh-merge.sh
 #   bash scripts/simulate-fresh-merge.sh --base-ref origin/main \
-#       --check 'bash scripts/check-mjs-syntax.sh'
+#       --check 'bun scripts/check-js-syntax.mjs'
 #
 # Exit code 0 = merge clean and check passes; non-zero = merge conflict
 # or check failure.
@@ -30,7 +30,7 @@
 set -euo pipefail
 
 BASE_REF="origin/main"
-CHECK_CMD="bash scripts/check-mjs-syntax.sh"
+CHECK_CMD="bun scripts/check-js-syntax.mjs"
 
 while [ $# -gt 0 ]; do
   case "$1" in

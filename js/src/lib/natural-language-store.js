@@ -8,13 +8,13 @@
  * claimed by exactly one process and never overwritten.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { randomUUID } = require('crypto');
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
-const { slugifyRequest } = require('./natural-language-config');
+import { slugifyRequest } from './natural-language-config.js';
 
-const { renderAgentTranscript } = require('./natural-language-console');
+import { renderAgentTranscript } from './natural-language-console.js';
 
 // The indent applied to every line of a section's content, so a log reads as
 // a hierarchy of labels and indented content instead of one flat column.
@@ -254,7 +254,7 @@ function claimTaskDir(logDir, request) {
   }
 }
 
-module.exports = {
+export {
   agentLog,
   claimTaskDir,
   fileStamp,

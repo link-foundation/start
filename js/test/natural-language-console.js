@@ -8,14 +8,14 @@
  * behavior stay in the mode file.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { runNaturalLanguageMode } = require('../src/lib/natural-language-mode');
-const { HANDOFF_SEPARATOR_WIDTH } = require('../src/lib/output-blocks');
-const {
+import { runNaturalLanguageMode } from '../src/lib/natural-language-mode.js';
+import { HANDOFF_SEPARATOR_WIDTH } from '../src/lib/output-blocks.js';
+import {
   createRenderers,
   handoffSeparatorLines,
   noOutputLine,
@@ -28,7 +28,7 @@ const {
   toolCallLine,
   toolResultLines,
   flattenText,
-} = require('../src/lib/natural-language-console');
+} from '../src/lib/natural-language-console.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'nl-console-'));

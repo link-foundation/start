@@ -13,28 +13,27 @@
  *   (`128 + SIGKILL`) or unknown: the rule `isKilledExit()` applies since #178.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {
   CGROUP_OOM_EXIT_REASON,
   isOomKillOfCommand,
   resolveExitReason,
   resolveMemoryExhaustion,
-} = require('../src/lib/exit-reason');
-const {
+} from '../src/lib/exit-reason.js';
+import {
   attachExitReason,
   attachMemoryExhaustion,
-} = require('../src/lib/status-formatter');
-const { finalizeDetachedExecution } = require('../src/lib/detached-finalize');
-const { buildAttachedDockerKeptMessage } = require('../src/lib/docker-cleanup');
-const {
+} from '../src/lib/status-formatter.js';
+import { finalizeDetachedExecution } from '../src/lib/detached-finalize.js';
+import { buildAttachedDockerKeptMessage } from '../src/lib/docker-cleanup.js';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
-} = require('../src/lib/execution-store');
+} from '../src/lib/execution-store.js';
 
 const OOM_REASON = 'Docker reported State.OOMKilled=true';
 

@@ -12,37 +12,36 @@
  */
 
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { describe, it, expect, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const {
+import './setup/private-snapshot-lock.js';
+import { describe, it, expect, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
-} = require('../src/lib/execution-store');
-const {
+} from '../src/lib/execution-store.js';
+import {
   buildDetachedDockerCompletionScript,
   DOCKER_CONTAINER_CLEANUP_POLICY,
   getDockerContainerCleanupPolicy,
-} = require('../src/lib/docker-cleanup');
-const {
+} from '../src/lib/docker-cleanup.js';
+import {
   buildResourceLimitsStatusLine,
   formatDockerBytes,
   formatDockerCpus,
   normalizeResourceLimits,
   parseDockerResourceLimits,
   readDockerResourceLimits,
-} = require('../src/lib/docker-resource-limits');
-const {
+} from '../src/lib/docker-resource-limits.js';
+import {
   buildDockerRuntimeArgs,
   buildDockerRuntimeMetadata,
   buildDockerRuntimeStatusLines,
-} = require('../src/lib/isolation');
-const {
+} from '../src/lib/isolation.js';
+import {
   RECOVERY_ATTEMPT_ENV,
   RECOVERY_MARKER_PATH,
   RECOVERY_SELECTOR,
@@ -50,19 +49,19 @@ const {
   formatRecoverySeparator,
   isKilledExit,
   recoverKilledExecution,
-} = require('../src/lib/execution-recovery');
-const {
+} from '../src/lib/execution-recovery.js';
+import {
   ResumeMode,
   buildResumePlan,
   resumeExecution,
-} = require('../src/lib/execution-resume');
-const {
+} from '../src/lib/execution-resume.js';
+import {
   ControlAction,
   controlExecution,
   runCommand,
-} = require('../src/lib/execution-control');
-const { SessionState } = require('../src/lib/session-probe');
-const { parseArgs } = require('../src/lib/args-parser');
+} from '../src/lib/execution-control.js';
+import { SessionState } from '../src/lib/session-probe.js';
+import { parseArgs } from '../src/lib/args-parser.js';
 
 const tempDirs = [];
 

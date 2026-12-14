@@ -3,8 +3,8 @@
  * Isolation stacking feature for issue #77
  */
 
-const { describe, it, expect } = require('bun:test');
-const {
+import { describe, it, expect } from 'bun:test';
+import {
   parseSequence,
   formatSequence,
   shiftSequence,
@@ -13,7 +13,7 @@ const {
   getValueAtLevel,
   formatIsolationChain,
   buildNextLevelOptions,
-} = require('../src/lib/sequence-parser');
+} from '../src/lib/sequence-parser.js';
 
 describe('Sequence Parser', () => {
   describe('parseSequence', () => {
@@ -62,6 +62,17 @@ describe('Sequence Parser', () => {
         'docker',
       ]);
     });
+
+    it('parses a flat Links Notation group with quoted references', () => {
+      expect(
+        parseSequence('(_ "registry.example:5000/image:tag" "two words")')
+      ).toEqual([null, 'registry.example:5000/image:tag', 'two words']);
+    });
+
+    it('rejects nested groups and extra top-level links', () => {
+      expect(parseSequence('(screen (ssh docker))')).toEqual([]);
+      expect(parseSequence('(screen)\n(docker)')).toEqual([]);
+    });
   });
 
   describe('formatSequence', () => {
@@ -75,6 +86,11 @@ describe('Sequence Parser', () => {
       expect(formatSequence([null, 'ssh', null, 'docker'])).toBe(
         '_ ssh _ docker'
       );
+    });
+
+    it('preserves references that contain spaces when formatting a sequence', () => {
+      const values = [null, 'two words', 'registry.example/image:tag'];
+      expect(parseSequence(formatSequence(values))).toEqual(values);
     });
 
     it('should handle empty array', () => {

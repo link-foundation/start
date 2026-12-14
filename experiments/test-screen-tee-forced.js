@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Experiment for Issue #96: Force the tee fallback path on modern screen
  * to reproduce the issue seen on macOS with screen 4.00.03
@@ -7,10 +7,12 @@
  * forcing the tee fallback code path.
  */
 
-const { execSync, spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
+import { execSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import * as screenIsolation from '../js/src/lib/screen-isolation.js';
+import * as isolation from '../js/src/lib/isolation.js';
 
 function sleep(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -18,10 +20,6 @@ function sleep(ms) {
 
 async function main() {
   console.log('=== Force Tee Fallback Path Test ===\n');
-
-  // Test with the actual screen-isolation module by requiring and testing directly
-  const screenIsolation = require('../js/src/lib/screen-isolation');
-  const isolation = require('../js/src/lib/isolation');
 
   // Force tee fallback by resetting cache and mocking
   screenIsolation.resetScreenVersionCache();

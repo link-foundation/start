@@ -5,27 +5,21 @@
  * (formerly called "status spine" format)
  */
 
-const { describe, it, expect } = require('bun:test');
-
-const {
+import { describe, it, expect } from 'bun:test';
+import {
   createSpineGuardedNote,
   isSpineLine,
   isCommandLine,
-} = require('../src/lib/spine-sink');
-
-const {
+} from '../src/lib/spine-sink.js';
+import {
   // Timeline format exports (new names)
   TIMELINE_MARKER,
   HANDOFF_SEPARATOR_WIDTH,
   createTimelineLine,
   createEmptyTimelineLine,
-
-  // Deprecated aliases (for backward compatibility)
   SPINE,
   createSpineLine,
   createEmptySpineLine,
-
-  // Common exports
   SUCCESS_MARKER,
   FAILURE_MARKER,
   createCommandLine,
@@ -35,21 +29,15 @@ const {
   createHandoffSeparatorLine,
   parseIsolationMetadata,
   generateIsolationLines,
-
-  // Virtual command API
   createVirtualCommandBlock,
   createVirtualCommandResult,
   createTimelineSeparator,
-
-  // Main block functions
   createStartBlock,
   createFinishBlock,
   formatDuration,
-
-  // Links notation utilities
   escapeForLinksNotation,
   formatAsNestedLinksNotation,
-} = require('../src/lib/output-blocks');
+} from '../src/lib/output-blocks.js';
 
 describe('output-blocks module', () => {
   describe('timeline format constants', () => {

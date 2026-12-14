@@ -1,5 +1,8 @@
-const { describe, it, expect } = require('bun:test');
-const { parseArgs } = require('../src/lib/args-parser');
+import { describe, it, expect } from 'bun:test';
+import { parseArgs } from '../src/lib/args-parser.js';
+import { resolveResourceOptions } from '../src/lib/docker-resource-options.js';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
+import { splitShellWords } from '../src/lib/shell-utils.js';
 
 describe('issue #190: launch resource options', () => {
   it('recognizes resource flags and rejects invalid input before launch', () => {
@@ -33,9 +36,6 @@ describe('issue #190: launch resource options', () => {
   });
 });
 
-const {
-  resolveResourceOptions,
-} = require('../src/lib/docker-resource-options');
 it('uses daemon capacity, draws each range once and disables extra swap by default', () => {
   let draws = 0;
   const calls = [];
@@ -89,7 +89,6 @@ it('rejects swap below memory and daemon capacity failures', () => {
 });
 
 it('forwards raw resource and penalty options through every remaining Docker level', () => {
-  const { buildNextLevelCommand } = require('../src/lib/command-builder');
   const options = parseArgs([
     '--isolated',
     'screen docker',
@@ -104,7 +103,7 @@ it('forwards raw resource and penalty options through every remaining Docker lev
     'work',
   ]).wrapperOptions;
   const command = buildNextLevelCommand(options, 'work');
-  const words = require('../src/lib/shell-utils').splitShellWords(command);
+  const words = splitShellWords(command);
   expect(words[words.indexOf('--memory') + 1]).toBe('70%-80%');
   expect(words[words.indexOf('--cpus') + 1]).toBe('50%');
   expect(command).toContain('--cpu-penalty-trigger-window 2000ms');

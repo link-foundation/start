@@ -5,12 +5,10 @@
 // Run: bun experiments/issue-211-rejected-push.mjs
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-const require = createRequire(resolve(import.meta.dir, '../js/package.json'));
-const { $ } = require('command-stream');
+const { $ } = await import(Bun.resolveSync('command-stream', resolve(import.meta.dir, '../js')));
 
 const dir = mkdtempSync(join(tmpdir(), 'issue-211-'));
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe' });

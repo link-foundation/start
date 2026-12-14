@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /** Regenerate executable Rust through meta-language, then compare the bytes. */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -33,7 +33,7 @@ for (const entry of config.generated) {
       `${entry.javascript} is not executable translation: ${JSON.stringify(carried)}`
     );
   }
-  const output = `// Generated from ${entry.javascript} by meta-language ${revision}.\n// Do not edit: run node scripts/generate-rust.mjs.\n${translated.code}`;
+  const output = `// Generated from ${entry.javascript} by meta-language ${revision}.\n// Do not edit: run bun scripts/generate-rust.mjs.\n${translated.code}`;
   const destination = resolve(root, entry.rust);
   if (process.argv.includes('--check')) {
     if (readFileSync(destination, 'utf8') !== output) {

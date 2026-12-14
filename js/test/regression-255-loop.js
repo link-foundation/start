@@ -4,17 +4,14 @@
  * (test/fixtures/formal-ai/receipts.json) plus synthetic failure scenarios.
  * Real tools run in temporary directories; nothing touches the network.
  */
-const { describe, it, expect, beforeAll, afterAll } = require('bun:test');
-const fs = require('fs');
-const path = require('path');
-const { resolveBounds, EXIT } = require('../src/lib/formal-ai-policy');
-const { createClient } = require('../src/lib/formal-ai-client');
-const { runFormalAiTask } = require('../src/lib/formal-ai');
-const {
-  createFakeServer,
-  receipts,
-} = require('./fixtures/formal-ai/replay.cjs');
-const {
+import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { resolveBounds, EXIT } from '../src/lib/formal-ai-policy.js';
+import { createClient } from '../src/lib/formal-ai-client.js';
+import { runFormalAiTask } from '../src/lib/formal-ai.js';
+import { createFakeServer, receipts } from './fixtures/formal-ai/replay.js';
+import {
   cleanup,
   fakeBin,
   populate,
@@ -22,7 +19,7 @@ const {
   sink,
   snapshot,
   tempDir,
-} = require('./fixtures/formal-ai/helpers.cjs');
+} from './fixtures/formal-ai/helpers.js';
 
 const { AbortController } = globalThis;
 const posix = process.platform !== 'win32';

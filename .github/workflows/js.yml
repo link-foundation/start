@@ -7,7 +7,7 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
   schedule:
-    # Keep weekly Rust dependency/CodeQL security checks behind the same gate.
+    # Run both weekly suites on the default branch.
     - cron: '0 6 * * 1'
   workflow_dispatch:
     inputs:
@@ -61,7 +61,7 @@ jobs:
     concurrency:
       group: check-${{ github.workflow }}-${{ github.ref }}-syntax-check
       cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
-    name: Syntax Pre-Check (.mjs)
+    name: JavaScript Syntax Pre-Check
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
@@ -70,13 +70,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: '26.x'
+          bun-version: '1.x'
 
-      - name: Run syntax check on all .mjs files
-        run: bash scripts/check-mjs-syntax.sh
+      - name: Check JavaScript syntax
+        run: bun scripts/check-js-syntax.mjs
+
+      - name: Verify historical test log attribution
+        run: bun test experiments/issue-289/closed-work-audit.test.mjs
 
       - name: Simulate merge with main (PRs only)
         if: github.event_name == 'pull_request'
@@ -106,10 +109,10 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: '26.x'
+          bun-version: '1.x'
 
       - name: Detect changes
         id: changes
@@ -117,7 +120,7 @@ jobs:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/detect-code-changes.mjs
+        run: bun scripts/detect-code-changes.mjs
 
   # === VERSION CHANGE CHECK ===
   # Prohibit manual version changes in package.json - versions should only be changed by CI/CD
@@ -189,7 +192,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: js
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Check for changesets
         env:
@@ -205,7 +208,7 @@ jobs:
           fi
 
           # Run changeset validation script
-          node scripts/validate-changeset.mjs
+          bun scripts/validate-changeset.mjs
 
   # === LINT AND FORMAT CHECK ===
   lint:
@@ -229,7 +232,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: js
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Run ESLint
         working-directory: js
@@ -251,7 +254,7 @@ jobs:
         run: bun run format:check:scripts
 
       - name: Check file size limit
-        run: node scripts/check-file-size.mjs
+        run: bun scripts/check-file-size.mjs
 
   # === TEST ===
   test:
@@ -311,7 +314,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: js
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Prepare Docker integration images (Linux)
         if: runner.os == 'Linux'
@@ -326,7 +329,7 @@ jobs:
 
       - name: Verify Docker memory reservation launch and resumes (Linux)
         if: runner.os == 'Linux'
-        run: bun experiments/issue-236/docker-smoke.cjs js
+        run: bun experiments/issue-236/docker-smoke.mjs js
 
       - name: Verify Docker cgroup sampler polling (Linux)
         if: runner.os == 'Linux'
@@ -363,7 +366,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p issue-244-evidence
-          bun experiments/issue-244-tini-exit-evidence.js 2>&1 | tee issue-244-evidence/tini-exit-evidence.txt
+          bun experiments/issue-244-tini-exit-evidence.mjs 2>&1 | tee issue-244-evidence/tini-exit-evidence.txt
 
       - name: Preserve --init exit evidence (Linux)
         if: ${{ !cancelled() && runner.os == 'Linux' }}
@@ -375,7 +378,23 @@ jobs:
 
       - name: Check documented examples (JavaScript)
         if: runner.os == 'Linux'
-        run: bun scripts/check-doc-examples.mjs --implementation js
+        run: |
+          bun scripts/check-doc-examples.mjs --implementation js \
+            --docker-resource-controls --isolation-lifecycle --named-screen-status \
+            --execution-controls --docker-runtime
+          bun experiments/issue-289/upstream-reproductions.mjs stacked-screen
+          bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-docker
+          bun experiments/issue-289/upstream-reproductions.mjs stacked-screen-nine
+
+      - name: Verify the isolated-user lifecycle (Linux)
+        if: runner.os == 'Linux'
+        run: sudo -n bash experiments/issue-289/isolated-user-screen-fixture.sh "$(command -v bun)" js/src/bin/cli.js
+
+      - name: Verify the memory limit on automatic OOM recovery (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bun test ./experiments/issue-289/docker-oom-recovery.test.mjs
+          bun experiments/issue-289/docker-oom-recovery.mjs js
 
       # Test both execution modes (default and command-stream)
       - name: Test default execution mode
@@ -492,7 +511,7 @@ jobs:
 
       - name: Install dependencies
         working-directory: js
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Prepare Docker integration images
         run: |
@@ -507,13 +526,23 @@ jobs:
         # the previous `|| true` swallowed it (issue #158).
         run: |
           set -o pipefail
-          bun run test --coverage --coverage-reporter=text 2>&1 | tee coverage.txt
+          bun ../scripts/measure-js-coverage.mjs coverage/lcov.info 2>&1 | tee coverage.txt
 
       - name: Enforce coverage threshold
         # Runs even when tests failed above, so the report is still evaluated.
         if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
         working-directory: js
-        run: node ../scripts/check-js-coverage.mjs coverage.txt --threshold 45
+        run: bun ../scripts/check-js-coverage.mjs coverage/lcov.info --threshold 80
+
+      - name: Preserve JavaScript coverage reports
+        if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: javascript-line-coverage
+          path: |
+            js/coverage.txt
+            js/coverage/lcov.info
+          if-no-files-found: error
 
   # === RELEASE ===
   release:
@@ -572,16 +601,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node scripts/preflight-credentials.mjs \
+          bun scripts/preflight-credentials.mjs \
             --require gh-token \
             --require npm-oidc
 
       - name: Install dependencies
         working-directory: js
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Update npm for OIDC trusted publishing
-        run: node scripts/setup-npm.mjs
+        run: bun scripts/setup-npm.mjs
 
       - name: Check for changesets
         id: check_changesets
@@ -595,28 +624,28 @@ jobs:
         id: release_needed
         env:
           HAS_FRAGMENTS: ${{ steps.check_changesets.outputs.has_changesets }}
-        run: node scripts/check-release-needed.mjs --working-dir js --registry npm
+        run: bun scripts/check-release-needed.mjs --working-dir js --registry npm
 
       - name: Merge multiple changesets
         if: steps.check_changesets.outputs.has_changesets == 'true' && steps.check_changesets.outputs.changeset_count > 1
-        run: node scripts/merge-changesets.mjs --working-dir js
+        run: bun scripts/merge-changesets.mjs --working-dir js
 
       - name: Version packages and commit to main
         if: steps.check_changesets.outputs.has_changesets == 'true'
         id: version
-        run: node scripts/version-and-commit.mjs --mode changeset --working-dir js
+        run: bun scripts/version-and-commit.mjs --mode changeset --working-dir js
 
       - name: Publish to npm
         if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true' || steps.release_needed.outputs.skip_bump == 'true'
         id: publish
-        run: node scripts/publish-to-npm.mjs --should-pull --working-dir js
+        run: bun scripts/publish-to-npm.mjs --should-pull --working-dir js
 
       - name: Create GitHub Release
         if: steps.publish.outputs.published == 'true'
         env:
           RELEASE_VERSION: ${{ steps.publish.outputs.published_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/create-github-release.mjs --release-version "${RELEASE_VERSION}" --repository "${{ github.repository }}" --prefix "js-" --changelog-file "js/CHANGELOG.md" --badge-type "npm" --package-name "start-command"
+        run: bun scripts/create-github-release.mjs --release-version "${RELEASE_VERSION}" --repository "${{ github.repository }}" --prefix "js-" --changelog-file "js/CHANGELOG.md" --badge-type "npm" --package-name "start-command"
 
       - name: Verify release contains the npm badge (false-positive guard)
         if: steps.publish.outputs.published == 'true'
@@ -624,7 +653,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.publish.outputs.published_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node scripts/verify-release-badge.mjs \
+          bun scripts/verify-release-badge.mjs \
             --repository "${{ github.repository }}" \
             --tag "js-v${RELEASE_VERSION}" \
             --badge-type npm \
@@ -636,7 +665,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.publish.outputs.published_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/format-github-release.mjs --release-version "${RELEASE_VERSION}" --repository "${{ github.repository }}" --commit-sha "${{ github.sha }}" --prefix "js-"
+        run: bun scripts/format-github-release.mjs --release-version "${RELEASE_VERSION}" --repository "${{ github.repository }}" --commit-sha "${{ github.sha }}" --prefix "js-"
 
   # === MANUAL INSTANT RELEASE ===
   instant-release:
@@ -692,35 +721,35 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node scripts/preflight-credentials.mjs \
+          bun scripts/preflight-credentials.mjs \
             --require gh-token \
             --require npm-oidc
 
       - name: Install dependencies
         working-directory: js
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Update npm for OIDC trusted publishing
-        run: node scripts/setup-npm.mjs
+        run: bun scripts/setup-npm.mjs
 
       - name: Version packages and commit to main
         id: version
         env:
           BUMP_TYPE: ${{ github.event.inputs.bump_type }}
           DESCRIPTION: ${{ github.event.inputs.description }}
-        run: node scripts/version-and-commit.mjs --mode instant --bump-type "$BUMP_TYPE" --description "$DESCRIPTION" --working-dir js
+        run: bun scripts/version-and-commit.mjs --mode instant --bump-type "$BUMP_TYPE" --description "$DESCRIPTION" --working-dir js
 
       - name: Publish to npm
         if: steps.version.outputs.version_committed == 'true' || steps.version.outputs.already_released == 'true'
         id: publish
-        run: node scripts/publish-to-npm.mjs --working-dir js
+        run: bun scripts/publish-to-npm.mjs --working-dir js
 
       - name: Create GitHub Release
         if: steps.publish.outputs.published == 'true'
         env:
           RELEASE_VERSION: ${{ steps.publish.outputs.published_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/create-github-release.mjs --release-version "${RELEASE_VERSION}" --repository "${{ github.repository }}" --prefix "js-" --changelog-file "js/CHANGELOG.md" --badge-type "npm" --package-name "start-command"
+        run: bun scripts/create-github-release.mjs --release-version "${RELEASE_VERSION}" --repository "${{ github.repository }}" --prefix "js-" --changelog-file "js/CHANGELOG.md" --badge-type "npm" --package-name "start-command"
 
       - name: Verify release contains the npm badge (false-positive guard)
         if: steps.publish.outputs.published == 'true'
@@ -728,7 +757,7 @@ jobs:
           RELEASE_VERSION: ${{ steps.publish.outputs.published_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node scripts/verify-release-badge.mjs \
+          bun scripts/verify-release-badge.mjs \
             --repository "${{ github.repository }}" \
             --tag "js-v${RELEASE_VERSION}" \
             --badge-type npm \
@@ -740,7 +769,7 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.publish.outputs.published_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/format-github-release.mjs --release-version "${RELEASE_VERSION}" --repository "${{ github.repository }}" --commit-sha "${{ github.sha }}" --prefix "js-"
+        run: bun scripts/format-github-release.mjs --release-version "${RELEASE_VERSION}" --repository "${{ github.repository }}" --commit-sha "${{ github.sha }}" --prefix "js-"
 
   # === MANUAL CHANGESET PR ===
   changeset-pr:
@@ -777,16 +806,16 @@ jobs:
             exit 1
           fi
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
-          node-version: '26.x'
+          bun-version: '1.x'
 
       - name: Create changeset file
         env:
           BUMP_TYPE: ${{ github.event.inputs.bump_type }}
           DESCRIPTION: ${{ github.event.inputs.description }}
-        run: node scripts/create-manual-changeset.mjs --bump-type "$BUMP_TYPE" --description "$DESCRIPTION" --working-dir js
+        run: bun scripts/create-manual-changeset.mjs --bump-type "$BUMP_TYPE" --description "$DESCRIPTION" --working-dir js
 
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
@@ -816,9 +845,6 @@ jobs:
   # an open issue documents why it cannot move (issue #253). Pull requests are
   # gated; other events only report, so a release published after a merge
   # cannot block the release of main. Cargo.lock is checked in rust.yml.
-  # pipeline-status fails on any failed need, so this gate stays out of
-  # `--required`: release jobs wait for every required check, and a
-  # report-only run must never hold back a release.
   dependency-freshness:
     name: Dependency Freshness
     runs-on: ubuntu-26.04
@@ -830,13 +856,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26.x'
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: '1.x'
+      # The npm compatibility lockfile is also checked with its own solver.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26.x'
       - name: Check that every dependency is its latest release
         env:
           # Raises the GitHub API rate limit for release and issue lookups.
@@ -844,12 +871,12 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
         run: |
           if [ "$EVENT_NAME" = pull_request ]; then
-            node scripts/check-dependency-freshness.mjs --lockfiles
+            bun scripts/check-dependency-freshness.mjs --lockfiles
           else
-            node scripts/check-dependency-freshness.mjs --lockfiles --report
+            bun scripts/check-dependency-freshness.mjs --lockfiles --report
           fi
 
-  # Behavioral parity and generated Rust are checked before any Rust tooling.
+  # A pull request verifies shared behavior and translation before Rust starts.
   parity:
     name: Behavioral Parity and Translation
     runs-on: ubuntu-26.04
@@ -862,24 +889,39 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '26.x'
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - name: Check the JavaScript gate across every workflow
         run: bun scripts/check-javascript-first.mjs
       - name: Verify per-feature evidence and changes in both languages
         env:
           PARITY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: node scripts/check-feature-parity.mjs
+        run: bun scripts/check-feature-parity.mjs
       - name: Prepare pinned meta-language translation tooling
-        run: node scripts/setup-translation.mjs
+        run: bun scripts/setup-translation.mjs
       - name: Regenerate Rust and compare exact output
-        run: node scripts/generate-rust.mjs --check
+        run: bun scripts/generate-rust.mjs --check
+      - name: Install JavaScript dependencies for the shared contracts
+        working-directory: js
+        run: bun install --frozen-lockfile
       - name: Check shared JavaScript golden contracts
         run: bun test ./js/test/shared-golden.js ./js/test/javascript-first-ci.js
       - name: Verify local argument forwarding without compiling
-        run: node experiments/issue-197-argument-forwarding.mjs
+        run: bun experiments/issue-197-argument-forwarding.mjs
+
+  # Main runs Security independently. Pull requests include JavaScript
+  # dependency and CodeQL results in the gate for Rust.
+  security:
+    name: Security
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository] -- Use the same commit as the JavaScript suite.
+    concurrency:
+      group: check-${{ github.workflow }}-${{ github.ref }}-security
+      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+      security-events: write
 
   # === PIPELINE STATUS ===
   # Aggregates every job so a run cannot look green while a job failed or was
@@ -897,6 +939,7 @@ jobs:
       - coverage
       - parity
       - dependency-freshness
+      - security
       - release
       - instant-release
       - changeset-pr
@@ -908,19 +951,29 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
       - name: Check aggregate pipeline status
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           IS_MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
-        run: node scripts/check-stage-status.mjs --required syntax-check,lint,test,coverage,parity --release 'release:syntax-check,lint,test,coverage,parity'
+          IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+        run: >-
+          bun scripts/check-stage-status.mjs
+          --required syntax-check,lint,test,coverage,parity
+          --required-on-pr detect-changes,version-check,dependency-freshness,security
+          --required-on-js-change changeset-check
+          --release 'release:syntax-check,lint,test,coverage,parity'
 
-  # Same checkout SHA and event context; skipped/failed/cancelled JS never calls Rust.
+  # Pull requests and work branches receive Rust checks after JavaScript succeeds.
   rust-stage:
     name: Rust CI/CD
     needs: [pipeline-status]
-    if: ${{ !cancelled() && needs.pipeline-status.result == 'success' }}
+    if: >-
+      ${{ !cancelled() && (github.ref != 'refs/heads/main' || github.event_name == 'pull_request')
+          && needs.pipeline-status.result == 'success' }}
     uses: ./.github/workflows/rust.yml # zizmor: ignore[self-repository] -- Relative same-commit call is required and validated by our gate.
-    permissions:
+    permissions: &rust-permissions
       contents: write
       actions: read
       security-events: write
@@ -934,7 +987,19 @@ jobs:
     concurrency:
       group: check-rust-stage-${{ github.ref }}
       cancel-in-progress: false
-    with:
+    with: &rust-with
       release_mode: ${{ inputs.release_mode || 'instant' }}
       bump_type: ${{ inputs.bump_type || 'patch' }}
       description: ${{ inputs.description || '' }}
+
+  # Main starts both suites together. Each release still requires its own checks.
+  rust-main:
+    name: Rust CI/CD (main)
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+    uses: ./.github/workflows/rust.yml # zizmor: ignore[self-repository] -- Use the same commit as the JavaScript suite.
+    permissions: *rust-permissions
+    secrets: inherit # zizmor: ignore[secrets-inherit] -- See rust-stage above.
+    concurrency:
+      group: check-rust-main-${{ github.ref }}
+      cancel-in-progress: false
+    with: *rust-with

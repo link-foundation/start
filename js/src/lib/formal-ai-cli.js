@@ -7,15 +7,15 @@
  * The log stays local: this mode never creates issues or uploads logs.
  */
 
-const process = require('process');
-const { EXIT, resolveBounds } = require('./formal-ai-policy');
-const runtimeLib = require('./formal-ai-runtime');
-const { createClient } = require('./formal-ai-client');
-const { runFormalAiTask } = require('./formal-ai');
-const { ExecutionRecord } = require('./execution-store');
-const { createStartBlock, createFinishBlock } = require('./output-blocks');
-const { appendLogFile } = require('./isolation-log-utils');
-const launchIdentity = require('./launch-identity');
+import process from 'node:process';
+import { EXIT, resolveBounds } from './formal-ai-policy.js';
+import * as runtimeLib from './formal-ai-runtime.js';
+import { createClient } from './formal-ai-client.js';
+import { runFormalAiTask } from './formal-ai.js';
+import { ExecutionRecord } from './execution-store.js';
+import { createStartBlock, createFinishBlock } from './output-blocks.js';
+import { appendLogFile } from './isolation-log-utils.js';
+import * as launchIdentity from './launch-identity.js';
 
 const EVIDENCE_SCHEMA = 'start-formal-ai-evidence/1';
 const PREFIX = '[formal-ai]';
@@ -234,4 +234,4 @@ async function runFormalAiCli(options) {
   return outcome.exitCode;
 }
 
-module.exports = { EVIDENCE_SCHEMA, requestText, runFormalAiCli };
+export { EVIDENCE_SCHEMA, requestText, runFormalAiCli };

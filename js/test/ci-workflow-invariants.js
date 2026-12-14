@@ -11,13 +11,19 @@
  * The Rust suite mirrors these checks in `rust/tests/ci_workflow_invariants.rs`.
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { readdirSync, readFileSync } = require('fs');
-const { join, resolve } = require('path');
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
-const workflowDir = resolve(__dirname, '..', '..', '.github', 'workflows');
-const repoRoot = resolve(__dirname, '..', '..');
+const workflowDir = resolve(
+  import.meta.dirname,
+  '..',
+  '..',
+  '.github',
+  'workflows'
+);
+const repoRoot = resolve(import.meta.dirname, '..', '..');
 
 // Jobs that push commits, tags, releases or packages. They must share one
 // repository-wide concurrency group so two writers never run at once.
@@ -261,7 +267,9 @@ describe('CI workflow invariants', () => {
           );
           assert.strictEqual(
             cancel,
-            name === 'rust.yml' || job.name === 'rust-stage'
+            name === 'rust.yml' ||
+              job.name === 'rust-stage' ||
+              job.name === 'rust-main'
               ? 'false'
               : "${{ github.ref != 'refs/heads/main' }}",
             `${name}: checks must preserve main and the gated Rust stage`
@@ -274,7 +282,7 @@ describe('CI workflow invariants', () => {
   it('uses !cancelled() rather than always() outside the status job', () => {
     for (const name of workflows) {
       for (const job of parseJobs(readWorkflow(name))) {
-        if (job.name === 'pipeline-status' || job.name === 'rust-stage') {
+        if (job.name === 'pipeline-status') {
           continue;
         }
         assert.doesNotMatch(
@@ -297,7 +305,10 @@ describe('CI workflow invariants', () => {
         `${name}: pipeline-status must run even when jobs are cancelled`
       );
       for (const job of jobs) {
-        if (job.name === 'pipeline-status' || job.name === 'rust-stage') {
+        if (
+          job.name === 'pipeline-status' ||
+          jobKey(job.body, 'uses')?.startsWith('./.github/workflows/rust.yml')
+        ) {
           continue;
         }
         assert.match(
@@ -450,7 +461,11 @@ describe('CI workflow invariants', () => {
     assert.ok(parseJobs(security).some((job) => job.name === 'npm-audit'));
     assert.ok(parseJobs(rust).some((job) => job.name === 'cargo-audit'));
     assert.match(rust, /cargo audit/, 'cargo-audit job must run cargo audit');
-    assert.match(security, /npm audit/, 'npm-audit job must run npm audit');
+    assert.match(
+      security,
+      /bun audit/,
+      'JavaScript must audit the Bun lockfile'
+    );
   });
 
   it('lints the repository-level scripts/ directory', () => {
@@ -494,6 +509,16 @@ describe('CI workflow invariants', () => {
     );
   });
 
+  it('uses the same CodeQL analysis categories on pull requests and main', () => {
+    const security = readWorkflow('security.yml');
+    const codeql = parseJobs(security).find((job) => job.name === 'codeql');
+    assert.ok(codeql, 'security.yml has no codeql job');
+    assert.equal(
+      jobKey(codeql.body, 'category', 10),
+      '.github/workflows/security.yml:codeql/language:${{ matrix.language }}'
+    );
+  });
+
   it('fails a pull request whose Cargo.lock is out of date', () => {
     // A release bump that rewrote only Cargo.toml left Cargo.lock behind and
     // every later cargo run silently rewrote it (issue #234).
@@ -530,7 +555,12 @@ describe('CI workflow invariants', () => {
     );
     assert.ok(coverage, 'rust.yml has no coverage job');
     assert.match(coverage.body, /set -o pipefail/);
-    assert.match(coverage.body, /scripts\/check-rust-coverage\.mjs/);
+    assert.match(coverage.body, /cargo tarpaulin --engine llvm/);
+    assert.match(coverage.body, /--objects "\$PWD\/target\/debug\/start"/);
+    assert.match(
+      coverage.body,
+      /scripts\/check-rust-coverage\.mjs coverage\/tarpaulin\.log --threshold 80\b/
+    );
     assert.doesNotMatch(
       coverage.body,
       /grep -oP/,
@@ -551,7 +581,11 @@ describe('CI workflow invariants', () => {
       /grep -oP '\\d\+\\\.\\d\+\(\?=%\)'/,
       'the inline coverage grep never matched Bun output (issue #158)'
     );
-    assert.match(js, /scripts\/check-js-coverage\.mjs/);
+    assert.match(js, /scripts\/measure-js-coverage\.mjs coverage\/lcov\.info/);
+    assert.match(
+      js,
+      /scripts\/check-js-coverage\.mjs coverage\/lcov\.info --threshold 80/
+    );
     assert.doesNotMatch(
       js,
       /Could not determine coverage, skipping check/,

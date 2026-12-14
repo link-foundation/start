@@ -148,10 +148,7 @@ impl NaturalLanguageConfig {
                 .and_then(|value| execution_mode(&Value::String(value)))
                 .or_else(|| execution_mode(&file["executionMode"]))
                 .unwrap_or("sequential"),
-            target_env_declared: file
-                .get("targetEnv")
-                .cloned()
-                .unwrap_or(Value::Null),
+            target_env_declared: file.get("targetEnv").cloned().unwrap_or(Value::Null),
         }
     }
 
@@ -189,7 +186,10 @@ mod tests {
         assert_eq!(DEFAULT_TARGET_GRANT_ENV.len(), 1);
         assert_eq!(
             default_target_grant("formal-ai"),
-            vec![("FORMAL_AI_INSTALL_GRANT".to_string(), "workspace".to_string())]
+            vec![(
+                "FORMAL_AI_INSTALL_GRANT".to_string(),
+                "workspace".to_string()
+            )]
         );
         // qwen needs no environment variables (its tool permissions are granted
         // client-side) and an unknown target gets an empty environment.
@@ -239,7 +239,10 @@ mod tests {
         };
         assert_eq!(
             config.target_env_for("formal-ai"),
-            vec![("FORMAL_AI_INSTALL_GRANT".to_string(), "workspace".to_string())]
+            vec![(
+                "FORMAL_AI_INSTALL_GRANT".to_string(),
+                "workspace".to_string()
+            )]
         );
         assert!(config.target_env_for("qwen").is_empty());
     }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { Linter } from 'eslint';
 import { readdirSync, readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
@@ -13,6 +14,27 @@ const scriptsDir = join(
   dirname(fileURLToPath(import.meta.url)),
   '../../scripts'
 );
+const linter = new Linter();
+const commandSyntax = {
+  plugins: {
+    commands: {
+      rules: {
+        'tag-location': {
+          create(context) {
+            return {
+              TaggedTemplateExpression(node) {
+                if (node.tag.type === 'Identifier' && node.tag.name === '$') {
+                  context.report({ node, message: 'Command template' });
+                }
+              },
+            };
+          },
+        },
+      },
+    },
+  },
+  rules: { 'commands/tag-location': 'error' },
+};
 
 /**
  * Find `$` template calls whose exit code nobody looks at.
@@ -20,31 +42,31 @@ const scriptsDir = join(
  * @returns {string[]} offending lines, prefixed with their line number
  */
 export function findUncheckedCommands(source) {
-  const lines = source.split('\n');
+  const findings = linter.verify(source, commandSyntax, {
+    allowInlineConfig: false,
+  });
+  const lines = source.split(/\r?\n/);
   const offenders = [];
-  lines.forEach((line, index) => {
-    const trimmed = line.trim();
-    if (
-      !trimmed.includes('$`') ||
-      trimmed.startsWith('*') ||
-      trimmed.startsWith('//')
-    ) {
-      return;
+  for (const finding of findings) {
+    if (finding.fatal) {
+      throw new Error(finding.message);
     }
+    const index = finding.line - 1;
+    const line = lines[index];
     const previous = index > 0 ? lines[index - 1] : '';
     if (/\bchecked\(/.test(line) || /\bchecked\(\s*$/.test(previous)) {
-      return;
+      continue;
     }
     const assigned = `${previous}\n${line}`.match(
-      /(?:const|let)\s+(\w+)\s*=\s*(?:await\s+)?$|(?:const|let)\s+(\w+)\s*=\s*(?:await\s+)?\$`/m
+      /(?:const|let)\s+(\w+)\s*=\s*(?:await\s+)?$|(?:const|let)\s+(\w+)\s*=\s*(?:await\s+)?\$(?![\w$])/m
     );
     const name = assigned && (assigned[1] || assigned[2]);
     const rest = lines.slice(index + 1).join('\n');
     if (name && new RegExp(`\\b${name}\\.code\\b`).test(rest)) {
-      return;
+      continue;
     }
-    offenders.push(`${index + 1}: ${trimmed}`);
-  });
+    offenders.push(`${finding.line}: ${line.trim()}`);
+  }
   return offenders;
 }
 
@@ -76,6 +98,17 @@ describe('command exit codes in release scripts', () => {
       '// await $`ignored in a comment`',
     ].join('\n');
     expect(findUncheckedCommands(source)).toEqual([]);
+  });
+
+  it('distinguishes tagged commands from examples and regex templates', () => {
+    const source = [
+      'const pattern = new RegExp(`^ *${length}\\\\r?$`, "m");',
+      'const example = "await $`git status`";',
+      'await $ /* run the command */ `git status`;',
+    ].join('\n');
+    expect(findUncheckedCommands(source)).toEqual([
+      '3: await $ /* run the command */ `git status`;',
+    ]);
   });
 
   it('every command in scripts/*.mjs has its exit code checked', () => {

@@ -1,12 +1,12 @@
 // Issue #226: `$ --status` printed nested option values (launchOwner,
 // exitEvidence, resolvedLimits, resourceLimitSpecs) as "[object Object]".
-const { describe, it, expect } = require('bun:test');
-const { ExecutionRecord } = require('../src/lib/execution-store');
-const {
+import { describe, it, expect } from 'bun:test';
+import { ExecutionRecord } from '../src/lib/execution-store.js';
+import {
   formatRecordAsLinksNotation,
   formatRecordAsText,
   formatRecordList,
-} = require('../src/lib/status-formatter');
+} from '../src/lib/status-formatter.js';
 
 function recordWithNestedOptions() {
   return new ExecutionRecord({

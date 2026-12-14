@@ -5,7 +5,11 @@
  * including the recursive $ invocation for nested levels.
  */
 
-const { formatSequence } = require('./sequence-parser');
+import { formatSequence } from './sequence-parser.js';
+import { quoteShellArg } from './shell-utils.js';
+import { envNames, dockerSettingArgs } from './docker-runtime-args.js';
+
+const quote = (arg) => quoteShellArg(arg, 'posix');
 
 /**
  * Build command for next isolation level
@@ -27,30 +31,28 @@ function buildNextLevelCommand(options, command) {
 
   // Remaining isolation stack (skip first which is current level)
   const remainingStack = options.isolatedStack.slice(1);
-  parts.push(`--isolated "${remainingStack.join(' ')}"`);
+  parts.push(`--isolated ${quote(formatSequence(remainingStack))}`);
 
   // Shift option values and add if non-empty
   if (options.imageStack && options.imageStack.length > 1) {
     const remainingImages = options.imageStack.slice(1);
-    const imageStr = formatSequence(remainingImages);
-    if (imageStr && imageStr !== '_'.repeat(remainingImages.length)) {
-      parts.push(`--image "${imageStr}"`);
+    if (remainingImages.some(Boolean)) {
+      parts.push(`--image ${quote(formatSequence(remainingImages))}`);
     }
   }
 
   if (options.endpointStack && options.endpointStack.length > 1) {
     const remainingEndpoints = options.endpointStack.slice(1);
-    const endpointStr = formatSequence(remainingEndpoints);
-    if (endpointStr) {
-      parts.push(`--endpoint "${endpointStr}"`);
+    if (remainingEndpoints.some(Boolean)) {
+      parts.push(`--endpoint ${quote(formatSequence(remainingEndpoints))}`);
     }
   }
 
   if (options.sessionStack && options.sessionStack.length > 1) {
     const remainingSessions = options.sessionStack.slice(1);
-    const sessionStr = formatSequence(remainingSessions);
-    if (sessionStr && sessionStr !== '_'.repeat(remainingSessions.length)) {
-      parts.push(`--session "${sessionStr}"`);
+    if (remainingSessions.some(Boolean)) {
+      const sessionStr = formatSequence(remainingSessions, true);
+      parts.push(`--session ${quote(sessionStr)}`);
     }
   }
 
@@ -65,9 +67,7 @@ function buildNextLevelCommand(options, command) {
       ['onKillResumeMemory', '--on-kill-resume-memory'],
     ]) {
       if (options[key] !== null && options[key] !== undefined) {
-        parts.push(
-          `${flag} ${require('./shell-utils').quoteShellArg(String(options[key]))}`
-        );
+        parts.push(`${flag} ${quote(options[key])}`);
       }
     }
     if (options.cpuPenaltyConfig) {
@@ -94,32 +94,29 @@ function buildNextLevelCommand(options, command) {
       parts.push(`--on-kill-resume-delay ${options.onKillResumeDelay}`);
     }
     if (options.recoveryCommand) {
-      parts.push(
-        `--recovery-command ${require('./shell-utils').quoteShellArg(options.recoveryCommand)}`
-      );
+      parts.push(`--recovery-command ${quote(options.recoveryCommand)}`);
     }
     for (const volume of options.volumes || []) {
-      parts.push(`--volume "${volume}"`);
+      parts.push(`--volume ${quote(volume)}`);
     }
     for (const mount of options.mounts || []) {
-      parts.push(`--mount "${mount}"`);
+      parts.push(`--mount ${quote(mount)}`);
     }
-    const { envNames, dockerSettingArgs } = require('./docker-runtime-args');
-    const { quoteShellArg } = require('./shell-utils');
+
     for (const name of envNames(options.env)) {
-      parts.push(`--env ${quoteShellArg(name)}`);
+      parts.push(`--env ${quote(name)}`);
     }
     for (const arg of dockerSettingArgs(options, true)) {
-      parts.push(quoteShellArg(arg));
+      parts.push(quote(arg));
     }
     for (const label of options.labels || []) {
-      parts.push(`--label ${require('./shell-utils').quoteShellArg(label)}`);
+      parts.push(`--label ${quote(label)}`);
     }
     if (options.privileged) {
       parts.push('--privileged');
     }
-    if (options.init) {
-      parts.push('--init');
+    if (typeof options.init === 'boolean') {
+      parts.push(options.init ? '--init' : '--no-init');
     }
     if (options.stopTimeout !== null && options.stopTimeout !== undefined) {
       parts.push(`--stop-timeout ${options.stopTimeout}`);
@@ -127,11 +124,16 @@ function buildNextLevelCommand(options, command) {
   }
 
   // Pass through global flags
+  if (options.useCommandStream) {
+    parts.push('--use-command-stream');
+  }
   if (options.timeoutMs) {
     parts.push(`--timeout=${options.timeoutMs}ms`);
   }
   if (options.detached) {
     parts.push('--detached');
+  } else if (options.attached) {
+    parts.push('--attached');
   }
 
   if (options.keepAlive) {
@@ -161,9 +163,8 @@ function buildNextLevelCommand(options, command) {
     parts.push(`--shell ${options.shell}`);
   }
 
-  // Separator and command
-  parts.push('--');
-  parts.push(command);
+  // Pass the entire script as one argument so only the innermost shell runs it.
+  parts.push('--', quote(command));
 
   return parts.join(' ');
 }
@@ -211,7 +212,7 @@ function getCurrentValue(stack) {
   return null;
 }
 
-module.exports = {
+export {
   buildNextLevelCommand,
   escapeForShell,
   isLastLevel,

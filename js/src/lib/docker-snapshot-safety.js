@@ -1,8 +1,10 @@
 /** Serialize costly snapshot resumes and check every image-store filesystem. */
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { LockManager } = require('./store-lock');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { LockManager } from './store-lock.js';
+import { getDockerCommand } from './docker-cleanup.js';
+import { shellQuote } from './isolation-log-utils.js';
 
 const GiB = 1024 ** 3;
 const SNAPSHOT_RESERVE_BYTES = 10 * GiB;
@@ -226,7 +228,7 @@ function sleepSync(ms) {
  * @throws {Error} With `exitCode` 75 when the disk stays short
  */
 function preflightSnapshot(containerName, runner, options = {}) {
-  const docker = require('./docker-cleanup').getDockerCommand();
+  const docker = getDockerCommand();
   const { size, source } = measureWritableLayer(
     containerName,
     runner,
@@ -283,7 +285,6 @@ function snapshotImageCleanupSnippet(
   containerName,
   redirection = '>/dev/null 2>&1'
 ) {
-  const { shellQuote } = require('./isolation-log-utils');
   const name = shellQuote(containerName);
   const format = shellQuote(
     `{{index .Config.Labels "${SNAPSHOT_IMAGE_LABEL}"}}`
@@ -294,7 +295,7 @@ function snapshotImageCleanupSnippet(
   };
 }
 
-module.exports = {
+export {
   EX_TEMPFAIL,
   acquireSnapshotLock,
   containerdRoot,

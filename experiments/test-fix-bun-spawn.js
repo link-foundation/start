@@ -7,9 +7,9 @@
  * the event loop and stream completion on all platforms.
  */
 
-const os = require('os');
-const fs = require('fs');
-const path = require('path');
+import os from 'node:os';
+import fs from 'node:fs';
+import path from 'node:path';
 
 console.log('=== Test Fix: Bun.spawn for Direct Execution ===');
 console.log(`Platform: ${process.platform}`);

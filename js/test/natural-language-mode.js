@@ -1,14 +1,16 @@
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { HANDOFF_SEPARATOR_WIDTH } = require('../src/lib/output-blocks');
-const {
-  slugifyRequest,
+import { HANDOFF_SEPARATOR_WIDTH } from '../src/lib/output-blocks.js';
+import {
   promptFolderName,
   promptMarkdown,
   resolveTaskDir,
+} from '../src/lib/natural-language-store.js';
+import {
+  slugifyRequest,
   runNaturalLanguageMode,
   executeToolCall,
   parseToolCallArguments,
@@ -16,7 +18,7 @@ const {
   AGENT_TOOLS,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
-} = require('../src/lib/natural-language-mode');
+} from '../src/lib/natural-language-mode.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'nl-mode-'));

@@ -81,7 +81,7 @@ function createSpineGuardedNote(note, predicates = {}) {
   return guarded;
 }
 
-module.exports = {
+export {
   TIMELINE_MARKER,
   createSpineGuardedNote,
   isEmptyLine,

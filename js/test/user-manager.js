@@ -4,18 +4,19 @@
  * Tests user creation, group detection, and cleanup utilities
  */
 
-const { describe, it, mock, beforeEach } = require('node:test');
-const assert = require('assert');
-
-// We'll test the exported functions from user-manager
-const {
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import {
   getCurrentUser,
   getCurrentUserGroups,
   userExists,
   groupExists,
   generateIsolatedUsername,
   getUserInfo,
-} = require('../src/lib/user-manager');
+} from '../src/lib/user-manager.js';
+import { parseArgs } from '../src/lib/args-parser.js';
+
+// We'll test the exported functions from user-manager
 
 const isWindows = process.platform === 'win32';
 
@@ -185,8 +186,6 @@ describe('user-manager', () => {
 });
 
 describe('args-parser user isolation options', () => {
-  const { parseArgs } = require('../src/lib/args-parser');
-
   describe('--isolated-user option (user isolation)', () => {
     it('should parse --isolated-user flag', () => {
       const result = parseArgs(['--isolated-user', '--', 'npm', 'test']);

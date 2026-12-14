@@ -12,9 +12,9 @@
  * the built-in defaults.
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const KNOWN_TARGETS = Object.freeze(['formal-ai', 'qwen']);
 const DEFAULT_TARGETS = Object.freeze(['formal-ai', 'qwen']);
@@ -409,7 +409,7 @@ function targetEnvFor(target, config) {
   return parseTargetEnv(declared[target]);
 }
 
-module.exports = {
+export {
   KNOWN_TARGETS,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,

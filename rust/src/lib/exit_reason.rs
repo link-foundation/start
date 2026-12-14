@@ -16,9 +16,11 @@
 //! `exitCode` or `oomKilled`.
 
 use regex::Regex;
+use serde_json::Value;
+use std::sync::LazyLock;
 
 /// Fatal markers, most specific first. The first matching entry wins.
-const EXIT_REASON_MARKERS: [(&str, &str); 5] = [
+const EXIT_REASON_PATTERNS: [(&str, &str); 5] = [
     (
         "memory-exhaustion (v8-heap-limit)",
         r"(?i)FATAL ERROR:[^\r\n]*(?:Reached heap limit|JavaScript heap out of memory)",
@@ -40,6 +42,10 @@ const EXIT_REASON_MARKERS: [(&str, &str); 5] = [
         r"(?i)std::bad_alloc|Cannot allocate memory|memory allocation of \d+ bytes failed|Allocation failed - process out of memory|Array buffer allocation failed",
     ),
 ];
+static EXIT_REASON_MARKERS: LazyLock<[(&str, Regex); 5]> = LazyLock::new(|| {
+    EXIT_REASON_PATTERNS
+        .map(|(reason, pattern)| (reason, Regex::new(pattern).expect("valid exit marker")))
+});
 
 /// Exit codes above 128 encode the signal that killed the process.
 /// Only the signals that actually show up in command logs are named.
@@ -82,19 +88,48 @@ pub struct MemoryExhaustion {
     pub memory_exhausted_reason: String,
 }
 
-/// Extract the whole (trimmed, length-bounded) line containing byte `index`.
-fn extract_line_at(text: &str, index: usize) -> String {
-    let start = text[..index].rfind('\n').map(|i| i + 1).unwrap_or(0);
-    let end = text[index..]
-        .find('\n')
-        .map(|i| index + i)
-        .unwrap_or(text.len());
-    let line = text[start..end].trim();
+/// Recognize Codex and Claude stream envelopes that can quote tool output.
+fn is_tool_stream_line(line: &str) -> bool {
+    let line = line.trim();
+    if !line.starts_with('{') || !line.ends_with('}') {
+        return false;
+    }
+    let Ok(event) = serde_json::from_str::<Value>(line) else {
+        return false;
+    };
+    let payload = match event["type"].as_str() {
+        Some("item.started" | "item.updated" | "item.completed") => &event["item"],
+        Some("user" | "assistant") => &event["message"],
+        Some("stream_event") => &event["event"],
+        Some("tool_progress" | "tool_use_summary") => return true,
+        _ => return false,
+    };
+    payload.is_object() || payload.is_array()
+}
+
+fn bounded_marker_line(line: &str) -> String {
+    let line = line.trim();
     if line.chars().count() <= MAX_MARKER_LINE_LENGTH {
         return line.to_string();
     }
     let truncated: String = line.chars().take(MAX_MARKER_LINE_LENGTH).collect();
     format!("{}...", truncated)
+}
+
+/// Identify a persisted reason that can be traced to a quoted tool payload.
+pub(crate) fn is_quoted_exit_evidence(value: Option<&str>, text: Option<&str>) -> bool {
+    value.is_some_and(|value| {
+        is_tool_stream_line(value)
+            || text.is_some_and(|text| {
+                text.lines().any(|line| {
+                    is_tool_stream_line(line)
+                        && (bounded_marker_line(line) == value
+                            || EXIT_REASON_MARKERS.iter().any(|(reason, pattern)| {
+                                *reason == value && pattern.is_match(line)
+                            }))
+                })
+            })
+    })
 }
 
 /// Scan log text for the first accepted fatal marker, most specific first.
@@ -106,17 +141,18 @@ pub fn find_exit_reason_marker(
     if text.is_empty() {
         return None;
     }
-    for (reason, pattern) in EXIT_REASON_MARKERS {
+    for (reason, pattern) in EXIT_REASON_MARKERS.iter() {
         if !accept(reason) {
             continue;
         }
-        if let Ok(re) = Regex::new(pattern) {
-            if let Some(found) = re.find(text) {
-                return Some(ExitReasonMarker {
-                    reason: reason.to_string(),
-                    line: extract_line_at(text, found.start()),
-                });
-            }
+        if let Some(line) = text
+            .lines()
+            .find(|line| pattern.is_match(line) && !is_tool_stream_line(line))
+        {
+            return Some(ExitReasonMarker {
+                reason: reason.to_string(),
+                line: bounded_marker_line(line),
+            });
         }
     }
     None
@@ -148,12 +184,22 @@ pub fn resolve_memory_exhaustion(
     oom_killed: Option<bool>,
     oom_kills: Option<u64>,
 ) -> Option<MemoryExhaustion> {
+    resolve_memory_exhaustion_with_stop(exit_code, log_tail, oom_killed, oom_kills, (None, None))
+}
+
+fn resolve_memory_exhaustion_with_stop(
+    exit_code: Option<i32>,
+    log_tail: Option<&str>,
+    oom_killed: Option<bool>,
+    oom_kills: Option<u64>,
+    stop_times: (Option<&str>, Option<&str>),
+) -> Option<MemoryExhaustion> {
     match exit_code {
         Some(code) if code != 0 => {}
         _ => return None,
     }
     let (main_oom, daemon_restart) = crate::exit_evidence::from_log(log_tail);
-    if daemon_restart {
+    if daemon_restart || is_stopped_by_request(exit_code, stop_times, main_oom) {
         return None;
     }
     if let Some(marker) = detect_memory_marker(log_tail)
@@ -185,6 +231,42 @@ pub fn resolve_memory_exhaustion(
         });
     }
     None
+}
+
+pub(crate) fn attach_record_memory_exhaustion(
+    record: &mut crate::execution_store::ExecutionRecord,
+    log_tail: Option<&str>,
+) {
+    let stop_times = record_stop_times(record);
+    let memory = resolve_memory_exhaustion_with_stop(
+        record.exit_code,
+        log_tail,
+        record.oom_killed,
+        record.cgroup_memory.and_then(|sample| sample.oom_kills),
+        stop_times,
+    );
+    if let Some(memory) = memory {
+        record.memory_exhausted = Some(memory.memory_exhausted);
+        record.memory_exhausted_reason = Some(memory.memory_exhausted_reason);
+        return;
+    }
+
+    let saved = record.memory_exhausted_reason.as_deref();
+    if saved.is_some_and(|reason| {
+        reason.starts_with("Docker reported")
+            || reason.starts_with("cgroup memory.events")
+            || reason.starts_with("Exit-time evidence")
+    }) || is_quoted_exit_evidence(saved, log_tail)
+        || ((record.memory_exhausted == Some(true) || saved.is_some())
+            && is_stopped_by_request(
+                record.exit_code,
+                stop_times,
+                crate::exit_evidence::from_log(log_tail).0,
+            ))
+    {
+        record.memory_exhausted = None;
+        record.memory_exhausted_reason = None;
+    }
 }
 
 /// Reason reported when the container-wide OOM observation explains the exit.
@@ -299,9 +381,14 @@ pub fn resolve_record_exit_reason(
     record: &crate::execution_store::ExecutionRecord,
     log_tail: Option<&str>,
 ) -> Option<String> {
-    resolve_exit_reason_with_stop(
-        record.exit_code,
-        log_tail,
+    let (requested, finished) = record_stop_times(record);
+    resolve_exit_reason_with_stop(record.exit_code, log_tail, requested, finished)
+}
+
+fn record_stop_times(
+    record: &crate::execution_store::ExecutionRecord,
+) -> (Option<&str>, Option<&str>) {
+    (
         record
             .options
             .get("stopRequestedAt")
@@ -316,19 +403,13 @@ pub fn resolve_record_exit_reason(
     )
 }
 
-pub fn resolve_exit_reason_with_stop(
+fn is_stopped_by_request(
     exit_code: Option<i32>,
-    log_tail: Option<&str>,
-    stop_requested_at: Option<&str>,
-    finished_at: Option<&str>,
-) -> Option<String> {
-    let (main_oom, daemon_restart) = crate::exit_evidence::from_log(log_tail);
-    if daemon_restart {
-        return Some("killed (docker daemon restart)".into());
-    }
-    let signal = signal_name_for_exit_code(exit_code);
+    (stop_requested_at, finished_at): (Option<&str>, Option<&str>),
+    main_oom: bool,
+) -> bool {
     let timestamp = |value: &str| chrono::DateTime::parse_from_rfc3339(value).ok();
-    if matches!(signal.as_deref(), Some("SIGTERM" | "SIGKILL"))
+    matches!(exit_code, Some(137 | 143))
         && !(main_oom && exit_code == Some(137))
         && stop_requested_at
             .and_then(timestamp)
@@ -337,8 +418,25 @@ pub fn resolve_exit_reason_with_stop(
                     .and_then(timestamp)
                     .is_none_or(|finished| requested <= finished)
             })
-    {
+}
+
+pub fn resolve_exit_reason_with_stop(
+    exit_code: Option<i32>,
+    log_tail: Option<&str>,
+    stop_requested_at: Option<&str>,
+    finished_at: Option<&str>,
+) -> Option<String> {
+    let (main_oom, daemon_restart) = crate::exit_evidence::from_log(log_tail);
+    // Correlated container exits are weaker evidence than a recorded stop.
+    if daemon_restart && crate::exit_evidence::daemon_restart_source(log_tail) != Some("api") {
+        return Some("killed (docker daemon restart)".into());
+    }
+    let signal = signal_name_for_exit_code(exit_code);
+    if is_stopped_by_request(exit_code, (stop_requested_at, finished_at), main_oom) {
         return signal.map(|name| format!("stopped by request ({})", name));
+    }
+    if daemon_restart {
+        return Some("killed (docker daemon restart)".into());
     }
     if let Some(reason) =
         detect_exit_reason(log_tail).filter(|r| !r.contains("kernel-oom-killer") || main_oom)

@@ -1,7 +1,9 @@
 //! Docker launch flags, persisted without environment values.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::HashMap, process::Command};
+use std::{collections::HashMap, ffi::OsString, process::Command};
+
+pub(crate) const NESTED_DOCKER_ENV: &str = "START_NESTED_DOCKER_ENV";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -40,16 +42,57 @@ pub(crate) fn env_names(entries: &[String]) -> Vec<String> {
     names
 }
 
+fn environment_values(entries: &[String]) -> Vec<(String, Option<OsString>)> {
+    let inherited: HashMap<String, Option<String>> = std::env::var(NESTED_DOCKER_ENV)
+        .ok()
+        .and_then(|value| serde_json::from_str::<Vec<_>>(&value).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    env_names(entries)
+        .into_iter()
+        .map(|name| {
+            let value = entries
+                .iter()
+                .rev()
+                .find(|entry| env_name(entry) == name)
+                .and_then(|entry| {
+                    entry
+                        .split_once('=')
+                        .map(|(_, value)| OsString::from(value))
+                })
+                .or_else(|| {
+                    inherited.get(&name).map_or_else(
+                        || std::env::var_os(&name),
+                        |value| value.as_deref().map(OsString::from),
+                    )
+                });
+            (name, value)
+        })
+        .collect()
+}
+
 pub(crate) fn set_client_environment(command: &mut Command, entries: &[String]) {
-    for entry in entries {
-        if let Some((name, value)) = entry.split_once('=') {
+    command.env_remove(NESTED_DOCKER_ENV);
+    for (name, value) in environment_values(entries) {
+        if let Some(value) = value {
             command.env(name, value);
-        } else if let Some(value) = std::env::var_os(entry) {
-            command.env(entry, value);
         } else {
-            command.env_remove(entry);
+            command.env_remove(name);
         }
     }
+}
+
+/// Keep Docker variables separate from the shell and transport programs.
+pub(crate) fn nested_environment(entries: &[String]) -> Option<String> {
+    if entries.is_empty() {
+        return None;
+    }
+    let values: Vec<_> = environment_values(entries)
+        .into_iter()
+        .map(|(name, value)| (name, value.and_then(|value| value.into_string().ok())))
+        .collect();
+    serde_json::to_string(&values).ok()
 }
 
 impl DockerLaunchOptions {

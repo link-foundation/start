@@ -1,15 +1,16 @@
-const { it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const {
+import { it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
   initialState,
   accrue,
   observeBase,
   evaluate,
-} = require('../src/lib/cpu-penalty');
-const cpu = require('../src/lib/cpu-penalty-monitor');
+} from '../src/lib/cpu-penalty.js';
+import * as cpu from '../src/lib/cpu-penalty-monitor.js';
+import { fileURLToPath } from 'node:url';
 
 const penalized = (lastAt) => ({
   ...initialState(4, 0),
@@ -70,7 +71,9 @@ for (const mode of ['graceful', 'supervise']) {
       };
       let command = [
         process.execPath,
-        require.resolve('../src/lib/cpu-penalty-monitor'),
+        fileURLToPath(
+          new URL('../src/lib/cpu-penalty-monitor.js', import.meta.url)
+        ),
         '',
         'cpu-task',
         '1',
@@ -83,7 +86,10 @@ for (const mode of ['graceful', 'supervise']) {
       const result = spawnSync(
         'python3',
         [
-          path.resolve(__dirname, '../../experiments/issue-218-monitor.py'),
+          path.resolve(
+            import.meta.dirname,
+            '../../experiments/issue-218-monitor.py'
+          ),
           mode,
           logPath,
           ...command,

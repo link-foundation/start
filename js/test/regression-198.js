@@ -1,18 +1,18 @@
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { resumeExecution } = require('../src/lib/execution-resume');
-const { recoverKilledExecution } = require('../src/lib/execution-recovery');
-const { SessionState } = require('../src/lib/session-probe');
-const {
+import './setup/private-snapshot-lock.js';
+import { test } from 'bun:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { resumeExecution } from '../src/lib/execution-resume.js';
+import { recoverKilledExecution } from '../src/lib/execution-recovery.js';
+import { SessionState } from '../src/lib/session-probe.js';
+import {
   buildDetachedDockerCompletionScript,
   DOCKER_CONTAINER_CLEANUP_POLICY,
-} = require('../src/lib/docker-cleanup');
+} from '../src/lib/docker-cleanup.js';
 
 function fixture(options = {}) {
   let current = {

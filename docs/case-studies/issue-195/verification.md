@@ -32,8 +32,8 @@ cd js && bun run check && bun run test
 cd ../rust && cargo fmt --check && cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-targets --all-features
 cargo test --doc --all-features
-cd .. && node scripts/check-test-parity.mjs
-node scripts/check-doc-examples.mjs --implementation all
+cd .. && bun scripts/check-test-parity.mjs
+bun scripts/check-doc-examples.mjs --implementation all
 python3 experiments/issue-195-docker-smoke.py
 python3 experiments/issue-195-verify-evidence.py
 # Requires a Docker daemon with working memory/CPU controllers:

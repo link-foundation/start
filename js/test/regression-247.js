@@ -12,18 +12,18 @@
  * in-container scripts against a cgroup directory without `memory.events`.
  */
 
-const { describe, it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const {
+import { describe, it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
   CGROUP_SAMPLE_BACKOFF_MAX_SECONDS,
   CGROUP_UNREADABLE_EXIT,
   buildCgroupSamplerStartSnippet,
   buildCgroupSamplerStopSnippet,
   buildCgroupMemoryLogSnippet,
-} = require('../src/lib/cgroup-memory');
+} from '../src/lib/cgroup-memory.js';
 
 /** Runs the shared fixture of issue #238 and returns its trace. */
 function sample(mode, interval) {
@@ -52,7 +52,7 @@ function sample(mode, interval) {
       '/bin/sh',
       [
         path.resolve(
-          __dirname,
+          import.meta.dirname,
           '../../experiments/issue-238-cgroup-polling.sh'
         ),
         mode,

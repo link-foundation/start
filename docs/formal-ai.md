@@ -389,9 +389,9 @@ output previews.
   `js/test/regression-255-*.js`, `js/test/regression-257.js`,
   `js/test/regression-258*.js`, `js/test/regression-261.js`,
   `rust/tests/regression_255.rs` and the `formal_ai_*_cases.rs` unit tests.
-  [`experiments/issue-258/capture-receipts.cjs`](../experiments/issue-258/capture-receipts.cjs)
+  [`experiments/issue-258/capture-receipts.mjs`](../experiments/issue-258/capture-receipts.mjs)
   and
-  [`experiments/issue-261/capture-receipts.cjs`](../experiments/issue-261/capture-receipts.cjs)
+  [`experiments/issue-261/capture-receipts.mjs`](../experiments/issue-261/capture-receipts.mjs)
   re-record the receipts from a real runtime.
 - The real end-to-end test is opt-in:
 

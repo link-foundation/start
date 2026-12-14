@@ -5,8 +5,9 @@
  * whole. `--status` prints the chain and `--upload-log` uploads one stream with
  * every execution of it, oldest first.
  */
-const fs = require('fs');
-const { executionAliases, hasUserNames } = require('./execution-identity');
+import fs from 'node:fs';
+import { executionAliases, hasUserNames } from './execution-identity.js';
+import { SanitizationError } from './log-sanitizer.js';
 
 /**
  * UUIDs of the chain `record` belongs to, oldest first. Backward links come
@@ -146,7 +147,6 @@ async function* streamChainLog(chain) {
       yield* fs.createReadStream(record.logPath);
     } catch (error) {
       if (error.code !== 'ENOENT') {
-        const { SanitizationError } = require('./log-sanitizer');
         throw new SanitizationError('ERR_SOURCE');
       }
       yield Buffer.from(`Log file not found: ${record.logPath}\n`);
@@ -154,7 +154,7 @@ async function* streamChainLog(chain) {
   }
 }
 
-module.exports = {
+export {
   attachIdentity,
   buildChain,
   identityTextLines,

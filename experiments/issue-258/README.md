@@ -4,7 +4,7 @@ These scripts talk to a real Formal AI runtime. Point `START_FORMAL_AI_ROOT` at
 a [link-assistant/formal-ai](https://github.com/link-assistant/formal-ai)
 checkout. The receipts in the tests were recorded with 0.355.29.
 
-- `probe-tools.cjs` sends one edit request with different advertised tool
+- `probe-tools.mjs` sends one edit request with different advertised tool
   sets (Bash only, Bash and read, the full read/edit/write set, and others),
   then prints the raw replies.
 
@@ -13,10 +13,10 @@ checkout. The receipts in the tests were recorded with 0.355.29.
   missing `read` and `edit`). With `read` and `edit` offered, it calls them.
 
   ```bash
-  START_FORMAL_AI_ROOT=/path/to/formal-ai node experiments/issue-258/probe-tools.cjs
+  START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-258/probe-tools.mjs
   ```
 
-- `capture-receipts.cjs` runs each #258 request through start's real task loop
+- `capture-receipts.mjs` runs each #258 request through start's real task loop
   on a fresh copy of the fixture, under both effect modes and both tool
   contracts. It writes the responses, tool steps, outcomes and resulting file
   text to `js/test/fixtures/formal-ai/receipts-258.json`.
@@ -26,7 +26,7 @@ checkout. The receipts in the tests were recorded with 0.355.29.
   host paths, environment or credentials.
 
   ```bash
-  START_FORMAL_AI_ROOT=/path/to/formal-ai node experiments/issue-258/capture-receipts.cjs
+  START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-258/capture-receipts.mjs
   ```
 
 Findings with Formal AI 0.355.29:

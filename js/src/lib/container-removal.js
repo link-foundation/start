@@ -12,8 +12,8 @@
  * `containerRemovedObservedAt`. `containerId` is kept for history.
  */
 
-const { spawnSync } = require('child_process');
-const { prefetchedInspect } = require('./docker-inspect-batch');
+import { spawnSync } from 'node:child_process';
+import { prefetchedInspect } from './docker-inspect-batch.js';
 
 /** `containerState` of a record whose container no longer exists. */
 const CONTAINER_STATE_REMOVED = 'removed';
@@ -150,7 +150,7 @@ function persistContainerRemoval(store, stored, enriched) {
   }
 }
 
-module.exports = {
+export {
   CONTAINER_REMOVED_ENV,
   CONTAINER_STATE_REMOVED,
   DOCKER_NOT_FOUND_PATTERN,

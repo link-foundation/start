@@ -8,9 +8,9 @@
  * Usage: bun experiments/docker-network-flake-repro.mjs [iterations]
  */
 
-const { spawnSync } = require('child_process');
-const { randomUUID } = require('crypto');
-const { runInDocker } = require('../js/src/lib/isolation');
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { runInDocker } from '../js/src/lib/isolation.js';
 
 const docker = (args) => spawnSync('docker', args, { encoding: 'utf8' });
 const iterations = Number(process.argv[2] || 20);

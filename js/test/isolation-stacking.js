@@ -2,15 +2,118 @@
  * Tests for isolation stacking feature (issue #77)
  */
 
-const { describe, it, expect } = require('bun:test');
-const {
+import { describe, it, expect } from 'bun:test';
+import {
   parseArgs,
   validateOptions,
   hasStackedIsolation,
-  MAX_ISOLATION_DEPTH,
-} = require('../src/lib/args-parser');
+} from '../src/lib/args-parser.js';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
+import { splitShellWords } from '../src/lib/shell-utils.js';
 
 describe('Isolation Stacking - Args Parser', () => {
+  it('passes grouped Links Notation settings to the next isolation level', () => {
+    const { wrapperOptions, command } = parseArgs([
+      '--isolated',
+      '(screen ssh docker)',
+      '--endpoint',
+      '(_ "user@[2001:db8::1]:2222" _)',
+      '--image',
+      '(_ _ "registry.example:5000/image:tag")',
+      '--',
+      'echo',
+      'hello',
+    ]);
+    validateOptions(wrapperOptions);
+    const args = splitShellWords(
+      buildNextLevelCommand(wrapperOptions, command),
+      'posix'
+    );
+    expect(args[0]).toBe('$');
+    const next = parseArgs(args.slice(1));
+    validateOptions(next.wrapperOptions);
+    expect(next.wrapperOptions.isolatedStack).toEqual(['ssh', 'docker']);
+    expect(next.wrapperOptions.endpoint).toBe('user@[2001:db8::1]:2222');
+    expect(next.wrapperOptions.imageStack).toEqual([
+      null,
+      'registry.example:5000/image:tag',
+    ]);
+    expect(next.command).toBe('echo hello');
+  });
+
+  it('passes shell syntax and mount values literally to the next level', () => {
+    const script = 'printf "%s\\n" "$START_SESSION_NAME" | cat; exit 7';
+    const volume = "/some/$name's folder:/workspace";
+    const mount = 'type=bind,src=/a/$name,dst=/b';
+    const { wrapperOptions, command } = parseArgs([
+      '-i',
+      '(screen docker)',
+      '--volume',
+      volume,
+      '--mount',
+      mount,
+      '--',
+      script,
+    ]);
+    const words = splitShellWords(
+      buildNextLevelCommand(wrapperOptions, command),
+      'posix'
+    );
+    const nested = parseArgs(words.slice(1));
+    expect(nested.rawCommand).toEqual([script]);
+    expect(nested.wrapperOptions.volumes).toEqual([volume]);
+    expect(nested.wrapperOptions.mounts).toEqual([mount]);
+  });
+
+  it('rejects malformed Links Notation instead of falling through to a command', () => {
+    expect(() => parseArgs(['--isolated', '(screen', '--', 'echo'])).toThrow(
+      'flat Links Notation sequence'
+    );
+  });
+
+  it('passes grouped session names through unnamed intermediate levels', () => {
+    let parsed = parseArgs([
+      '--isolated',
+      '(screen tmux docker)',
+      '--session=(outer _ inner)',
+      '--use-command-stream',
+      '--',
+      'echo',
+      'hello',
+    ]);
+    for (const [level, name] of [
+      ['screen', 'outer'],
+      ['tmux', null],
+      ['docker', 'inner'],
+    ]) {
+      validateOptions(parsed.wrapperOptions);
+      expect(parsed.wrapperOptions.isolated).toBe(level);
+      expect(parsed.wrapperOptions.session).toBe(name);
+      expect(parsed.wrapperOptions.useCommandStream).toBe(true);
+      const next = buildNextLevelCommand(parsed.wrapperOptions, parsed.command);
+      if (level === 'docker') {
+        expect(next).toBe('echo hello');
+      } else {
+        parsed = parseArgs(splitShellWords(next, 'posix').slice(1));
+      }
+    }
+  });
+
+  it('keeps a bare session name on the first level only', () => {
+    const parsed = parseArgs([
+      '--isolated',
+      '(screen docker)',
+      '--session',
+      'outer session',
+      '--',
+      'echo',
+      'hello',
+    ]);
+    expect(parsed.wrapperOptions.session).toBe('outer session');
+    const next = buildNextLevelCommand(parsed.wrapperOptions, parsed.command);
+    expect(splitShellWords(next, 'posix')).not.toContain('--session');
+  });
+
   describe('parseArgs with stacked --isolated', () => {
     it('should parse single isolation (backward compatible)', () => {
       const result = parseArgs(['--isolated', 'docker', '--', 'npm', 'test']);
@@ -214,16 +317,7 @@ describe('Isolation Stacking - Validation', () => {
       expect(() => validateOptions(options)).toThrow(/value\(s\)/);
     });
 
-    it('should throw on depth exceeding limit', () => {
-      const tooDeep = Array(MAX_ISOLATION_DEPTH + 1).fill('screen');
-      const options = {
-        isolated: 'screen',
-        isolatedStack: tooDeep,
-      };
-      expect(() => validateOptions(options)).toThrow(/too deep/);
-    });
-
-    it('should distribute single image to all levels', () => {
+    it('distributes a single image to each Docker level', () => {
       const options = {
         isolated: 'screen',
         isolatedStack: ['screen', 'docker', 'docker'],
@@ -231,7 +325,7 @@ describe('Isolation Stacking - Validation', () => {
       };
       validateOptions(options);
       expect(options.imageStack).toEqual([
-        'ubuntu:22.04',
+        null,
         'ubuntu:22.04',
         'ubuntu:22.04',
       ]);

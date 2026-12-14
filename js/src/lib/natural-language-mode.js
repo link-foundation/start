@@ -26,16 +26,16 @@
  * and every executed call is logged byte-exact for the record.
  */
 
-const fs = require('fs');
-const path = require('path');
-const { randomUUID } = require('crypto');
-const { spawnSync } = require('child_process');
+import fs from 'node:fs';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 // The host shell dialect (posix vs powershell) comes from the shared
 // shell utilities so the natural-language executor and start-command
 // agree on which shell runs planned commands.
-const { defaultShellQuotingStyle } = require('./shell-utils');
+import { defaultShellQuotingStyle } from './shell-utils.js';
 
-const {
+import {
   DEFAULT_TIMEOUT_MS,
   DEFAULT_AGENT_TARGETS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
@@ -44,41 +44,38 @@ const {
   slugifyRequest,
   slugTruncated,
   targetEnvFor,
-} = require('./natural-language-config');
+} from './natural-language-config.js';
 // Rendering helpers (single-layer timeline console narration + byte-exact log
 // transcript) live in the sibling module so this client stays within the line
 // budget.
-const {
+import {
   agentVerdict,
   createRenderers,
   renderAgentTranscript,
   sessionHeaderLines,
   spineGuardedNote,
-} = require('./natural-language-console');
+} from './natural-language-console.js';
 // Chat-completions request helpers live in the sibling module so this client
 // stays within the line budget; trace handoff helpers likewise.
-const {
+import {
   postChatCompletion,
   postChatMessages,
-} = require('./natural-language-chat');
-const {
+} from './natural-language-chat.js';
+import {
   handoffMessage,
   reasoningTextOf,
   THINKING_FIELDS,
-} = require('./natural-language-trace');
+} from './natural-language-trace.js';
 // Task-folder storage (prompt/log layout and publish-once claims) lives in the
 // sibling module so this client stays within the line budget.
-const {
+import {
   agentLog,
   claimTaskDir,
   fileStamp,
   publishNewFile,
-  promptFolderName,
-  promptMarkdown,
   resolveLogDir,
-  resolveTaskDir,
   timestamp,
-} = require('./natural-language-store');
+} from './natural-language-store.js';
 
 // Agentic execution bounds. The plan-execute-feed loop is bounded only by the
 // per-agent wall-clock budget (DEFAULT_AGENT_TIME_BUDGET_MS, 24h by default);
@@ -976,7 +973,7 @@ async function runNaturalLanguageMode(options) {
   };
 }
 
-module.exports = {
+export {
   AGENT_TOOLS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
   SLUG_BYTE_LIMIT,
@@ -987,11 +984,8 @@ module.exports = {
   fileStamp,
   publishNewFile,
   parseToolCallArguments,
-  promptFolderName,
-  promptMarkdown,
   renderAgentTranscript,
   resolveLogDir,
-  resolveTaskDir,
   responseText,
   runAgentTarget,
   runNaturalLanguageMode,

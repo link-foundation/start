@@ -19,20 +19,29 @@
  * - options: Execution options (isolation mode, etc.)
  */
 
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-const { execFileSync, spawnSync } = require('child_process');
-const crypto = require('crypto');
-const { atomicWrite } = require('./atomic-write');
-const { decodeStoreContent } = require('./store-decode-cache');
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import {
+  clinkReference,
+  differentProperties,
+  isClinkInstalled,
+  parseLinkedRecords,
+} from './execution-store-links.js';
+import { atomicWrite } from './atomic-write.js';
+import { decodeStoreContent } from './store-decode-cache.js';
+import { LockManager } from './store-lock.js';
+import * as codec from 'lino-objects-codec';
+import { envNames } from './docker-runtime-args.js';
+import { hasActiveLaunch } from './launch-owner.js';
+import { findRecord } from './execution-identity.js';
+import { isConfirmedPaused } from './execution-pause.js';
 
 // Synchronous wrapper using Bun's native ESM support
-// This works because Bun handles ESM/CJS interop
 function encodeSync(data) {
-  // Use synchronous require with Bun's ESM support
   try {
-    const codec = require('lino-objects-codec');
     return codec.encode({ obj: data });
   } catch {
     return JSON.stringify(data);
@@ -47,7 +56,6 @@ const DECODE_LOG = {
 
 function decodeSync(notation) {
   try {
-    const codec = require('lino-objects-codec');
     return codec.decode({ notation });
   } catch {
     return JSON.parse(notation);
@@ -61,7 +69,7 @@ function recordedOptions(options = {}) {
   if (!Array.isArray(options?.env)) {
     return options || {};
   }
-  const { envNames } = require('./docker-runtime-args');
+
   return {
     ...options,
     env: envNames(options.env.filter((entry) => typeof entry === 'string')),
@@ -72,7 +80,6 @@ const LINKS_DB_FILE = 'executions.links';
 const LOCK_FILE = 'executions.lock';
 // Decoded records as JSON, for the next process (issue #243)
 const DECODED_COPY_FILE = 'executions.decoded.js.json';
-const { LockManager } = require('./store-lock');
 
 /**
  * Execution status enumeration
@@ -260,33 +267,6 @@ class ExecutionRecord {
 }
 
 /**
- * Quote text as a clink reference: `"..."` with inner quotes doubled.
- * clink 4.x rejects backslash escapes inside references.
- * @param {string} text
- * @returns {string}
- */
-function clinkReference(text) {
-  return `"${text.replaceAll('"', '""')}"`;
-}
-
-/**
- * Check if clink is installed
- * @returns {boolean}
- */
-function isClinkInstalled() {
-  try {
-    const result = spawnSync('clink', ['--version'], {
-      encoding: 'utf8',
-      timeout: 5000,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-    return result.status === 0;
-  } catch {
-    return false;
-  }
-}
-
-/**
  * ExecutionStore - Main store class for managing execution records
  */
 class ExecutionStore {
@@ -410,6 +390,15 @@ class ExecutionStore {
     return `(($id: ${uuid} $value)) ()`;
   }
 
+  readLinkedRecords(uuid = '$uuid') {
+    const pattern = `(($record: ExecutionRecord ${uuid}) ($id: ${uuid} $value))`;
+    const result = this.execClink(`(${pattern} ${pattern})`, ['--changes']);
+    if (!result.success) {
+      throw new Error('Failed to query links database');
+    }
+    return parseLinkedRecords(result.output);
+  }
+
   /**
    * Execute clink command
    * @param {string} query
@@ -427,6 +416,7 @@ class ExecutionStore {
         {
           encoding: 'utf8',
           timeout: 10000,
+          maxBuffer: 64 * 1024 * 1024,
           stdio: ['pipe', 'pipe', 'pipe'],
         }
       );
@@ -457,11 +447,24 @@ class ExecutionStore {
       '--auto-create-missing-references',
     ]);
 
-    if (result.success) {
-      this.log(`Wrote record ${record.uuid} to links database`);
+    if (!result.success) {
+      return false;
     }
-
-    return result.success;
+    try {
+      const { uuids, properties } = this.readLinkedRecords(record.uuid);
+      if (
+        !uuids.has(record.uuid) ||
+        differentProperties(record, properties.get(record.uuid)).length
+      ) {
+        this.log(`Linked record ${record.uuid} differs after writing`);
+        return false;
+      }
+      this.log(`Wrote record ${record.uuid} to links database`);
+      return true;
+    } catch {
+      this.log(`Failed to verify linked record ${record.uuid} after writing`);
+      return false;
+    }
   }
 
   /**
@@ -501,7 +504,7 @@ class ExecutionStore {
         const current = records[existingIndex];
         if (
           !current ||
-          require('./launch-owner').hasActiveLaunch(current) ||
+          hasActiveLaunch(current) ||
           (current.attempt?.number || 0) !== (previous.attempt?.number || 0)
         ) {
           throw new Error('A different resume already reserved this execution');
@@ -604,10 +607,7 @@ class ExecutionStore {
    */
   get(identifier) {
     // Names, display names and aliases resolve too (issues #162, #231).
-    return require('./execution-identity').findRecord(
-      this.readLinoRecords(),
-      identifier
-    );
+    return findRecord(this.readLinoRecords(), identifier);
   }
 
   /**
@@ -679,10 +679,7 @@ class ExecutionStore {
     const staleRecords = [];
 
     for (const record of executingRecords) {
-      if (
-        require('./launch-owner').hasActiveLaunch(record) ||
-        require('./execution-pause').isConfirmedPaused(record)
-      ) {
+      if (hasActiveLaunch(record) || isConfirmedPaused(record)) {
         // A paused container is alive, just frozen (issue #263).
         continue;
       }
@@ -729,29 +726,46 @@ class ExecutionStore {
       }
 
       try {
-        // Re-read records to ensure consistency
         const currentRecords = this.readLinoRecords();
+        const updated = [];
 
-        // Update stale records to "executed" status with exit code -1 (abnormal termination)
-        for (const staleRecord of staleRecords) {
-          const index = currentRecords.findIndex(
-            (r) => r.uuid === staleRecord.uuid
+        for (const stale of staleRecords) {
+          const current = currentRecords.find(
+            (record) => record.uuid === stale.uuid
           );
-          if (index >= 0) {
-            // Mark as executed with exit code -1 to indicate abnormal
-            // termination. The real finish time is unknowable here — the
-            // process vanished without writing one — so the record keeps
-            // `endTime: null` and states *when the loss was detected* instead
-            // of passing cleanup time off as a finish time (issue #170.3).
-            currentRecords[index].status = ExecutionStatus.EXECUTED;
-            currentRecords[index].exitCode = -1;
-            currentRecords[index].endTime = null;
-            currentRecords[index].staleDetectedAt = new Date().toISOString();
-            result.cleaned++;
+          if (
+            !current ||
+            current.status !== ExecutionStatus.EXECUTING ||
+            current.pid !== stale.pid ||
+            current.startTime !== stale.startTime ||
+            current.attempt?.number !== stale.attempt?.number ||
+            hasActiveLaunch(current) ||
+            isConfirmedPaused(current)
+          ) {
+            continue;
           }
+
+          current.status = ExecutionStatus.EXECUTED;
+          current.exitCode = -1;
+          // Record when the loss was detected (issue #170.3).
+          current.endTime = null;
+          current.staleDetectedAt = new Date().toISOString();
+          updated.push(current);
         }
 
-        this.writeLinoRecords(currentRecords);
+        if (updated.length) {
+          this.writeLinoRecords(currentRecords);
+        }
+        result.cleaned = updated.length;
+        if (this.useLinks) {
+          for (const record of updated) {
+            if (!this.writeLinksRecord(record)) {
+              result.errors.push(
+                `Failed to update linked record ${record.uuid}`
+              );
+            }
+          }
+        }
         this.log(`Cleaned up ${result.cleaned} stale records`);
       } catch (err) {
         result.errors.push(`Cleanup error: ${err.message}`);
@@ -831,65 +845,50 @@ class ExecutionStore {
       linksCount: 0,
       errors: [],
     };
-
-    // Read lino records
-    const linoRecords = this.readLinoRecords();
-    result.linoCount = linoRecords.length;
-
     if (!this.useLinks) {
-      // If clink is not available, just report lino count
-      result.linksCount = 0;
+      result.linoCount = this.readLinoRecords().length;
       result.errors.push('clink not installed - links database not available');
       return result;
     }
-
-    // Query links database for all ExecutionRecord links
+    const lock = new LockManager(this.lockFilePath);
+    if (!lock.acquire()) {
+      result.errors.push('Failed to acquire lock for links verification');
+      result.consistent = false;
+      return result;
+    }
     try {
-      // Without --changes clink prints nothing for a read-only match
-      const queryResult = this.execClink(
-        `((($id: ExecutionRecord $uuid)) (($id: ExecutionRecord $uuid)))`,
-        ['--changes']
-      );
-
-      if (queryResult.success) {
-        // Count unique UUIDs in the links output
-        const output = queryResult.output || '';
-        const uuidMatches = output.match(/ExecutionRecord\s+([a-f0-9-]{36})/gi);
-        const uniqueUuids = new Set(
-          (uuidMatches || []).map((m) =>
-            m.replace(/ExecutionRecord\s+/i, '').toLowerCase()
-          )
+      const records = this.readLinoRecords();
+      result.linoCount = records.length;
+      const { uuids, properties } = this.readLinkedRecords();
+      result.linksCount = uuids.size;
+      if (result.linoCount !== result.linksCount) {
+        result.errors.push(
+          `Record count mismatch: lino=${result.linoCount}, links=${result.linksCount}`
         );
-        result.linksCount = uniqueUuids.size;
-
-        // Check if counts match
-        if (result.linoCount !== result.linksCount) {
-          result.consistent = false;
+      }
+      for (const record of records) {
+        if (!uuids.has(record.uuid)) {
           result.errors.push(
-            `Record count mismatch: lino=${result.linoCount}, links=${result.linksCount}`
+            `Record ${record.uuid} missing from links database`
+          );
+          continue;
+        }
+        const different = differentProperties(
+          record,
+          properties.get(record.uuid)
+        );
+        if (different.length) {
+          result.errors.push(
+            `Record ${record.uuid} has different linked properties: ${different.join(', ')}`
           );
         }
-
-        // Verify each lino record exists in links
-        for (const record of linoRecords) {
-          if (!uniqueUuids.has(record.uuid.toLowerCase())) {
-            result.consistent = false;
-            result.errors.push(
-              `Record ${record.uuid} missing from links database`
-            );
-          }
-        }
-      } else {
-        result.errors.push(
-          `Failed to query links database: ${queryResult.output}`
-        );
-        result.consistent = false;
       }
-    } catch (err) {
-      result.errors.push(`Links verification error: ${err.message}`);
-      result.consistent = false;
+    } catch {
+      result.errors.push('Failed to read linked records for verification');
+    } finally {
+      lock.release();
     }
-
+    result.consistent = result.errors.length === 0;
     return result;
   }
 
@@ -961,7 +960,7 @@ class ExecutionStore {
 }
 
 // Export everything
-module.exports = {
+export {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,

@@ -6,6 +6,7 @@
 //! forwarding stdin, which is the safe default for supervisors that must not
 //! accidentally type into a long-running agent session.
 
+use std::io::{self, IsTerminal, Write};
 use std::process::{Command, Stdio};
 
 use crate::docker_cleanup::docker_command;
@@ -45,22 +46,81 @@ pub trait InteractiveRunner {
 #[derive(Debug, Default)]
 pub struct SystemInteractiveRunner;
 
+fn inspect_docker_attach_target(command: &str, target: &str, format: &str) -> String {
+    let args = [
+        "inspect",
+        "--type",
+        "container",
+        "--format",
+        format,
+        "--",
+        target,
+    ];
+    let result = SystemCommandRunner.run(command, &args.map(str::to_string));
+    if result.success {
+        result.stdout.trim().to_string()
+    } else {
+        String::new()
+    }
+}
+
 impl InteractiveRunner for SystemInteractiveRunner {
     fn run(&self, plan: &AttachPlan) -> InteractiveRunOutput {
-        let mut command = Command::new(&plan.command);
-        command
-            .args(&plan.args)
-            .stdout(Stdio::inherit())
-            .stderr(Stdio::inherit())
-            .stdin(if plan.interactive {
-                Stdio::inherit()
-            } else {
-                Stdio::null()
-            });
-        let status = if plan.interactive && plan.command == "screen" {
-            crate::interactive_terminal::run_with_saved_settings(&mut command)
+        let attach_target = if plan.method == "DOCKER_ATTACH" && io::stdin().is_terminal() {
+            inspect_docker_attach_target(
+                &plan.command,
+                &plan.session_name,
+                "{{if .Config.Tty}}{{.Id}}{{end}}",
+            )
         } else {
-            command.status()
+            String::new()
+        };
+        let mut command = Command::new(&plan.command);
+        command.stdout(Stdio::inherit()).stdin(if plan.interactive {
+            Stdio::inherit()
+        } else {
+            Stdio::null()
+        });
+        let capture_detach = attach_target.len() == 64
+            && attach_target
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        let status = if capture_detach {
+            // Docker CLI #7607 reports its own terminal detach as an error.
+            // For TTY containers, Docker already sends the combined child
+            // output to stdout.
+            let result = command
+                .args(["attach", &attach_target])
+                .stderr(Stdio::piped())
+                .output();
+            match result {
+                Ok(result) => {
+                    if result.status.code() == Some(1)
+                        && result.stderr.trim_ascii() == b"read escape sequence"
+                        && inspect_docker_attach_target(
+                            &plan.command,
+                            &attach_target,
+                            "{{.State.Status}}",
+                        ) == "running"
+                    {
+                        return InteractiveRunOutput {
+                            success: true,
+                            status: Some(0),
+                            error: None,
+                        };
+                    }
+                    let _ = io::stderr().write_all(&result.stderr);
+                    Ok(result.status)
+                }
+                Err(err) => Err(err),
+            }
+        } else {
+            command.args(&plan.args).stderr(Stdio::inherit());
+            if plan.interactive && plan.command == "screen" {
+                crate::interactive_terminal::run_with_saved_settings(&mut command)
+            } else {
+                command.status()
+            }
         };
         match status {
             Ok(status) => InteractiveRunOutput {
@@ -69,9 +129,8 @@ impl InteractiveRunner for SystemInteractiveRunner {
                 error: None,
             },
             Err(err) => InteractiveRunOutput {
-                success: false,
-                status: None,
                 error: Some(err.to_string()),
+                ..InteractiveRunOutput::default()
             },
         }
     }

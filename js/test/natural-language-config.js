@@ -1,9 +1,9 @@
-const { describe, it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import { describe, it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const {
+import {
   loadNaturalLanguageConfig,
   DEFAULT_TARGETS,
   DEFAULT_TIMEOUT_MS,
@@ -14,7 +14,7 @@ const {
   DEFAULT_TARGET_ENV,
   configFilePath,
   targetEnvFor,
-} = require('../src/lib/natural-language-config');
+} from '../src/lib/natural-language-config.js';
 
 /** Create an isolated empty config home so tests never read the real ~/.config. */
 function isolatedEnv(extra) {

@@ -3,10 +3,10 @@
  */
 
 // Own snapshot lock even without the bunfig.toml preload (issue #234).
-require('./setup/private-snapshot-lock');
-const { test, describe } = require('node:test');
-const assert = require('node:assert');
-const {
+import './setup/private-snapshot-lock.js';
+import { test, describe } from 'bun:test';
+import assert from 'node:assert';
+import {
   ResumeMode,
   buildResumePlan,
   buildSnapshotImageName,
@@ -14,8 +14,8 @@ const {
   resumeExecution,
   resumeAllExecutions,
   formatResumeResultAsLinksNotation,
-} = require('../src/lib/execution-resume');
-const { SessionState } = require('../src/lib/session-probe');
+} from '../src/lib/execution-resume.js';
+import { SessionState } from '../src/lib/session-probe.js';
 
 function makeRecord(options = {}, extra = {}) {
   return {

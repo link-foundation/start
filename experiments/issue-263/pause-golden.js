@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Issue #263: generate the `pause-control` shared golden contracts.
  *
@@ -9,20 +9,17 @@
  * js/test/shared-golden.js and rust/tests/shared_golden.rs then hold the two
  * runtimes to it.
  *
- * Usage: node experiments/issue-263/pause-golden.js [--write]
+ * Usage: bun experiments/issue-263/pause-golden.js [--write]
  *   --write  replace the expectations in parity/fixtures/contracts.json
  */
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ExecutionRecord, ExecutionStore } from '../../js/src/lib/execution-store.js';
+import * as pause from '../../js/src/lib/execution-pause.js';
+import * as golden from '../../js/test/fixtures/pause-golden.js';
 
-const root = path.resolve(__dirname, '../..');
-const { ExecutionRecord, ExecutionStore } = require(
-  path.join(root, 'js/src/lib/execution-store')
-);
-const pause = require(path.join(root, 'js/src/lib/execution-pause'));
-const golden = require(path.join(root, 'js/test/fixtures/pause-golden.cjs'));
-
+const root = path.resolve(import.meta.dir, '../..');
 const contractsPath = path.join(root, 'parity/fixtures/contracts.json');
 const contracts = JSON.parse(fs.readFileSync(contractsPath, 'utf8'));
 const section = contracts['pause-control'];

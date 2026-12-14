@@ -16,8 +16,8 @@
  * timeline are noted on stderr.
  */
 
-const { loadNaturalLanguageConfig } = require('./natural-language-config');
-const { runNaturalLanguageMode } = require('./natural-language-mode');
+import { loadNaturalLanguageConfig } from './natural-language-config.js';
+import { runNaturalLanguageMode } from './natural-language-mode.js';
 
 /**
  * Wire natural language mode into the CLI dispatch. The --natural-language
@@ -115,4 +115,4 @@ function createNaturalLanguageRunner(wrapperOptions, request) {
   };
 }
 
-module.exports = { createNaturalLanguageRunner };
+export { createNaturalLanguageRunner };

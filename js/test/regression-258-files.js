@@ -2,24 +2,25 @@
  * Issue #258: the structured read/edit/write tools of `--use-formal-ai`
  * (src/lib/formal-ai-files.js) and their loop integration, offline.
  */
-const { describe, it, expect, afterAll } = require('bun:test');
-const fs = require('fs');
-const path = require('path');
-const {
+import { describe, it, expect, afterAll } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
   BOUND_DEFAULTS,
   resolveBounds,
   EXIT,
-} = require('../src/lib/formal-ai-policy');
-const files = require('../src/lib/formal-ai-files');
-const { readFrame, readFrameText } = files;
-const { runFormalAiTask } = require('../src/lib/formal-ai');
-const {
+} from '../src/lib/formal-ai-policy.js';
+import * as files from '../src/lib/formal-ai-files.js';
+import { runFormalAiTask } from '../src/lib/formal-ai.js';
+import {
   cleanup,
   populate,
   sink,
   snapshot,
   tempDir,
-} = require('./fixtures/formal-ai/helpers.cjs');
+} from './fixtures/formal-ai/helpers.js';
+
+const { readFrame, readFrameText } = files;
 
 const posix = process.platform !== 'win32';
 const dirs = [];

@@ -1,49 +1,52 @@
-// Safe local reproducer: a fake uploader records bytes and arguments; no network.
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { execFileSync } = require('child_process');
+// Exercise the verified upload with a local GitHub CLI fixture.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'issue-200-'));
 try {
   const log = path.join(dir, 'execution.log');
   const token = 'gh' + 'p_' + 'a'.repeat(36);
   fs.writeFileSync(log, `GITHUB_TOKEN=${token}\n`);
+  const capture = path.join(dir, 'parts');
+  fs.mkdirSync(capture);
+  const fixture = path.resolve(import.meta.dir, '../../js/test/fixtures/fake-upload-gh.mjs');
   fs.writeFileSync(
-    path.join(dir, 'gh-upload-log'),
-    '#!/bin/sh\ncat "$1" > "$CAPTURE_LOG"\nprintf "%s\\n" "$@" > "$CAPTURE_ARGS"\n',
+    path.join(dir, 'gh'),
+    `#!/bin/sh\nexec "$UPLOAD_TEST_BUN" "$UPLOAD_TEST_GH" "$@"\n`,
     { mode: 0o755 }
   );
-  const modulePath = require.resolve('../../js/src/lib/log-uploader');
-  execFileSync(
+  const moduleUrl = new URL('../../js/src/lib/log-uploader.js', import.meta.url);
+  const output = execFileSync(
     process.execPath,
     [
       '-e',
-      `require(${JSON.stringify(modulePath)}).uploadLogPath(process.env.SOURCE_LOG)`,
+      `import { uploadLogPath } from ${JSON.stringify(moduleUrl.href)}; const result = await uploadLogPath(process.env.SOURCE_LOG); if (!result.success) throw new Error(result.error);`,
     ],
     {
       env: {
         ...process.env,
         PATH: `${dir}${path.delimiter}${process.env.PATH}`,
         SOURCE_LOG: log,
-        CAPTURE_LOG: path.join(dir, 'uploaded'),
-        CAPTURE_ARGS: path.join(dir, 'args'),
+        GH_CONFIG_DIR: dir,
+        GH_UPLOAD_REPOSITORY: 'octocat/private-logs',
+        GH_UPLOAD_BRANCH: 'main',
+        GH_UPLOAD_DRY_MODE: 'false',
+        UPLOAD_CAPTURE: capture,
+        UPLOAD_TEST_BUN: process.execPath,
+        UPLOAD_TEST_GH: fixture,
       },
+      encoding: 'utf8',
       stdio: 'pipe',
     }
   );
-  const bytes = fs.readFileSync(path.join(dir, 'uploaded'), 'utf8');
-  const args = fs
-    .readFileSync(path.join(dir, 'args'), 'utf8')
-    .trim()
-    .split('\n');
-  console.log(
-    JSON.stringify({
-      secretLeaked: bytes.includes(token),
-      uploadedOriginal: args[0] === log,
-      explicitlyPrivate: args.includes('--private'),
-    })
-  );
-  process.exitCode = bytes.includes(token) ? 1 : 0;
+  assert.match(output, /Uploaded log: https:\/\/github\.com\/octocat\/private-logs\//);
+  const parts = fs.readdirSync(capture).filter((name) => name.endsWith('.log')).sort();
+  const uploaded = parts.map((name) => fs.readFileSync(path.join(capture, name), 'utf8')).join('');
+  assert.equal(uploaded, 'GITHUB_TOKEN=[REDACTED]\n');
+  assert.equal(fs.readFileSync(log, 'utf8'), `GITHUB_TOKEN=${token}\n`);
+  console.log(`Verified ${parts.length} redacted part(s) and the original local log`);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
 }

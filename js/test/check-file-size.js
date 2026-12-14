@@ -15,14 +15,20 @@
  * The Rust suite mirrors these checks in `rust/tests/check_file_size.rs`.
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { execFileSync } = require('child_process');
-const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = require('fs');
-const { tmpdir } = require('os');
-const { join, resolve } = require('path');
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 
-const script = resolve(__dirname, '..', '..', 'scripts', 'check-file-size.mjs');
+const script = resolve(
+  import.meta.dirname,
+  '..',
+  '..',
+  'scripts',
+  'check-file-size.mjs'
+);
 
 /**
  * Run the checker over a throwaway tree.
@@ -38,7 +44,7 @@ function runChecker(files) {
       writeFileSync(full, 'const x = 1;\n'.repeat(lines));
     }
     try {
-      const output = execFileSync('node', [script], {
+      const output = execFileSync(process.execPath, [script], {
         cwd: dir,
         encoding: 'utf8',
       });

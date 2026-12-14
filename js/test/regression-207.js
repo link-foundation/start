@@ -1,10 +1,22 @@
-const { it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const { initialState, transitionLog } = require('../src/lib/cpu-penalty');
-const cpu = require('../src/lib/cpu-penalty-monitor');
+import { it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
+  initialState,
+  transitionLog,
+  observeBase,
+} from '../src/lib/cpu-penalty.js';
+import * as cpu from '../src/lib/cpu-penalty-monitor.js';
+import { fileURLToPath } from 'node:url';
+import { ExecutionRecord } from '../src/lib/execution-store.js';
+import {
+  enrichDetachedStatus,
+  formatRecord,
+} from '../src/lib/status-formatter.js';
+import { restoreBaseCpu } from '../src/lib/resume-resources.js';
+import { LockManager } from '../src/lib/store-lock.js';
 
 it('restarted monitors retain an observed base absent from launch flags', () => {
   const saved = { ...initialState(4, 0), phase: 'penalized', limitCpus: 2 };
@@ -13,7 +25,7 @@ it('restarted monitors retain an observed base absent from launch flags', () => 
 
 it('saved observing limits preserve the base after a daemon-clamped lift', () => {
   const saved = { ...initialState(4, 0), limitCpus: 1 };
-  const { observeBase } = require('../src/lib/cpu-penalty');
+
   expect(observeBase(initialState(null, 100, saved), 1, 100).baseCpus).toBe(4);
 });
 
@@ -58,7 +70,9 @@ for (const mode of [
       };
       const command = [
         process.execPath,
-        require.resolve('../src/lib/cpu-penalty-monitor'),
+        fileURLToPath(
+          new URL('../src/lib/cpu-penalty-monitor.js', import.meta.url)
+        ),
         '',
         'cpu-task',
         '1',
@@ -75,7 +89,10 @@ for (const mode of [
       const result = spawnSync(
         'python3',
         [
-          path.resolve(__dirname, '../../experiments/issue-207-monitor.py'),
+          path.resolve(
+            import.meta.dirname,
+            '../../experiments/issue-207-monitor.py'
+          ),
           mode === 'publish-race' ? 'publish-fault' : mode,
           logPath,
           ...command,
@@ -93,11 +110,7 @@ for (const mode of [
           'CPU penalty lifted: 4'
         );
       }
-      const { ExecutionRecord } = require('../src/lib/execution-store');
-      const {
-        enrichDetachedStatus,
-        formatRecord,
-      } = require('../src/lib/status-formatter');
+
       const statusRecord = new ExecutionRecord({
         ...record,
         options: { ...record.options, isolated: undefined },
@@ -195,7 +208,6 @@ for (const failure of ['inspect', 'stats', 'update', 'publish']) {
 }
 
 it('stopped resume uses the observed base rather than the temporary quota', () => {
-  const { restoreBaseCpu } = require('../src/lib/resume-resources');
   expect(
     restoreBaseCpu(
       ['--memory=512m', '--cpus=2'],
@@ -206,7 +218,6 @@ it('stopped resume uses the observed base rather than the temporary quota', () =
 });
 
 it('stopped resume preserves a later supervisor override instead of the stale cap', () => {
-  const { restoreBaseCpu } = require('../src/lib/resume-resources');
   const options = { cpuPenaltyConfig: {}, baseResourceLimits: [] };
   const saved = { phase: 'penalized', baseCpus: 4, limitCpus: 2 };
   expect(restoreBaseCpu(['--cpus=2'], options, saved, true)).toEqual([
@@ -231,7 +242,7 @@ it('process birth identity reclaims reused PIDs without evicting a live lock', (
   if (process.platform !== 'linux') {
     return;
   }
-  const { LockManager } = require('../src/lib/store-lock');
+
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cpu-lock-207-'));
   const file = path.join(dir, 'lock');
   const first = new LockManager(file);

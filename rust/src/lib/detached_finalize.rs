@@ -28,7 +28,10 @@ use crate::execution_attempt::{append_lifecycle, read_attempt_activity, read_att
 use crate::execution_store::{
     ExecutionRecord, ExecutionStatus, ExecutionStore, ExecutionStoreOptions,
 };
-use crate::exit_reason::{describe_exit_code_str, resolve_record_exit_reason};
+use crate::exit_reason::{
+    attach_record_memory_exhaustion, describe_exit_code_str, is_quoted_exit_evidence,
+    resolve_record_exit_reason, CGROUP_OOM_EXIT_REASON,
+};
 use crate::isolation::isolation_log::{shell_quote, FATAL_MARKER_TAIL_BYTES};
 
 /// Hidden argument the detached watcher re-invokes this binary with.
@@ -263,11 +266,17 @@ fn finalize_with_deadline(
             &facts.finished_at,
         ),
     );
-    let reason =
-        resolve_reason(&record).or_else(|| lost.then(|| WATCHER_LOST_CONTAINER.to_string()));
+    let tail = crate::exit_evidence::record_tail(&record, tail);
+    let reason = resolve_record_exit_reason(&record, tail.as_deref())
+        .or_else(|| lost.then(|| WATCHER_LOST_CONTAINER.to_string()));
     if let Some(reason) = reason {
         record.exit_reason = Some(reason);
+    } else if record.exit_reason.as_deref() == Some(CGROUP_OOM_EXIT_REASON)
+        || is_quoted_exit_evidence(record.exit_reason.as_deref(), tail.as_deref())
+    {
+        record.exit_reason = None;
     }
+    attach_record_memory_exhaustion(&mut record, tail.as_deref());
     if let Some(error) = normalize_container_error(&facts.container_error) {
         record
             .options
@@ -341,16 +350,9 @@ pub fn print_kept_reason(args: &[String]) {
     let code = describe_exit_code_str(exit).code;
     let evidence = completion_evidence(tail.as_deref(), code, oom == "true", sample, finished);
     let main = evidence["mainOom"] == true && code.is_none_or(|code| code == 137 || code < 0);
-    let marker = if evidence["daemonRestart"] == true {
-        Some(crate::exit_evidence::DAEMON_RESTART)
-    } else if main {
-        Some(crate::exit_evidence::MAIN_OOM)
-    } else {
-        None
-    };
-    if let Some(marker) = marker {
+    if main {
         tail.get_or_insert_with(String::new)
-            .push_str(&format!("\n{}", marker));
+            .push_str(&format!("\n{}", crate::exit_evidence::MAIN_OOM));
     }
     let requested = record
         .as_ref()
@@ -387,17 +389,6 @@ pub fn print_kept_reason(args: &[String]) {
         );
     }
     println!();
-}
-
-/// Derive the `exit_reason` hint from the same evidence `--status` would use.
-fn resolve_reason(record: &ExecutionRecord) -> Option<String> {
-    let tail = if record.log_path.is_empty() {
-        None
-    } else {
-        read_attempt_log_tail(record, FATAL_MARKER_TAIL_BYTES)
-    };
-    let tail = crate::exit_evidence::record_tail(record, tail);
-    resolve_record_exit_reason(record, tail.as_deref())
 }
 
 /// Reconcile an in-memory record with one the detached watcher already

@@ -1,14 +1,238 @@
 //! Sequence Parser for Isolation Stacking
 //!
-//! Parses space-separated sequences with underscore placeholders for
-//! distributing options across isolation levels.
-//!
-//! Based on Links Notation conventions and mirrors the JavaScript implementation
-//! in js/src/lib/sequence-parser.js.
+//! Reads flat Links Notation groups and legacy whitespace-separated options.
 
-/// Parse a space-separated sequence with underscore placeholders.
+use links_notation::{parse_lino_to_links_with_config, LiNo, ParserConfig};
+
+use crate::args_parser::{parse_option, validate_options, WrapperOptions};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum StackOption {
+    Positional,
+    EveryLevel,
+    Docker,
+    Outer,
+}
+
+fn stack_option(arg: &str) -> StackOption {
+    let flag = arg.split_once('=').map_or(arg, |(flag, _)| flag);
+    match flag {
+        "--isolated" | "--isolation" | "-i" | "--image" | "--endpoint" | "--session" | "-s" => {
+            StackOption::Positional
+        }
+        "--attached" | "-a" | "--detached" | "-d" | "--keep-alive" | "-k" | "--shell"
+        | "--timeout" => StackOption::EveryLevel,
+        "--volume"
+        | "-v"
+        | "--mount"
+        | "--env"
+        | "-e"
+        | "--env-file"
+        | "--privileged"
+        | "--hardened"
+        | "--init"
+        | "--no-init"
+        | "--network"
+        | "--network-alias"
+        | "--label"
+        | "--cap-drop"
+        | "--cap-add"
+        | "--security-opt"
+        | "--tmpfs"
+        | "--docker-user"
+        | "--read-only-rootfs"
+        | "--pids-limit"
+        | "--stop-timeout"
+        | "--memory"
+        | "--memory-swap"
+        | "--memory-reservation"
+        | "--cpus"
+        | "--on-kill-resume-memory"
+        | "--on-kill-resume"
+        | "--recovery-command"
+        | "--on-kill-resume-delay"
+        | "--auto-remove-docker-container"
+        | "--always-cleanup-container"
+        | "--keep-container"
+        | "--keep-container-on-fail"
+        | "--cpu-penalty"
+        | "--cpu-penalty-cpus"
+        | "--cpu-penalty-trigger"
+        | "--cpu-penalty-trigger-window"
+        | "--cpu-penalty-release"
+        | "--cpu-penalty-release-window" => StackOption::Docker,
+        _ => StackOption::Outer,
+    }
+}
+
+fn level_values(
+    value: Option<&str>,
+    depth: usize,
+    flag: &str,
+) -> Result<Vec<Option<String>>, String> {
+    let Some(value) = value else {
+        return Ok(vec![None; depth]);
+    };
+    let is_session = flag == "--session";
+    if value.trim_start().starts_with('(') || (depth > 1 && !is_session && is_sequence(value)) {
+        let values = parse_sequence(value);
+        if values.is_empty() {
+            return Err("Expected a non-empty, flat Links Notation sequence".to_string());
+        }
+        if values.len() != depth {
+            return Err(format!(
+                "{flag} has {} value(s) but isolation stack has {depth} level(s). Use underscores (_) for levels with no value.",
+                values.len()
+            ));
+        }
+        return Ok(values);
+    }
+    let mut values = vec![None; depth];
+    if is_session {
+        values[0] = Some(value.to_owned());
+    } else {
+        values.fill(Some(value.to_owned()));
+    }
+    Ok(values)
+}
+
+pub(crate) fn resolve_isolation_stack(
+    options: &mut WrapperOptions,
+    parsed_options: &[&[String]],
+) -> Result<(Vec<String>, Vec<String>), String> {
+    let backends = options.isolated.as_deref().map_or_else(
+        || Ok(vec![None]),
+        |value| {
+            let backends = parse_sequence(value);
+            if backends.is_empty() {
+                return Err("Expected a non-empty, flat Links Notation sequence".to_string());
+            }
+            if backends.iter().any(Option::is_none) {
+                return Err(
+                    "Links Notation isolation sequences require a backend at every level"
+                        .to_string(),
+                );
+            }
+            Ok(backends
+                .into_iter()
+                .map(|name| name.map(|name| name.to_lowercase()))
+                .collect())
+        },
+    )?;
+    let depth = backends.len();
+    let images = level_values(options.image.as_deref(), depth, "--image")?;
+    let endpoints = level_values(options.endpoint.as_deref(), depth, "--endpoint")?;
+    let sessions = level_values(options.session.as_deref(), depth, "--session")?;
+    if depth == 1 {
+        options.isolated = backends[0].clone();
+        options.image = images[0].clone();
+        options.endpoint = endpoints[0].clone();
+        options.session = sessions[0].clone();
+        return Ok((Vec::new(), Vec::new()));
+    }
+
+    let any_backend = |levels: &[Option<String>], name: &str| {
+        levels
+            .iter()
+            .any(|backend| backend.as_deref() == Some(name))
+    };
+    let has_docker = any_backend(&backends, "docker");
+    let has_ssh = any_backend(&backends, "ssh");
+    if !has_docker && images.iter().any(Option::is_some) {
+        return Err("--image option requires a Docker isolation level".to_string());
+    }
+    if !has_ssh && endpoints.iter().any(Option::is_some) {
+        return Err("--endpoint option requires an SSH isolation level".to_string());
+    }
+
+    let mut nested = vec!["--isolated".to_string(), format_sequence(&backends[1..])];
+    for (flag, values, backend) in [
+        ("--image", images.as_slice(), Some("docker")),
+        ("--endpoint", endpoints.as_slice(), Some("ssh")),
+        ("--session", sessions.as_slice(), None),
+    ] {
+        let remaining: Vec<_> = backends
+            .iter()
+            .zip(values)
+            .skip(1)
+            .map(|(level, value)| {
+                value
+                    .clone()
+                    .filter(|_| backend.is_none() || level.as_deref() == backend)
+            })
+            .collect();
+        if remaining.iter().any(Option::is_some) {
+            nested.extend([flag.to_owned(), format_group(&remaining)]);
+        }
+    }
+
+    let docker_remains = any_backend(&backends[1..], "docker");
+    let nested_docker_env = if docker_remains && backends[0].as_deref() != Some("docker") {
+        options.env.clone()
+    } else {
+        Vec::new()
+    };
+    for part in parsed_options {
+        match stack_option(&part[0]) {
+            StackOption::EveryLevel => nested.extend_from_slice(part),
+            StackOption::Docker if docker_remains => {
+                let flag = part[0]
+                    .split_once('=')
+                    .map_or(part[0].as_str(), |(name, _)| name);
+                if matches!(flag, "--env" | "-e") {
+                    // Send each final variable name below, without the inline value.
+                    continue;
+                }
+                nested.extend_from_slice(part);
+            }
+            _ => {}
+        }
+    }
+    if docker_remains {
+        for name in crate::docker_launch_options::env_names(&options.env) {
+            nested.push(format!("--env={name}"));
+        }
+    }
+
+    for (index, backend) in backends.into_iter().enumerate() {
+        let docker = backend.as_deref() == Some("docker");
+        let ssh = backend.as_deref() == Some("ssh");
+        let mut level = WrapperOptions {
+            isolated: backend,
+            image: (docker || !has_docker)
+                .then(|| images[index].clone())
+                .flatten(),
+            endpoint: (ssh || !has_ssh)
+                .then(|| endpoints[index].clone())
+                .flatten(),
+            session: sessions[index].clone(),
+            ..WrapperOptions::default()
+        };
+        for part in parsed_options {
+            let applies = match stack_option(&part[0]) {
+                StackOption::Positional => false,
+                StackOption::EveryLevel => true,
+                StackOption::Docker => docker || !has_docker,
+                StackOption::Outer => index == 0,
+            };
+            if applies {
+                parse_option(part, 0, &mut level)?;
+            }
+        }
+        if index == 0 {
+            *options = level;
+        } else if !options.help {
+            validate_options(&mut level)
+                .map_err(|error| format!("Isolation level {}: {error}", index + 1))?;
+        }
+    }
+    Ok((nested, nested_docker_env))
+}
+
+/// Parse a flat Links Notation group or legacy sequence with underscore placeholders.
 ///
 /// Returns a Vec of Option<String>, with None for underscore placeholders.
+/// An invalid Links Notation group returns an empty Vec.
 ///
 /// # Examples
 ///
@@ -23,15 +247,35 @@
 /// assert_eq!(parse_sequence("_ ssh _"), vec![None, Some("ssh".to_string()), None]);
 /// ```
 pub fn parse_sequence(value: &str) -> Vec<Option<String>> {
-    // split_whitespace handles leading/trailing whitespace and returns empty iter for empty/whitespace-only strings
-    let parts: Vec<Option<String>> = value
+    let value = value.trim();
+    if value.starts_with('(') {
+        let config = ParserConfig::new().with_max_depth(8);
+        let Ok(links) = parse_lino_to_links_with_config(value, &config) else {
+            return Vec::new();
+        };
+        let [LiNo::Link { id: None, values }] = links.as_slice() else {
+            return Vec::new();
+        };
+        return values
+            .iter()
+            .map(|link| match link {
+                LiNo::Ref(value) if !value.is_empty() => {
+                    Some((value != "_").then(|| value.clone()))
+                }
+                _ => None,
+            })
+            .collect::<Option<Vec<_>>>()
+            .unwrap_or_default();
+    }
+
+    // Keep old bare tokens such as node:20 and user@[::1]:22 intact.
+    value
         .split_whitespace()
         .map(|v| if v == "_" { None } else { Some(v.to_string()) })
-        .collect();
-    parts
+        .collect()
 }
 
-/// Format a sequence array back to a space-separated string.
+/// Format a sequence as a whitespace-separated string or a Links Notation group.
 ///
 /// None values are represented as underscores.
 ///
@@ -47,11 +291,28 @@ pub fn format_sequence(sequence: &[Option<String>]) -> String {
     if sequence.is_empty() {
         return String::new();
     }
-    sequence
+    let values: Vec<&str> = sequence
         .iter()
         .map(|v| v.as_deref().unwrap_or("_"))
-        .collect::<Vec<_>>()
-        .join(" ")
+        .collect();
+    if values
+        .iter()
+        .any(|value| value.chars().any(char::is_whitespace) || value.starts_with('('))
+    {
+        return format_group(sequence);
+    }
+    values.join(" ")
+}
+
+/// Write a Links Notation group even when a value needs no quoting.
+pub(crate) fn format_group(sequence: &[Option<String>]) -> String {
+    LiNo::anonymous(
+        sequence
+            .iter()
+            .map(|value| LiNo::Ref(value.as_deref().unwrap_or("_")))
+            .collect(),
+    )
+    .to_string()
 }
 
 /// Shift a sequence by removing the first element.
@@ -70,7 +331,7 @@ pub fn shift_sequence(sequence: &[Option<String>]) -> Vec<Option<String>> {
     sequence[1..].to_vec()
 }
 
-/// Check if a string represents a multi-value sequence (contains spaces).
+/// Check if a string uses sequence syntax.
 ///
 /// # Examples
 ///
@@ -81,7 +342,7 @@ pub fn shift_sequence(sequence: &[Option<String>]) -> Vec<Option<String>> {
 /// assert!(!is_sequence(""));
 /// ```
 pub fn is_sequence(value: &str) -> bool {
-    value.contains(' ')
+    value.trim_start().starts_with('(') || value.chars().any(char::is_whitespace)
 }
 
 /// Distribute a single option value across all isolation levels.
@@ -202,6 +463,26 @@ mod tests {
     #[test]
     fn test_parse_sequence_single() {
         assert_eq!(parse_sequence("docker"), vec![Some("docker".to_string())]);
+    }
+
+    #[test]
+    fn reads_grouped_sequence_with_quoted_references() {
+        let expected = vec![
+            None,
+            Some("registry.example:5000/image:tag".to_string()),
+            Some("two words".to_string()),
+        ];
+        assert_eq!(
+            parse_sequence(r#"(_ "registry.example:5000/image:tag" "two words")"#),
+            expected
+        );
+        assert_eq!(parse_sequence(&format_sequence(&expected)), expected);
+    }
+
+    #[test]
+    fn rejects_nested_groups_and_extra_top_level_links() {
+        assert!(parse_sequence("(screen (ssh docker))").is_empty());
+        assert!(parse_sequence("(screen)\n(docker)").is_empty());
     }
 
     #[test]

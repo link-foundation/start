@@ -1,8 +1,8 @@
 // Test to simulate the tee fallback path (older screen < 4.5.1)
-const { execSync, spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import { execSync, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const sessionName = `screen-test-tee-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
 const logFile = path.join(os.tmpdir(), `screen-output-${sessionName}.log`);

@@ -4,13 +4,39 @@
  * Tests pattern matching, variable substitution, and rule precedence
  */
 
-const assert = require('assert');
-const {
+import assert from 'node:assert';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'bun:test';
+import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
+import {
   parseLinoContent,
+  parseLinoFile,
   matchAndSubstitute,
   loadDefaultSubstitutions,
   processCommand,
-} = require('../src/lib/substitution');
+} from '../src/lib/substitution.js';
+
+test('finds the package default aliases from another working directory', () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'start-substitution-'));
+  const moduleUrl = new URL('../src/lib/substitution.js', import.meta.url);
+  try {
+    const result = Bun.spawnSync(
+      [
+        process.execPath,
+        '-e',
+        `import { loadDefaultSubstitutions, matchAndSubstitute } from ${JSON.stringify(moduleUrl.href)};
+        console.log(matchAndSubstitute('show current directory', loadDefaultSubstitutions()).command);`,
+      ],
+      { cwd }
+    );
+    assert.strictEqual(result.exitCode, 0, result.stderr.toString());
+    assert.strictEqual(result.stdout.toString().trim(), 'pwd');
+  } finally {
+    rmSync(cwd, { force: true, recursive: true });
+  }
+});
 
 // Test data
 const testCases = [
@@ -233,3 +259,26 @@ function runTests() {
 
 // Run tests
 runTests();
+
+for (const fixture of contracts.substitutions) {
+  test(fixture.name, () => {
+    const root = mkdtempSync(join(tmpdir(), 'start-substitution-'));
+    try {
+      const file = join(root, 'substitutions.lino');
+      writeFileSync(
+        file,
+        Buffer.concat([
+          Buffer.from(fixture.config),
+          Buffer.from(fixture.trailingBytes ?? []),
+        ])
+      );
+      const rules = parseLinoFile(file);
+      assert.equal(
+        matchAndSubstitute(fixture.input, rules).command,
+        fixture.expected
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+}

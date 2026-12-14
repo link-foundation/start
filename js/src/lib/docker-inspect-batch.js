@@ -15,7 +15,7 @@
  * not answered, and its per-record probe runs as before.
  */
 
-const { spawnSync } = require('child_process');
+import { spawnSync } from 'node:child_process';
 
 /** Fields of the batched inspect, in output order. */
 const BATCH_FIELDS = [
@@ -170,7 +170,7 @@ function prefetchedInspect(format, target) {
   return { success: true, status: 0, stdout: `${stdout}\n`, stderr: '' };
 }
 
-module.exports = {
+export {
   BATCH_FORMAT,
   dockerProbeTargets,
   parseBatchInspect,

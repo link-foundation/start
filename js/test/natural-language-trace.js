@@ -11,12 +11,12 @@
  * by check-file-size.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const { runNaturalLanguageMode } = require('../src/lib/natural-language-mode');
+import { runNaturalLanguageMode } from '../src/lib/natural-language-mode.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'nl-handoff-'));
@@ -175,6 +175,7 @@ describe('natural-language-mode per-target log capture', () => {
     const tmp = tempDir();
     const logDir = tempDir();
     let formalCalls = 0;
+    let qwenCalls = 0;
     globalThis.fetch = async (_url, init) => {
       const payload = JSON.parse(init.body);
       if (payload.model === 'formal-ai') {
@@ -210,6 +211,36 @@ describe('natural-language-mode per-target log capture', () => {
         return thinkingResponse(
           'formal-ai finished',
           'formal-ai considered the output'
+        );
+      }
+      // The corrector verifies the work with a tool call of its own: a
+      // session that settles with speech but zero tool calls did no work and
+      // fails, so the final authority must do work for the command to pass.
+      qwenCalls += 1;
+      if (qwenCalls === 1) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  role: 'assistant',
+                  content: 'verifying the captured output',
+                  tool_calls: [
+                    {
+                      id: 'q1',
+                      type: 'function',
+                      function: {
+                        name: 'run_shell_command',
+                        arguments: JSON.stringify({ command: 'echo verified' }),
+                      },
+                    },
+                  ],
+                },
+                finish_reason: 'tool_calls',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
         );
       }
       return thinkingResponse(

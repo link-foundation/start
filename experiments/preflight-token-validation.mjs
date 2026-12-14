@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Reproduces issue #120 by spawning `scripts/preflight-credentials.mjs`
  * with a fake `gh` on $PATH that mimics the *installation token* behaviour:
@@ -14,7 +14,7 @@
  * fix in this PR resolves the regression captured in run 25282945820.
  *
  * Usage:
- *   node experiments/preflight-token-validation.mjs
+ *   bun experiments/preflight-token-validation.mjs
  */
 
 import { execFileSync, spawnSync } from "node:child_process";

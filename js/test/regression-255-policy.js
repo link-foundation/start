@@ -2,23 +2,20 @@
  * Issue #255: effect policy, bounds, tool-result envelope and protocol parsing
  * of the experimental `--use-formal-ai` mode. Offline and deterministic.
  */
-const { describe, it, expect } = require('bun:test');
-const fs = require('fs');
-const path = require('path');
-const policy = require('../src/lib/formal-ai-policy');
-const { formatToolResult } = require('../src/lib/formal-ai-tool');
-const {
-  parseCompletion,
-  ProtocolError,
-} = require('../src/lib/formal-ai-client');
-const runtimeLib = require('../src/lib/formal-ai-runtime');
-const { describeEffects } = require('../src/lib/formal-ai');
-const {
+import { describe, it, expect } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as policy from '../src/lib/formal-ai-policy.js';
+import { formatToolResult } from '../src/lib/formal-ai-tool.js';
+import { parseCompletion, ProtocolError } from '../src/lib/formal-ai-client.js';
+import * as runtimeLib from '../src/lib/formal-ai-runtime.js';
+import { describeEffects } from '../src/lib/formal-ai.js';
+import {
   cleanup,
   populate,
   receiptFixture,
   tempDir,
-} = require('./fixtures/formal-ai/helpers.cjs');
+} from './fixtures/formal-ai/helpers.js';
 
 const { EXIT } = policy;
 

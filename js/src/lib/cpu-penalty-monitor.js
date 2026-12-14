@@ -1,22 +1,25 @@
 /** A watcher-owned monitor. Sidecars avoid writing the store for every sample. */
-const fs = require('fs');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const {
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
   initialState,
   accrue,
   evaluate,
   observeBase,
   transitionLog,
-} = require('./cpu-penalty');
-const { LockManager } = require('./store-lock');
-const { shellQuote } = require('./isolation-log-utils');
-const {
+} from './cpu-penalty.js';
+import { LockManager } from './store-lock.js';
+import { shellQuote } from './isolation-log-utils.js';
+import {
   cpuCount,
   cpuUpdateArgs,
   normalizeResourceLimits,
   readDockerResourceLimits,
-} = require('./docker-resource-limits');
+} from './docker-resource-limits.js';
+import { ExecutionStore } from './execution-store.js';
+import { getDockerCommand } from './docker-cleanup.js';
+
 function statePath(record) {
   return `${record.logPath}.cpu-penalty.json`;
 }
@@ -66,7 +69,7 @@ async function monitor(
 ) {
   const filesystem = dependencies.fs || fs;
   const runner = dependencies.run || run;
-  const { ExecutionStore } = require('./execution-store');
+
   const store = uuid
     ? new ExecutionStore(
         process.env.START_APP_FOLDER
@@ -90,7 +93,7 @@ async function monitor(
   if (!lock.acquire(100)) {
     return;
   }
-  const docker = require('./docker-cleanup').getDockerCommand();
+  const docker = getDockerCommand();
   let baseFlags = normalizeResourceLimits(
     record.options.baseResourceLimits || record.options.resourceLimits
   );
@@ -325,14 +328,14 @@ function startSnippet(uuid, name, attempt = 1, options = null) {
   if (!uuid && !standalone) {
     return '';
   }
-  const command = `${shellQuote(process.execPath)} ${shellQuote(__filename)} ${shellQuote(uuid || '')} ${shellQuote(name)} ${Number(attempt)} ${shellQuote(standalone || '')}`;
+  const command = `${shellQuote(process.execPath)} ${shellQuote(import.meta.filename)} ${shellQuote(uuid || '')} ${shellQuote(name)} ${Number(attempt)} ${shellQuote(standalone || '')}`;
   // wait reaps a crashed child even in containers whose PID 1 never reaps.
   return `( __start_cpu_child=; trap 'if [ -n "$__start_cpu_child" ]; then kill "$__start_cpu_child" 2>/dev/null; wait "$__start_cpu_child" 2>/dev/null; fi; exit 0' TERM INT HUP; while :; do ${command} >/dev/null 2>&1 & __start_cpu_child=$!; wait "$__start_cpu_child"; __start_cpu_code=$?; [ "$__start_cpu_code" -eq 0 ] && break; sleep 1 & __start_cpu_child=$!; wait "$__start_cpu_child"; done ) & __start_cpu_monitor=$!`;
 }
 function stopSnippet() {
   return 'if [ -n "$__start_cpu_monitor" ]; then kill "$__start_cpu_monitor" 2>/dev/null; wait "$__start_cpu_monitor" 2>/dev/null; fi';
 }
-module.exports = {
+export {
   statePath,
   readState,
   publicState,
@@ -340,7 +343,7 @@ module.exports = {
   startSnippet,
   stopSnippet,
 };
-if (require.main === module) {
+if (import.meta.main) {
   monitor(...process.argv.slice(2)).catch((error) => {
     process.exitCode = 1;
     if (process.env.START_DEBUG === '1') {

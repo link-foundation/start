@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /**
  * Experiment: Test screen output capture behavior
  *
@@ -7,10 +7,10 @@
  * with screen 4.00.03.
  */
 
-const { execSync, spawn, spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
+import { execSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 // Check if screen is available
 function isScreenAvailable() {

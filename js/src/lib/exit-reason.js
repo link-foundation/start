@@ -17,7 +17,8 @@
  * `exitCode` or `oomKilled`.
  */
 
-const os = require('os');
+import os from 'node:os';
+import { fromLog } from './exit-evidence.js';
 
 /**
  * Reasons carrying this prefix report memory exhaustion, whatever the mechanism
@@ -88,19 +89,70 @@ const SIGNAL_NAMES = {
  */
 const MAX_MARKER_LINE_LENGTH = 300;
 
-/**
- * Extract the whole log line containing `index`, trimmed and length-bounded.
- * @param {string} text - Log text
- * @param {number} index - Offset of the match inside `text`
- * @returns {string} The line the match sits on
- */
-function extractLineAt(text, index) {
-  const start = text.lastIndexOf('\n', index) + 1;
-  const end = text.indexOf('\n', index);
-  const line = text.slice(start, end === -1 ? undefined : end).trim();
-  return line.length > MAX_MARKER_LINE_LENGTH
-    ? `${line.slice(0, MAX_MARKER_LINE_LENGTH)}...`
-    : line;
+/** Recognize Codex and Claude stream envelopes that can quote tool output. */
+function isToolStreamLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) {
+    return false;
+  }
+  try {
+    const event = JSON.parse(trimmed);
+    switch (event.type) {
+      case 'item.started':
+      case 'item.updated':
+      case 'item.completed':
+        return event.item !== null && typeof event.item === 'object';
+      case 'user':
+      case 'assistant':
+        return event.message !== null && typeof event.message === 'object';
+      case 'stream_event':
+        return event.event !== null && typeof event.event === 'object';
+      case 'tool_progress':
+      case 'tool_use_summary':
+        return true;
+      default:
+        return false;
+    }
+  } catch {
+    return false;
+  }
+}
+
+function boundedMarkerLine(line) {
+  const trimmed = line.trim();
+  return trimmed.length > MAX_MARKER_LINE_LENGTH
+    ? `${trimmed.slice(0, MAX_MARKER_LINE_LENGTH)}...`
+    : trimmed;
+}
+
+/** Identify a persisted reason that can be traced to a quoted tool payload. */
+function isQuotedExitEvidence(value, text) {
+  return Boolean(
+    typeof value === 'string' &&
+    (isToolStreamLine(value) ||
+      text
+        ?.split('\n')
+        .some(
+          (line) =>
+            isToolStreamLine(line) &&
+            (boundedMarkerLine(line) === value ||
+              EXIT_REASON_MARKERS.some(
+                ({ reason, pattern }) => reason === value && pattern.test(line)
+              ))
+        ))
+  );
+}
+
+/** Whether an earlier memory diagnosis should be cleared on recomputation. */
+function invalidatedMemoryEvidence(record, input) {
+  const reason = record.memoryExhaustedReason;
+  return (
+    reason?.startsWith('Docker reported') ||
+    reason?.startsWith('cgroup memory.events') ||
+    reason?.startsWith('Exit-time evidence') ||
+    isQuotedExitEvidence(reason, input.logTail) ||
+    ((record.memoryExhausted === true || reason) && isStoppedByRequest(input))
+  );
 }
 
 /**
@@ -113,13 +165,16 @@ function findExitReasonMarker(text, accept = () => true) {
   if (!text) {
     return null;
   }
+  const lines = text.split('\n');
   for (const marker of EXIT_REASON_MARKERS) {
     if (!accept(marker)) {
       continue;
     }
-    const match = marker.pattern.exec(text);
-    if (match) {
-      return { reason: marker.reason, line: extractLineAt(text, match.index) };
+    const line = lines.find(
+      (line) => marker.pattern.test(line) && !isToolStreamLine(line)
+    );
+    if (line !== undefined) {
+      return { reason: marker.reason, line: boundedMarkerLine(line) };
     }
   }
   return null;
@@ -165,7 +220,7 @@ function detectMemoryMarker(text) {
  * a child OOM-killed under a command that later exits 1 is not the reason the
  * command ended (#180).
  *
- * @param {{exitCode?: number|null, logTail?: string|null, oomKilled?: boolean, cgroupMemory?: object|null}|null} input
+ * @param {{exitCode?: number|null, logTail?: string|null, oomKilled?: boolean, cgroupMemory?: object|null, exitEvidence?: object, stopRequestedAt?: string, finishedAt?: string|null}|null} input
  * @returns {{memoryExhausted: true, memoryExhaustedReason: string}|null}
  */
 function resolveMemoryExhaustion(input) {
@@ -181,9 +236,8 @@ function resolveMemoryExhaustion(input) {
     return null;
   }
 
-  const evidence =
-    input.exitEvidence || require('./exit-evidence').fromLog(input.logTail);
-  if (evidence.daemonRestart) {
+  const evidence = input.exitEvidence || fromLog(input.logTail);
+  if (evidence.daemonRestart || isStoppedByRequest(input)) {
     return null;
   }
   const marker = detectMemoryMarker(input.logTail);
@@ -245,8 +299,7 @@ function isOomKillOfCommand(input) {
   if (!input) {
     return false;
   }
-  const evidence =
-    input.exitEvidence || require('./exit-evidence').fromLog(input.logTail);
+  const evidence = input.exitEvidence || fromLog(input.logTail);
   if (!evidence.mainOom || evidence.daemonRestart) {
     return false;
   }
@@ -293,6 +346,21 @@ function signalNameForExitCode(exitCode) {
   return SIGNAL_NAMES[exitCode - 128] || null;
 }
 
+/** Whether a recorded stop explains a SIGTERM or SIGKILL exit. */
+function isStoppedByRequest(input) {
+  const signal = signalNameForExitCode(input.exitCode);
+  if (signal !== 'SIGTERM' && signal !== 'SIGKILL') {
+    return false;
+  }
+  const requested = Date.parse(input.stopRequestedAt);
+  const finished = Date.parse(input.finishedAt);
+  return (
+    Number.isFinite(requested) &&
+    (!Number.isFinite(finished) || requested <= finished) &&
+    !isOomKillOfCommand(input)
+  );
+}
+
 /**
  * Describe a terminal exit code, decoding the `128+n` signal convention.
  *
@@ -333,28 +401,24 @@ function resolveExitReason(input) {
     return null;
   }
 
-  const evidence =
-    input.exitEvidence || require('./exit-evidence').fromLog(input.logTail);
-  if (evidence.daemonRestart) {
+  const evidence = input.exitEvidence || fromLog(input.logTail);
+  // Correlated container exits are weaker evidence than a recorded stop.
+  if (evidence.daemonRestart && evidence.daemonRestartSource !== 'api') {
     return 'killed (docker daemon restart)';
   }
   const signalName = signalNameForExitCode(input.exitCode);
-  const requested = Date.parse(input.stopRequestedAt);
-  const finished = Date.parse(input.finishedAt);
-  if (
-    (signalName === 'SIGTERM' || signalName === 'SIGKILL') &&
-    Number.isFinite(requested) &&
-    (!Number.isFinite(finished) || requested <= finished) &&
-    !isOomKillOfCommand(input)
-  ) {
+  if (isStoppedByRequest(input)) {
     return `stopped by request (${signalName})`;
   }
-  const fromLog = detectExitReason(input.logTail);
+  if (evidence.daemonRestart) {
+    return 'killed (docker daemon restart)';
+  }
+  const logReason = detectExitReason(input.logTail);
   if (
-    fromLog &&
-    !(fromLog.includes('kernel-oom-killer') && !evidence.mainOom)
+    logReason &&
+    !(logReason.includes('kernel-oom-killer') && !evidence.mainOom)
   ) {
-    return fromLog;
+    return logReason;
   }
 
   if (isOomKillOfCommand(input)) {
@@ -366,7 +430,7 @@ function resolveExitReason(input) {
     : null;
 }
 
-module.exports = {
+export {
   CGROUP_OOM_EXIT_REASON,
   EXIT_REASON_MARKERS,
   UNKNOWN_EXIT_CODE,
@@ -375,7 +439,9 @@ module.exports = {
   detectExitReason,
   detectMemoryMarker,
   findExitReasonMarker,
+  invalidatedMemoryEvidence,
   isOomKillOfCommand,
+  isQuotedExitEvidence,
   resolveMemoryExhaustion,
   describeExitCode,
   resolveChildExitCode,

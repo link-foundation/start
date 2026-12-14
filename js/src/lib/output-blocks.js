@@ -251,7 +251,7 @@ function parseIsolationMetadata(extraLines) {
     }
 
     // Parse [Isolation] User: name (isolated)
-    const userMatch = line.match(/\[Isolation\] User: (\w+)/);
+    const userMatch = line.match(/\[Isolation\] User: ([\w-]+)/);
     if (userMatch) {
       metadata.user = userMatch[1];
       continue;
@@ -557,8 +557,7 @@ function formatAsNestedLinksNotation(obj, indent = 2, depth = 0) {
   return lines.join('\n');
 }
 
-module.exports = {
-  // Timeline format API (formerly "status spine")
+export {
   TIMELINE_MARKER,
   HANDOFF_SEPARATOR_WIDTH,
   SPINE, // deprecated, use TIMELINE_MARKER
@@ -566,9 +565,9 @@ module.exports = {
   FAILURE_MARKER,
   HANDOFF_SEPARATOR,
   createTimelineLine,
-  createSpineLine, // deprecated, use createTimelineLine
+  createSpineLine,
   createEmptyTimelineLine,
-  createEmptySpineLine, // deprecated, use createEmptyTimelineLine
+  createEmptySpineLine,
   createCommandLine,
   getResultMarker,
   createResultMarkerLine,
@@ -576,18 +575,12 @@ module.exports = {
   createHandoffSeparatorLine,
   parseIsolationMetadata,
   generateIsolationLines,
-
-  // Virtual command API (for multi-step execution)
   createVirtualCommandBlock,
   createVirtualCommandResult,
   createTimelineSeparator,
-
-  // Main block creation functions
   createStartBlock,
   createFinishBlock,
   formatDuration,
-
-  // Links notation utilities
   escapeForLinksNotation,
   formatAsNestedLinksNotation,
 };

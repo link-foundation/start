@@ -1,6 +1,6 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 // Does command-stream's `$` reject on a non-zero exit? (issue #234)
-// Usage: node experiments/issue-234/command-stream-exit-code.mjs
+// Usage: bun experiments/issue-234/command-stream-exit-code.mjs
 import { loadCommandStream } from '../../scripts/load-command-stream.mjs';
 
 const { use } = eval(

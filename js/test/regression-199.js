@@ -1,14 +1,15 @@
-const { describe, it, expect } = require('bun:test');
-const { parseArgs } = require('../src/lib/args-parser');
-const {
+import { describe, it, expect } from 'bun:test';
+import { parseArgs } from '../src/lib/args-parser.js';
+import {
   buildDockerRuntimeArgs,
   buildDockerRuntimeMetadata,
-} = require('../src/lib/docker-runtime-args');
-const { buildNextLevelCommand } = require('../src/lib/command-builder');
+} from '../src/lib/docker-runtime-args.js';
+import { buildNextLevelCommand } from '../src/lib/command-builder.js';
+import { dockerLabels } from '../src/lib/docker-labels.js';
+import { splitShellWords } from '../src/lib/shell-utils.js';
 
 describe('Docker attribution labels (#199)', () => {
   it('attributes replacement containers to their stable root and execution', () => {
-    const { dockerLabels } = require('../src/lib/docker-labels');
     expect(
       dockerLabels({ session: 'demo-resume-1', sessionId: 'uuid' })
     ).toContain('start-command.root-session=demo-resume-1');
@@ -71,9 +72,7 @@ describe('Docker attribution labels (#199)', () => {
       'true'
     );
     expect(
-      parseArgs(
-        require('../src/lib/shell-utils').splitShellWords(command).slice(1)
-      ).wrapperOptions.labels
+      parseArgs(splitShellWords(command).slice(1)).wrapperOptions.labels
     ).toEqual(['task=a "quote" $value']);
   });
 });

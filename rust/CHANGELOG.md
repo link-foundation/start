@@ -6,6 +6,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.0.1] - 2026-12-14
+
+Ignore fatal error text quoted in Codex and Claude tool events. Attribute SIGTERM and SIGKILL exits to a timely operator stop when there is no evidence of a main-process OOM kill.
+
+## [1.0.0] - 2026-12-13
+
+Read global shadow settings and natural language aliases from indented Links Notation. Migrate `shadow.json` to `shadow.lino` and use indented `rule` links for custom aliases. Ship default substitutions inside the installed executable.
+
+Run recursive isolation stacks using flat Links Notation groups for backends, images, endpoints, and session names. Existing bare values still work. Run the user script in the final layer and give each layer its own log.
+
+Wait for attached tmux commands when the caller has no terminal, including through an SSH hop. Preserve the pane output and command exit code. Keep detached Docker containers interactive when launched with `--keep-alive`.
+
+Verify stored execution properties against their linked copies after saving and keep those copies in sync during stale execution cleanup.
+
+Run direct commands with piped input or output and detached or headless Screen and tmux launches through command-stream when selected by the flag or environment variable.
+
+Pass `--` and every later argument to the child when the child command name precedes the separator.
+
+Keep newly created isolation accounts available until detached Screen and tmux commands finish. Report the full account name in the start and finish metadata.
+
 ## [0.45.0] - 2026-12-13
 
 Manual minor release.

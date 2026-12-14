@@ -10,13 +10,15 @@
  * a command to run.
  */
 
-const { queryStatus, listExecutions } = require('./status-formatter');
-const { ControlAction, controlExecution } = require('./execution-control');
-const { attachExecution } = require('./execution-attach');
-const { resumeAllExecutions, resumeExecution } = require('./execution-resume');
-const { uploadExecutionLog } = require('./log-uploader');
-const { snapshotResumeSettings } = require('./snapshot-resume-options');
-const { cleanupExecution } = require('./execution-cleanup');
+import { queryStatus, listExecutions } from './status-formatter.js';
+import { ControlAction, controlExecution } from './execution-control.js';
+import { attachExecution } from './execution-attach.js';
+import { resumeAllExecutions, resumeExecution } from './execution-resume.js';
+import { uploadExecutionLog } from './log-uploader.js';
+import { snapshotResumeSettings } from './snapshot-resume-options.js';
+import { cleanupExecution } from './execution-cleanup.js';
+import * as pause from './execution-pause.js';
+import { nameExecution } from './execution-identity.js';
 
 /**
  * Print a handler result, returning the process exit code.
@@ -66,7 +68,6 @@ function handleControlQuery(store, identifier, action, controlOptions = {}) {
  * @returns {number} Exit code
  */
 function handlePauseQuery(store, identifier, action, options = {}) {
-  const pause = require('./execution-pause');
   const deps = {
     outputFormat: options.outputFormat,
     reason: options.pauseReason || null,
@@ -247,7 +248,6 @@ async function dispatchQueryCommand(options, context = {}) {
     return handleCleanup(store, options.cleanupDryRun, options.cleanupTarget);
   }
   if (hasValue(options.alias) || hasValue(options.rename)) {
-    const { nameExecution } = require('./execution-identity');
     const rename = hasValue(options.rename);
     return reportResult(
       nameExecution(
@@ -262,7 +262,7 @@ async function dispatchQueryCommand(options, context = {}) {
   return null;
 }
 
-module.exports = {
+export {
   dispatchQueryCommand,
   hasQueryMode,
   handleAttachQuery,

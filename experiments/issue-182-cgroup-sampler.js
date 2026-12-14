@@ -1,10 +1,10 @@
 // Runs the #182 cgroup sampler shell against a fake cgroup tree and a fake
 // `docker`, then prints the sample and the `Memory:` log line.
-const { execFileSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const m = require('../js/src/lib/cgroup-memory');
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import * as m from '../js/src/lib/cgroup-memory.js';
 
 const id = 'c0ffee' + '0'.repeat(58);
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cg182-'));

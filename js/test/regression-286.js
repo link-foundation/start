@@ -1,17 +1,18 @@
-const { it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawn } = require('child_process');
-const fixtures = require('../../parity/fixtures/contracts.json')[
-  'natural-language-mode'
-];
+import { it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
+
 // The shipped default per-target env grants (js/src/lib/natural-language-config.js)
 // ride in the request body for targets that declare a grant (formal-ai gets
 // the workspace install grant by default); qwen and unknown targets carry none.
-const { DEFAULT_TARGET_GRANTS } = require('../src/lib/natural-language-config');
+import { DEFAULT_TARGET_GRANTS } from '../src/lib/natural-language-config.js';
 
-const cli = path.resolve(__dirname, '../src/bin/cli.js');
+const fixtures = contracts['natural-language-mode'];
+
+const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
 
 function run(root, env, args) {
   const childEnv = Object.fromEntries(

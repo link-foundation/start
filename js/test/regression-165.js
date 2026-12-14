@@ -10,27 +10,23 @@
  * footer no longer asserts a bare `oomKilled=false` next to a fatal marker.
  */
 
-const { describe, it, expect, beforeEach, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-
-const {
-  ExecutionRecord,
-  ExecutionStore,
-} = require('../src/lib/execution-store');
-const {
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { ExecutionRecord, ExecutionStore } from '../src/lib/execution-store.js';
+import {
   buildAttachedDockerKeptMessage,
   buildDetachedDockerCompletionScript,
   buildDockerKeptReasonSnippet,
-} = require('../src/lib/docker-cleanup');
+} from '../src/lib/docker-cleanup.js';
 
 const TEST_APP_FOLDER = path.join(
   os.tmpdir(),
   `regression-165-${process.pid}-${Date.now()}`
 );
-const CLI_PATH = path.join(__dirname, '../src/bin/cli.js');
+const CLI_PATH = path.join(import.meta.dirname, '../src/bin/cli.js');
 
 const HEAP_LIMIT_MARKER =
   'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory';

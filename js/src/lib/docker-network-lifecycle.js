@@ -1,6 +1,6 @@
 /** Docker multi-network lifecycle helpers. */
 
-const { spawnSync } = require('child_process');
+import { captureIsolationClient } from './command-stream.js';
 
 // Opt-in tracing, off by default: the multi-network attachment sequence
 // (`docker create` -> `docker network connect` -> `docker start`) previously
@@ -23,16 +23,20 @@ function getDockerNetworks(options = {}) {
       : [];
 }
 
-function runDockerCommand(args, env) {
+async function runDockerCommand(args, { env, useCommandStream } = {}) {
   debugLog(`$ docker ${args.join(' ')}`);
-  const result = spawnSync('docker', args, {
-    env,
-    encoding: 'utf8',
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  if (result.error) {
-    debugLog(`spawn failed: ${result.error.message}`);
-    throw result.error;
+  let result;
+  try {
+    result = await captureIsolationClient('docker', args, {
+      env,
+      useCommandStream,
+    });
+    if (result.error) {
+      throw result.error;
+    }
+  } catch (error) {
+    debugLog(`spawn failed: ${error.message}`);
+    throw error;
   }
   debugLog(
     `exit=${result.status} stdout=${JSON.stringify(
@@ -49,7 +53,7 @@ function runDockerCommand(args, env) {
   return result.stdout.trim();
 }
 
-function connectAdditionalDockerNetworks(containerName, options = {}) {
+async function connectAdditionalDockerNetworks(containerName, options = {}) {
   const networks = getDockerNetworks(options);
   debugLog(
     `connecting ${containerName} to additional networks: ${
@@ -57,11 +61,13 @@ function connectAdditionalDockerNetworks(containerName, options = {}) {
     }`
   );
   for (const network of networks.slice(1)) {
-    runDockerCommand(['network', 'connect', network, containerName]);
+    await runDockerCommand(['network', 'connect', network, containerName], {
+      useCommandStream: options.useCommandStream,
+    });
   }
 }
 
-module.exports = {
+export {
   connectAdditionalDockerNetworks,
   debugLog,
   getDockerNetworks,

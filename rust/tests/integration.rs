@@ -89,15 +89,56 @@ mod args_parser_integration_cases {
 }
 
 mod version_tests {
+    use std::process::Command;
+
     #[test]
-    fn test_cargo_version_format() {
-        // Verify Cargo.toml version is accessible and valid
-        let version = env!("CARGO_PKG_VERSION");
+    fn version_flag_reports_the_host_os_version_with_a_separator() {
+        let output = Command::new(env!("CARGO_BIN_EXE_start"))
+            .args(["--version", "--"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        let version = stdout
+            .lines()
+            .find_map(|line| line.strip_prefix("OS Version: "))
+            .expect("OS Version field should be present");
         assert!(!version.is_empty());
-        assert!(
-            version.starts_with("0."),
-            "Version should follow semver format: {}",
-            version
+        assert_ne!(version, "unavailable");
+
+        let (program, args): (&str, &[&str]) = if cfg!(target_os = "macos") {
+            ("sw_vers", &["-productVersion"])
+        } else if cfg!(windows) {
+            ("cmd", &["/d", "/c", "ver"])
+        } else {
+            ("uname", &["-r"])
+        };
+        let expected = Command::new(program).args(args).output().unwrap();
+        assert!(expected.status.success());
+        let expected = String::from_utf8_lossy(&expected.stdout);
+        if cfg!(windows) {
+            assert_eq!(version.split('.').count(), 3);
+            assert!(expected.contains(version));
+        } else {
+            assert_eq!(version, expected.trim());
+        }
+    }
+
+    #[test]
+    fn version_flag_reports_the_cargo_package_version() {
+        let output = Command::new(env!("CARGO_BIN_EXE_start"))
+            .arg("--version")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            stdout.lines().next(),
+            Some(concat!(
+                "start-command version: ",
+                env!("CARGO_PKG_VERSION"),
+                " (Rust)"
+            ))
         );
     }
 

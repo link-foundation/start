@@ -12,21 +12,18 @@
  *         finish time.
  */
 
-const { describe, it, expect, afterEach } = require('bun:test');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-
-const {
+import { describe, it, expect, afterEach } from 'bun:test';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
-} = require('../src/lib/execution-store');
-const { resolveDetachedStatus } = require('../src/lib/status-formatter');
-const {
-  buildDetachedDockerCompletionScript,
-} = require('../src/lib/docker-cleanup');
-const { finalizeDetachedExecution } = require('../src/lib/detached-finalize');
+} from '../src/lib/execution-store.js';
+import { resolveDetachedStatus } from '../src/lib/status-formatter.js';
+import { buildDetachedDockerCompletionScript } from '../src/lib/docker-cleanup.js';
+import { finalizeDetachedExecution } from '../src/lib/detached-finalize.js';
 
 const tempDirs = [];
 

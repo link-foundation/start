@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Fail-closed npm publishing for scripts/publish-to-npm.mjs (issue #234).

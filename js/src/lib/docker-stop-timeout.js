@@ -127,12 +127,12 @@ function resolveStopTimeout(record, requested, env = process.env) {
   return { seconds: DOCKER_DEFAULT_STOP_TIMEOUT, explicit: false };
 }
 
-module.exports = {
+export {
   DOCKER_DEFAULT_STOP_TIMEOUT,
   DOCKER_STOP_TIMEOUT_ENV,
-  parse: parseStopTimeoutOption,
+  parseStopTimeoutOption as parse,
   parseStopTimeoutValue,
   resolveStopTimeout,
   stopTimeoutFromEnv,
-  validate: validateStopTimeoutOption,
+  validateStopTimeoutOption as validate,
 };

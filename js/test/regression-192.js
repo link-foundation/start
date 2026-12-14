@@ -1,12 +1,14 @@
-const { it, expect } = require('bun:test');
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
-const {
+import { it, expect } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import {
   buildCgroupSamplerStartSnippet,
   buildCgroupMemoryLogSnippet,
-} = require('../src/lib/cgroup-memory');
+  buildCgroupSamplerStopSnippet,
+} from '../src/lib/cgroup-memory.js';
+
 it('samples remote/private cgroups through Docker and reports unavailable counters', () => {
   expect(buildCgroupSamplerStartSnippet('remote-task')).toContain(
     'docker exec'
@@ -30,7 +32,7 @@ for (const mode of ['remote', 'no-shell', 'outage', 'shared']) {
         [
           buildCgroupSamplerStartSnippet('remote-task'),
           'sleep 1.2',
-          require('../src/lib/cgroup-memory').buildCgroupSamplerStopSnippet(),
+          buildCgroupSamplerStopSnippet(),
           buildCgroupMemoryLogSnippet('"$TMPDIR/memory.log"'),
           'cat "$TMPDIR/memory.log"',
         ].join('; ')
@@ -39,7 +41,7 @@ for (const mode of ['remote', 'no-shell', 'outage', 'shared']) {
         '/bin/sh',
         [
           path.resolve(
-            __dirname,
+            import.meta.dirname,
             '../../experiments/issue-195-memory-sampler.sh'
           ),
           mode,

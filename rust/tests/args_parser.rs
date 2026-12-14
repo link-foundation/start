@@ -80,8 +80,7 @@ mod basic_command_parsing {
         // Should mention the conflict
         assert!(
             err.contains("attached") || err.contains("detached"),
-            "Error should mention the conflicting options: {}",
-            err
+            "Error should mention the conflicting options"
         );
     }
 
@@ -497,12 +496,7 @@ mod valid_backends_tests {
         let result = parse_args(&args(&["--isolated", "invalid", "--", "ls"]));
         let err = result.unwrap_err();
         for backend in VALID_BACKENDS.iter() {
-            assert!(
-                err.contains(backend),
-                "Error should mention '{}': {}",
-                backend,
-                err
-            );
+            assert!(err.contains(backend), "Error should mention '{backend}'");
         }
     }
 }

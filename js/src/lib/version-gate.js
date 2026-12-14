@@ -6,8 +6,8 @@
  * bare `$` with no arguments (issue #22).
  */
 
-const { printVersion } = require('./version');
-const { printUsage } = require('./usage');
+import { printVersion } from './version.js';
+import { printUsage } from './usage.js';
 
 const VERSION_RELATED_ARGS = ['--version', '-v', '--', '--verbose', '--debug'];
 
@@ -48,4 +48,4 @@ function handleVersionGate(args, verbose) {
   return false;
 }
 
-module.exports = { handleVersionGate, isVersionOnly };
+export { handleVersionGate, isVersionOnly };

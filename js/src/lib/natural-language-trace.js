@@ -22,7 +22,7 @@
  * check-file-size, so the wiring in the mode file stays within budget.
  */
 
-const { TRUNCATION_MARKER } = require('./natural-language-config');
+import { TRUNCATION_MARKER } from './natural-language-config.js';
 
 const TRACE_ANSWER_BYTE_LIMIT = 2000;
 const TRACE_FAILURE_BYTE_LIMIT = 500;
@@ -152,7 +152,7 @@ function handoffMessage(target, agent, text, settled) {
   return { role: 'system', content: buildTrace(target, agent, text, settled) };
 }
 
-module.exports = {
+export {
   THINKING_FIELDS,
   TRACE_ANSWER_BYTE_LIMIT,
   TRACE_FAILURE_BYTE_LIMIT,

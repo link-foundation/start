@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 /** Secondary diagnostic only: feature evidence and shared goldens enforce parity. */
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

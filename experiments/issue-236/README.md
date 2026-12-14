@@ -19,7 +19,7 @@ This follows Docker's documented [resource constraints](https://docs.docker.com/
 | Persist and display reservation and original specification   | Record round trips; JSON, text and links status assertions; shared record/status contracts      |
 | Preserve on in-place, snapshot and missing-container resumes | Mocked resume integration tests in both editions                                                |
 | Preserve during automatic memory recovery                    | Extended issue-191 regressions in both editions                                                 |
-| Run against real Docker                                      | `docker-smoke.cjs` in the existing Linux JavaScript and gated Rust test jobs                    |
+| Run against real Docker                                      | `docker-smoke.mjs` in the existing Linux JavaScript and gated Rust test jobs                    |
 
 The JavaScript regressions were run before the implementation: the reported
 command failed with `Unknown wrapper option: --memory-reservation`; resolution
@@ -29,9 +29,9 @@ before/after logs are retained alongside this file in the working environment.
 Run the finite real-Docker probe from the repository root:
 
 ```sh
-bun experiments/issue-236/docker-smoke.cjs js
+bun experiments/issue-236/docker-smoke.mjs js
 # After building the Rust release binary:
-node experiments/issue-236/docker-smoke.cjs rust
+bun experiments/issue-236/docker-smoke.mjs rust
 ```
 
 It launches `echo hi` with a 256 MiB hard cap and 64 MiB soft cap, verifies

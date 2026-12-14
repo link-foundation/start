@@ -40,7 +40,7 @@ $ bun test
 $ git status
 ```
 
-Quoted arguments keep their boundaries, so `$ node -e "console.log('hi')"` and
+Quoted arguments keep their boundaries, so `$ bun -e "console.log('hi')"` and
 `$ git commit -m "msg with spaces"` reach the command exactly as typed. A single
 quoted argument is still run as a shell script (`$ 'cat file.txt | grep x'`).
 See [docs/USAGE.md](docs/USAGE.md#argument-boundaries) for details.
@@ -70,6 +70,12 @@ See [docs/PIPES.md](docs/PIPES.md) for detailed guidance on piping,
 [docs/USAGE.md](docs/USAGE.md) for general usage, and
 [docs/EXAMPLES.md](docs/EXAMPLES.md) for examples checked against the
 JavaScript and Rust CLIs.
+
+For direct commands with piped input or output, use `--use-command-stream` or
+`START_USE_COMMAND_STREAM=1` to select the command-stream backend in either
+edition. Start keeps standard output and standard error separate and records
+both in the execution log. The same opt-in selects command-stream for Screen
+and tmux, SSH without a caller terminal, and detached Docker launches.
 
 ### Natural Language Commands (Aliases)
 
@@ -144,6 +150,9 @@ Set `START_NL_MODE=1` in your environment or put this configuration in
 }
 ```
 
+To migrate from `shadow.json`, move the settings into `natural-language.json`
+using the same field names.
+
 Replace the example URLs with your OpenAI-compatible endpoints. Each endpoint
 receives a POST to `<base URL>/chat/completions` with the target name as the
 model and the task text as a user message. Endpoints without a configured URL
@@ -173,19 +182,16 @@ reuse their folder and append new logs.
 
 Commands can be expressed in plain English using patterns defined in `substitutions.lino`. This file uses [Links Notation](https://github.com/link-foundation/links-notation) style patterns with variables.
 
-Each pattern is defined as a doublet link - a pair of pattern and replacement wrapped in parentheses:
+Define each rule with two quoted references, the pattern and the shell command.
+Indent both beneath `rule:`.
 
+```lino
+rule:
+  "install $packageName npm package"
+  "npm install $packageName"
 ```
-# Pattern definition in substitutions.lino:
-(
-  install $packageName npm package
-  npm install $packageName
-)
 
-# Usage:
-$ install express npm package
-# Executes: npm install express
-```
+For example, `$ install express npm package` executes `npm install express`.
 
 Variables like `$packageName`, `$version`, `$repository` are captured and used in the substitution.
 
@@ -489,16 +495,20 @@ controls terminal input when attaching.
 
 ```bash
 export API_TOKEN
-$ -i docker --image alpine --hardened --docker-user 1000:1000 \
-  --env API_TOKEN --env-file ./worker.env --timeout 15m -- ./work
+$ -i docker --image alpine:3.23 --hardened --docker-user 1000:1000 \
+  --env API_TOKEN --env-file ./worker.env --timeout 15m \
+  --volume "$PWD:/workspace:ro" -- /workspace/work
 ```
+
+Run the example from the directory containing `worker.env` and an executable
+`work` script that UID 1000 can read and execute.
 
 `--env NAME` reads the variable from the caller. `--env NAME=VALUE` supplies
 a value for the initial launch. Execution records and Docker command arguments
 use the variable names. To provide a value on resume, export it again in the
 calling shell. Start uses a new container from the saved filesystem when it
 needs to refresh the environment. `--env-file` passes the path to Docker and
-persists the path for resume. When SSH precedes Docker in a JavaScript
+persists the path for resume. When SSH precedes Docker in an
 isolation stack, the SSH server can accept the forwarded values with
 `AcceptEnv START_NESTED_DOCKER_ENV`.
 
@@ -611,9 +621,9 @@ names) and the `chain` of continued executions, oldest first, and
 preceded by a `[Start Command Lifecycle]` `continuation` line:
 
 ```bash
-$ --session-id 23200000-0000-4000-8000-00000000000a -- npm test
+$ --session-id 23200000-0000-4000-8000-00000000000a -- bun test
 $ --rename 23200000-0000-4000-8000-00000000000a nightly
-$ --continues nightly -- npm test
+$ --continues nightly -- bun test
 $ --status nightly
 ```
 
@@ -633,7 +643,8 @@ variables.
 without sending input (`docker logs -f`, `tmux attach-session -r`, or a log
 tail). If the session is already gone, `--attach` says so and points at
 `--resume` instead of leaving you with a `docker exec` command that cannot work
-on a stopped container.
+on a stopped container. With Docker's default detach keys, press `Ctrl+P` then
+`Ctrl+Q` to leave the attached terminal while the container keeps running.
 
 `--resume <id>` continues a **stopped** detached execution:
 
@@ -742,7 +753,7 @@ Status exposes `cpuPenalty` with `phase`, `since`, `limitCpus`, `baseCpus`,
 `penaltyCount` and `penalizedMs`; `penalizedMs` counts until the cap is lifted
 and never decreases. A monitor stopped with SIGTERM/SIGINT lifts its cap within
 about a second. Monitoring also works during attached runs and
-when execution tracking is disabled. JS stacked isolation forwards requests
+when execution tracking is disabled. Stacked isolation forwards requests
 until the Docker level resolves daemon capacity.
 
 Launches reserve their exact attempt/session before Docker side effects. A
@@ -871,11 +882,14 @@ the backend actually reported.
 
 The exit code is always prominently displayed after command completion, making it clear whether the command succeeded or failed.
 
-### Auto-Reporting on Failure (NPM packages)
+### Auto-Reporting on Failure
 
-When a command fails (non-zero exit code) and it's a globally installed NPM package:
+When a globally installed JavaScript command exits with an error, Start can
+look up its GitHub repository and report the failure.
 
-1. **Repository Detection** - Automatically detects the GitHub repository for NPM packages
+1. **Repository Detection** - Reads the installed package's metadata. For
+   packages without a GitHub URL in their local metadata, it tries Bun's registry
+   lookup, then npm's.
 2. **Log Upload** - Uploads a private sanitized copy of the log to GitHub (requires [gh-upload-log](https://github.com/link-foundation/gh-upload-log))
 3. **Issue Creation** - Creates an issue in the package's repository with:
    - Command that was executed
@@ -928,20 +942,38 @@ $ --isolated docker --image ghcr.io/link-foundation/box:latest -- bash -lc 'node
 $ -i docker --image konard/hive-mind-dind:latest \
     -v ~/.config/gh:/root/.config/gh \
     -v ~/.claude:/root/.claude \
-    -e GH_TOKEN=$GH_TOKEN -- gh repo list
+    -e GH_TOKEN -- gh repo list
 
 # Run a Docker-in-Docker image in privileged mode
-$ -i docker --image konard/hive-mind-dind:latest --privileged -- solve <issue-url>
+ISSUE_URL=https://github.com/owner/repo/issues/42
+$ -i docker --image konard/hive-mind-dind:latest --privileged -- solve "$ISSUE_URL"
 
 # Run tini as PID 1 so orphaned processes of a long-running task are reaped
-$ -i docker --init -d -- solve <issue-url>
+$ -i docker --init -d -- solve "$ISSUE_URL"
 
 # Run on remote server via SSH
-$ --isolated ssh --endpoint user@remote.server -- npm test
+$ --isolated ssh --endpoint user@remote.server -- ls -la
 
 # Short form with custom session name
 $ -i tmux -s my-session -d bun start
 ```
+
+Both editions accept flat Links Notation groups for isolation stacks of any
+length supported by the host. Use `_` to leave an image, endpoint, or session
+name unset at a specific level. A bare `--image` applies to every Docker level,
+and a bare `--session` names the first level. Quote references with colons,
+such as tagged Docker images.
+
+```bash
+$ --isolated '(screen docker)' --image '(_ "alpine:latest")' --session '(build-screen build-docker)' -- echo "hello from Docker"
+```
+
+Existing single values and whitespace-separated stacks still work. Install
+`$` in each intermediate environment so it can start the next level. The stack
+uses one execution ID, and each level writes its own log. When layers share an
+execution store, the outer layer owns the record. To pass `--env` values to a
+Docker level beyond SSH, allow the `START_NESTED_DOCKER_ENV` variable with
+`AcceptEnv` on the SSH server.
 
 An attached terminal gives full-screen applications the caller's dimensions and
 passes resizes and input through. On exit, the last alternate-screen frame
@@ -951,21 +983,21 @@ OpenCode example](examples/interactive-opencode.md) for all four invocations.
 
 ### User Isolation
 
-Create a new isolated user with the same group permissions as your current user to run commands in complete isolation:
+Run commands under a separate system account and home directory with the same group memberships as your current user.
 
 ```bash
-# Create an isolated user with same permissions and run command
-$ --isolated-user -- npm test
+# Run a command under a new account with inherited groups
+$ --isolated-user -- whoami
 
 # Specify custom username for the isolated user
-$ --isolated-user myrunner -- npm start
-$ -u myrunner -- npm start
+$ --isolated-user myrunner -- whoami
+$ -u myrunner -- whoami
 
 # Combine with process isolation (screen or tmux)
-$ --isolated screen --isolated-user -- npm test
+$ --isolated screen --isolated-user -- whoami
 
 # Keep the user after command completes (don't delete)
-$ --isolated-user --keep-user -- npm start
+$ --isolated-user --keep-user -- whoami
 
 # The isolated user inherits your group memberships:
 # - sudo group (if you have it)
@@ -977,15 +1009,12 @@ The `--isolated-user` option:
 
 - Creates a new system user with the same group memberships as your current user
 - Runs the command as that user
-- Automatically deletes the user after the command completes (unless `--keep-user` is specified)
+- Deletes an account it created after the command completes, including detached Screen and tmux commands. Pass `--keep-user` to retain it.
+- Uses an existing account when you supply its name and leaves that account in place
 - Requires sudo access without password (NOPASSWD configuration)
 - Works with screen and tmux isolation environments (not docker)
 
-This is useful for:
-
-- Running untrusted code in isolation
-- Testing with a clean user environment
-- Ensuring commands don't affect your user's files
+Use this to test with a clean user environment. The isolated account receives access granted by the inherited groups.
 
 #### Supported Isolation Environments
 
@@ -1024,7 +1053,7 @@ This is useful for:
 | `--network`                           | Connect to a named network (repeatable, docker only)                         |
 | `--network-alias`                     | Add an alias on the first network (repeatable, docker only)                  |
 | `--endpoint`                          | SSH endpoint (required for ssh, e.g., user@host)                             |
-| `--isolated-user, -u [name]`          | Create isolated user with same permissions (screen/tmux)                     |
+| `--isolated-user, -u [name]`          | Run as a separate user with inherited groups                                 |
 | `--keep-user`                         | Keep isolated user after command completes (don't delete)                    |
 | `--keep-alive, -k`                    | Keep session alive after command completes                                   |
 | `--auto-remove-docker-container`      | Always remove docker container after exit (docker only)                      |
@@ -1140,8 +1169,7 @@ bun install -g gh-upload-log
 2. **Output Capture** - Both stdout and stderr are captured while still being displayed
 3. **Log File** - Complete output is saved with timestamps and system info
 4. **Failure Handling** - On non-zero exit:
-   - Detects if the command is an NPM package
-   - Looks up the package's GitHub repository
+   - Identifies the installed JavaScript package and looks up its GitHub repository
    - Uploads log (if `gh-upload-log` is available)
    - Creates an issue (if `gh` is authenticated and has permission)
 
@@ -1179,7 +1207,9 @@ START_SUBSTITUTIONS_PATH=/path/to/my-rules.lino $ install mypackage npm package
 
 ### Custom Substitutions
 
-You can create your own substitution patterns by placing a `substitutions.lino` file in `~/.start-command/substitutions.lino`. User patterns take precedence over the default ones.
+You can create your own substitution patterns by placing a `substitutions.lino` file in `~/.start-command/substitutions.lino`. User patterns take precedence over the default ones. Convert old parenthesized rules to the indented `rule:` form above and quote each reference.
+
+The Rust binary includes the default rules and can also use an installed `substitutions.lino` beside the executable. To select a separate rules file, set `START_SUBSTITUTIONS_PATH` explicitly.
 
 ## Log File Format
 

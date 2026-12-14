@@ -4,13 +4,13 @@
 // through a counting wrapper. Each run starts from the same pristine store, so
 // removals persisted by one run cannot change the next.
 //
-// Usage: node experiments/issue-243-real-docker.js <before-repo> <after-repo>
+// Usage: bun experiments/issue-243-real-docker.js <before-repo> <after-repo>
 // (each repo needs js/node_modules). Bounded: containers sleep 120 s at most
 // and are removed on exit.
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync, execFileSync } = require('child_process');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync, execFileSync } from 'node:child_process';
 
 const [beforeRoot, afterRoot] = process.argv
   .slice(2)
@@ -56,7 +56,7 @@ for (let i = 0; i < 6; i++) {
 
 // Seed the store with the "after" tree's store (the format is unchanged).
 const seedHome = path.join(work, 'seed');
-const { ExecutionStore, ExecutionRecord } = require(
+const { ExecutionStore, ExecutionRecord } = await import(
   path.join(afterRoot, 'js/src/lib/execution-store.js')
 );
 const store = new ExecutionStore({

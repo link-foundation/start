@@ -1,8 +1,17 @@
-const { it, expect } = require('bun:test');
-const {
+import { it, expect } from 'bun:test';
+import {
   resolveExitReason,
   resolveMemoryExhaustion,
-} = require('../src/lib/exit-reason');
+} from '../src/lib/exit-reason.js';
+import * as evidence from '../src/lib/exit-evidence.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { ExecutionStore, ExecutionRecord } from '../src/lib/execution-store.js';
+import { finalizeDetachedExecution } from '../src/lib/detached-finalize.js';
+import { enrichDetachedStatus } from '../src/lib/status-formatter.js';
+import { buildAttachedDockerKeptMessage } from '../src/lib/docker-cleanup.js';
+
 it('historical child OOM kills cannot explain a subsequent SIGKILL', () => {
   const facts = {
     exitCode: 137,
@@ -13,7 +22,6 @@ it('historical child OOM kills cannot explain a subsequent SIGKILL', () => {
   expect(resolveMemoryExhaustion(facts)).toBeNull();
 });
 
-const evidence = require('../src/lib/exit-evidence');
 it('requires a recent sampled delta and rejects historical or malformed evidence', () => {
   const finished = '1970-01-01T00:01:40Z';
   expect(evidence.recentOomDelta('64 63 3 2 100 100', finished)).toBe(true);
@@ -76,15 +84,6 @@ it('requires Docker service and matching-container force-kill evidence for a dae
   }
 });
 it('persists terminal evidence without requiring a surviving log file', () => {
-  const fs = require('fs'),
-    path = require('path'),
-    os = require('os');
-  const {
-    ExecutionStore,
-    ExecutionRecord,
-  } = require('../src/lib/execution-store');
-  const { finalizeDetachedExecution } = require('../src/lib/detached-finalize');
-  const { enrichDetachedStatus } = require('../src/lib/status-formatter');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'evidence-194-'));
   try {
     const store = new ExecutionStore({ appFolder: dir, useLinks: false });
@@ -113,14 +112,6 @@ it('persists terminal evidence without requiring a surviving log file', () => {
 });
 
 it('keeps logged main-process evidence when no cgroup sample reaches the finalizer', () => {
-  const fs = require('fs'),
-    path = require('path'),
-    os = require('os');
-  const {
-    ExecutionStore,
-    ExecutionRecord,
-  } = require('../src/lib/execution-store');
-  const { finalizeDetachedExecution } = require('../src/lib/detached-finalize');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'logged-evidence-194-'));
   try {
     const store = new ExecutionStore({ appFolder: dir, useLinks: false });
@@ -141,31 +132,25 @@ it('keeps logged main-process evidence when no cgroup sample reaches the finaliz
     });
     expect(store.get(record.uuid).options.exitEvidence.mainOom).toBe(true);
     fs.unlinkSync(record.logPath);
-    expect(
-      require('../src/lib/status-formatter').enrichDetachedStatus(
-        store.get(record.uuid)
-      ).exitReason
-    ).toBe('memory-exhaustion (cgroup-oom-killer)');
+    expect(enrichDetachedStatus(store.get(record.uuid)).exitReason).toBe(
+      'memory-exhaustion (cgroup-oom-killer)'
+    );
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
 it('attached reporting uses attributed evidence and keeps ordinary exits final', () => {
-  const fs = require('fs'),
-    path = require('path'),
-    os = require('os');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'attached-evidence-194-'));
   try {
     const logPath = path.join(dir, 'task.log');
     fs.writeFileSync(logPath, `${evidence.MAIN_OOM}\n`);
-    const message =
-      require('../src/lib/docker-cleanup').buildAttachedDockerKeptMessage({
-        containerName: 'task',
-        exitCode: 137,
-        oomKilled: true,
-        logPath,
-      });
+    const message = buildAttachedDockerKeptMessage({
+      containerName: 'task',
+      exitCode: 137,
+      oomKilled: true,
+      logPath,
+    });
     expect(message).toContain('reports it was OOM-killed');
     for (const exitCode of [0, 1]) {
       expect(

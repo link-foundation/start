@@ -72,7 +72,181 @@
       }
     ]
   },
+  "isolation-output": {
+    "diagnostics": [
+      "[Isolation] Environment: screen, Mode: attached",
+      "[Isolation] Session: start-screen-1",
+      "[Isolation] User: start-screen-1 (isolated)"
+    ],
+    "timeline": [
+      "│ isolation screen",
+      "│ mode      attached",
+      "│ screen    start-screen-1",
+      "│ user      start-screen-1"
+    ]
+  },
+  "command-stream": {
+    "cases": [
+      {
+        "options": [
+          "--use-command-stream"
+        ],
+        "environment": "0"
+      },
+      {
+        "options": [],
+        "environment": "1"
+      }
+    ],
+    "command": [
+      "--",
+      "sh",
+      "-c",
+      "cat; echo err-253 >&2; exit 7"
+    ],
+    "stdin": "input-253\n",
+    "stderr": "err-253\n",
+    "exitCode": 7,
+    "executionMode": "command-stream",
+    "multiplexers": {
+      "backends": [
+        "screen",
+        "tmux"
+      ],
+      "diagnosticPrefix": "[command-stream] Launching ",
+      "cases": [
+        {
+          "options": [],
+          "environment": "0",
+          "selected": false
+        },
+        {
+          "options": [
+            "--use-command-stream"
+          ],
+          "environment": "0",
+          "selected": true
+        },
+        {
+          "options": [],
+          "environment": "1",
+          "selected": true
+        }
+      ],
+      "script": "test -t 1 || exit 13; printf '%s\\n' \"headless 'child' & kept\"; exit 7",
+      "output": "headless 'child' & kept",
+      "exitCode": 7
+    },
+    "ssh": {
+      "command": [
+        "printf",
+        "[%s]\\n",
+        "$START_SSH_LITERAL",
+        "a b",
+        ""
+      ],
+      "output": "[$START_SSH_LITERAL]\n[a b]\n[]\n",
+      "attachedInput": "fixture SSH stdin\n",
+      "attachedStderr": "fixture SSH stderr\n",
+      "attachedExitCode": 7,
+      "detachedExitCode": 0,
+      "connectionFailureExitCode": 255,
+      "diagnostic": "[command-stream] Launching ssh"
+    }
+  },
+  "substitutions": [
+    {
+      "name": "indented aliases preserve punctuation and shell quoting",
+      "config": "# User rules\nrule:\n  \"show (#fixture): $name\"\n  'printf \"%s\\n\" \"$name # kept\"' # explanation\n",
+      "input": "show (#fixture): sample",
+      "expected": "printf \"%s\\n\" \"sample # kept\""
+    },
+    {
+      "name": "unquoted legacy rules are not aliases",
+      "config": "(\n  show $name\n  echo $name\n)\n",
+      "input": "show sample",
+      "expected": "show sample"
+    },
+    {
+      "name": "invalid UTF-8 cannot activate aliases",
+      "config": "rule:\n  \"show sample\"\n  \"printf changed\"\n# comment: ",
+      "trailingBytes": [
+        255
+      ],
+      "input": "show sample",
+      "expected": "show sample"
+    }
+  ],
   "cli-parsing": [
+    {
+      "name": "Links Notation Docker backend and image",
+      "argv": [
+        "--isolated",
+        "(docker)",
+        "--image=(\"registry.example:5000/image:tag\")",
+        "--session=(box-run)",
+        "--init",
+        "--keep-container-on-fail",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "command": "echo hello",
+      "rawCommand": [
+        "echo",
+        "hello"
+      ],
+      "options": {
+        "session": "box-run",
+        "isolated": "docker",
+        "image": "registry.example:5000/image:tag",
+        "init": true,
+        "keepContainerOnFail": true
+      }
+    },
+    {
+      "name": "Links Notation SSH backend and endpoint",
+      "argv": [
+        "--isolation=(ssh)",
+        "--endpoint",
+        "(\"user@[2001:db8::1]:2222\")",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "command": "echo hello",
+      "rawCommand": [
+        "echo",
+        "hello"
+      ],
+      "options": {
+        "isolated": "ssh",
+        "image": null,
+        "endpoint": "user@[2001:db8::1]:2222"
+      }
+    },
+    {
+      "name": "Links Notation backend placeholder is rejected",
+      "argv": [
+        "--isolated",
+        "(_)",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "error": "Links Notation isolation sequences require a backend at every level"
+    },
+    {
+      "name": "malformed Links Notation option is rejected",
+      "argv": [
+        "--isolation",
+        "(screen (docker))",
+        "--",
+        "echo",
+        "hello"
+      ],
+      "error": "Expected a non-empty, flat Links Notation sequence"
+    },
     {
       "name": "natural-language wrapper flag",
       "argv": [
@@ -120,6 +294,55 @@
         "isolated": null,
         "detached": false,
         "status": null
+      }
+    },
+    {
+      "name": "implicit command boundary preserves child options and separator",
+      "argv": [
+        "-i",
+        "(screen)",
+        "echo",
+        "--detached",
+        "--",
+        "a b",
+        ""
+      ],
+      "command": "echo --detached -- 'a b' ''",
+      "rawCommand": [
+        "echo",
+        "--detached",
+        "--",
+        "a b",
+        ""
+      ],
+      "options": {
+        "isolated": "screen",
+        "detached": false
+      }
+    },
+    {
+      "name": "explicit command boundary preserves the child's separator",
+      "argv": [
+        "-i",
+        "(screen)",
+        "--",
+        "echo",
+        "--detached",
+        "--",
+        "a b",
+        ""
+      ],
+      "command": "echo --detached -- 'a b' ''",
+      "rawCommand": [
+        "echo",
+        "--detached",
+        "--",
+        "a b",
+        ""
+      ],
+      "options": {
+        "isolated": "screen",
+        "detached": false
       }
     },
     {
@@ -533,7 +756,7 @@
       }
     },
     {
-      "name": "Docker hardening, environment and wall-clock limit (issues #272\u2013#274)",
+      "name": "Docker hardening, environment and wall-clock limit (issues #272–#274)",
       "argv": [
         "--isolated",
         "docker",
@@ -605,6 +828,191 @@
         "id"
       ],
       "error": "Invalid --timeout duration"
+    }
+  ],
+  "isolation-stacks": [
+    {
+      "name": "mixed backends retain position and defer script evaluation",
+      "options": [
+        "--isolated",
+        "(screen ssh tmux ssh docker)",
+        "--endpoint",
+        "(_ \"user@[2001:db8::1]:2222\" _ user@host _)",
+        "--image",
+        "(_ _ _ _ \"example.test:5000/image:tag\")",
+        "--session=(_ first _ second inner)",
+        "--env",
+        "AUDIT_SECRET=synthetic-secret"
+      ],
+      "command": "printf '%s\\n' \"$START_SESSION_NAME\" | cat; exit 7",
+      "levels": [
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@[2001:db8::1]:2222",
+          "session": "first"
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@host",
+          "session": "second"
+        },
+        {
+          "isolated": "docker",
+          "image": "example.test:5000/image:tag",
+          "endpoint": null,
+          "session": "inner"
+        }
+      ]
+    },
+    {
+      "name": "bare image applies to all Docker layers",
+      "options": [
+        "--isolated",
+        "screen docker docker",
+        "--image",
+        "alpine:3",
+        "--session",
+        "outer session"
+      ],
+      "command": "echo nested",
+      "levels": [
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "outer session"
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": null
+        }
+      ]
+    },
+    {
+      "name": "nine stages retain their options and explicitly stay attached",
+      "options": [
+        "--isolated",
+        "(screen ssh tmux docker ssh screen tmux screen docker)",
+        "--endpoint",
+        "_\tuser@first\t_\t_\tuser@second\t_\t_\t_\t_",
+        "--image",
+        "(_ _ _ \"alpine:3\" _ _ _ _ \"alpine:latest\")",
+        "--session",
+        "(one two three four five six seven eight nine)",
+        "--attached",
+        "--init",
+        "--keep-container-on-fail"
+      ],
+      "attached": true,
+      "dockerFlags": [
+        "--init",
+        "--keep-container-on-fail"
+      ],
+      "command": "printf '%s\\n' \"$START_SESSION_NAME\"; exit 7",
+      "levels": [
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "one"
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@first",
+          "session": "two"
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": "three"
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": "four"
+        },
+        {
+          "isolated": "ssh",
+          "image": null,
+          "endpoint": "user@second",
+          "session": "five"
+        },
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "six"
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": "seven"
+        },
+        {
+          "isolated": "screen",
+          "image": null,
+          "endpoint": null,
+          "session": "eight"
+        },
+        {
+          "isolated": "docker",
+          "image": "alpine:latest",
+          "endpoint": null,
+          "session": "nine"
+        }
+      ]
+    },
+    {
+      "name": "Docker flags stop before a final terminal layer",
+      "options": [
+        "--isolated",
+        "(docker tmux)",
+        "--image",
+        "alpine:3",
+        "--init",
+        "--keep-container-on-fail"
+      ],
+      "command": "echo nested",
+      "levels": [
+        {
+          "isolated": "docker",
+          "image": "alpine:3",
+          "endpoint": null,
+          "session": null
+        },
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": null
+        }
+      ]
     }
   ],
   "isolation-arguments": [
@@ -738,7 +1146,7 @@
       ]
     },
     {
-      "name": "Docker applies hardening and passes only user environment names (issues #272\u2013#274)",
+      "name": "Docker applies hardening and passes only user environment names (issues #272–#274)",
       "options": {
         "capDrop": [
           "ALL"
@@ -1260,6 +1668,101 @@
       }
     }
   ],
+  "exit-diagnostics": {
+    "finishedAt": "2026-12-10T12:00:01.000Z",
+    "lines": {
+      "codex": "{\"type\":\"item.completed\",\"item\":{\"type\":\"command_execution\",\"command\":\"rg 'JavaScript heap out of memory' build.log\",\"aggregated_output\":\"FATAL ERROR: Reached heap limit\\n\"}}",
+      "claude": "{\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":\"std::bad_alloc\\nCannot allocate memory\"}]},\"type\":\"user\"}",
+      "v8": "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory",
+      "go": "fatal error: runtime: out of memory",
+      "mainOom": "Exit evidence: main-oom (recent Docker oom event)"
+    },
+    "cases": [
+      {
+        "name": "ordinary failure after quoted Codex and Claude tool output",
+        "exitCode": 1,
+        "log": [
+          "codex",
+          "claude"
+        ],
+        "legacy": {
+          "exitReason": "memory-exhaustion (v8-heap-limit)",
+          "memoryExhaustedLine": "codex"
+        },
+        "expected": {}
+      },
+      {
+        "name": "genuine stderr after quoted tool output",
+        "exitCode": 1,
+        "log": [
+          "codex",
+          "go",
+          "claude"
+        ],
+        "expected": {
+          "exitReason": "memory-exhaustion (go-runtime)",
+          "memoryExhausted": true,
+          "memoryExhaustedReason": "fatal error: runtime: out of memory"
+        }
+      },
+      {
+        "name": "operator stop by SIGTERM with a plain marker",
+        "exitCode": 143,
+        "stopRequestedAt": "2026-12-10T12:00:00.000Z",
+        "log": [
+          "v8"
+        ],
+        "legacy": {
+          "exitReason": "stopped by request (SIGTERM)",
+          "memoryExhaustedLine": "v8"
+        },
+        "expected": {
+          "exitReason": "stopped by request (SIGTERM)"
+        }
+      },
+      {
+        "name": "operator stop by SIGKILL with a sticky Docker OOM flag",
+        "exitCode": 137,
+        "stopRequestedAt": "2026-12-10T12:00:00.000Z",
+        "oomKilled": true,
+        "log": [
+          "codex",
+          "v8"
+        ],
+        "expected": {
+          "exitReason": "stopped by request (SIGKILL)"
+        }
+      },
+      {
+        "name": "stop after the container finished",
+        "exitCode": 137,
+        "stopRequestedAt": "2026-12-10T12:00:02.000Z",
+        "log": [
+          "v8"
+        ],
+        "expected": {
+          "exitReason": "memory-exhaustion (v8-heap-limit)",
+          "memoryExhausted": true,
+          "memoryExhaustedReason": "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory"
+        }
+      },
+      {
+        "name": "confirmed main-process OOM during an operator stop",
+        "exitCode": 137,
+        "stopRequestedAt": "2026-12-10T12:00:00.000Z",
+        "oomKilled": true,
+        "log": [
+          "claude",
+          "mainOom"
+        ],
+        "expected": {
+          "exitReason": "memory-exhaustion (cgroup-oom-killer)",
+          "memoryExhausted": true,
+          "memoryExhaustedReason": "Docker reported State.OOMKilled=true"
+        }
+      }
+    ]
+  },
   "attempt-status-output": [
     {
       "name": "independent OOM, ordinary and daemon-restart attempts",

@@ -4,8 +4,8 @@
  * from Bun without a TTY
  */
 
-const { spawn, spawnSync, execSync } = require('child_process');
-const fs = require('fs');
+import { spawn, spawnSync, execSync } from 'node:child_process';
+import fs from 'node:fs';
 
 async function testApproaches() {
   console.log('=== Testing Attached Mode Approaches ===\n');

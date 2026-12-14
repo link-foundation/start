@@ -9,4 +9,4 @@ trap 'rm -f "$tmp"' EXIT
 grep -F 'Code Coverage (Rust, Linux only)' "$1" \
   | cut -f3- \
   | sed -E 's/^[0-9T:.-]+Z //' > "$tmp"
-node "$root/scripts/check-rust-coverage.mjs" "$tmp" --threshold 50
+bun "$root/scripts/check-rust-coverage.mjs" "$tmp" --threshold 50

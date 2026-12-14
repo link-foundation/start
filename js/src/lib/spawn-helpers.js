@@ -9,14 +9,15 @@
  * - runWithNodeSpawn: Uses node:child_process with close event for Node.js compatibility
  */
 
-const { spawn } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const { resolveChildExitCode } = require('./exit-reason');
-const {
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { resolveChildExitCode } from './exit-reason.js';
+import {
   hasInteractiveTerminal,
   spawnInteractiveTerminal,
-} = require('./interactive-terminal');
+} from './interactive-terminal.js';
+import { EventEmitter } from 'node:events';
 
 function ensureParentDirectory(filePath) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
@@ -246,7 +247,7 @@ async function runWithBunSpawn(options) {
  *
  * @param {Object} options - Execution options (same as runWithBunSpawn)
  */
-function runWithNodeSpawn(options) {
+async function runWithNodeSpawn(options) {
   const {
     shell,
     shellArgs,
@@ -268,7 +269,7 @@ function runWithNodeSpawn(options) {
   let child;
   try {
     child = hasInteractiveTerminal()
-      ? spawnInteractiveTerminal(shell, shellArgs, {
+      ? await spawnInteractiveTerminal(shell, shellArgs, {
           env,
           logPath: logFilePath,
         })
@@ -278,7 +279,7 @@ function runWithNodeSpawn(options) {
           ...(env ? { env } : {}),
         });
   } catch (error) {
-    child = new (require('events').EventEmitter)();
+    child = new EventEmitter();
     globalThis.queueMicrotask(() => child.emit('error', error));
   }
 
@@ -400,7 +401,4 @@ function runWithNodeSpawn(options) {
   return child;
 }
 
-module.exports = {
-  runWithBunSpawn,
-  runWithNodeSpawn,
-};
+export { runWithBunSpawn, runWithNodeSpawn };

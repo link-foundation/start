@@ -238,8 +238,7 @@ fn parses_alias_and_rename_with_their_two_arguments() {
         .unwrap();
     assert!(
         combined.contains("--alias, or --rename in the same invocation"),
-        "{}",
-        combined
+        "Expected a conflict between aliasing and status"
     );
 }
 
@@ -319,7 +318,7 @@ fn test_uploader(
 ) -> Option<(Output, PathBuf)> {
     let root = sandbox.root.path();
     let fixture =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../experiments/issue-269/fake-gh.cjs");
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../js/test/fixtures/fake-upload-gh.mjs");
     let sanitizer = start_command::log_sanitizer::find_sanitizer().or_else(|| {
         let local = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../js/node_modules/.bin/sensitive-data-sanitizer");
@@ -335,7 +334,7 @@ fn test_uploader(
     let gh = root.join("gh");
     fs::write(
         &gh,
-        format!("#!/bin/sh\nexec node '{}' \"$@\"\n", fixture.display()),
+        format!("#!/bin/sh\nexec bun '{}' \"$@\"\n", fixture.display()),
     )
     .unwrap();
     fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();

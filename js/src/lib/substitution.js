@@ -5,8 +5,9 @@
  * Uses Links Notation style patterns with variables like $packageName, $version
  */
 
-const fs = require('fs');
-const path = require('path');
+import fs from 'node:fs';
+import path from 'node:path';
+import { Parser } from 'links-notation';
 
 // Debug mode from environment
 const DEBUG =
@@ -18,7 +19,16 @@ const DEBUG =
  * @returns {Array<{pattern: string, replacement: string, regex: RegExp, variables: string[]}>}
  */
 function parseLinoFile(filePath) {
-  const content = fs.readFileSync(filePath, 'utf8');
+  const bytes = fs.readFileSync(filePath);
+  let content;
+  try {
+    content = new globalThis.TextDecoder('utf-8', {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(bytes);
+  } catch {
+    return [];
+  }
   return parseLinoContent(content);
 }
 
@@ -28,76 +38,29 @@ function parseLinoFile(filePath) {
  * @returns {Array<{pattern: string, replacement: string, regex: RegExp, variables: string[]}>}
  */
 function parseLinoContent(content) {
+  let links;
+  try {
+    links = new Parser().parse(content);
+  } catch {
+    if (DEBUG) {
+      console.error('[substitution] invalid Links Notation');
+    }
+    return [];
+  }
   const rules = [];
-  const lines = content.split('\n');
-
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i].trim();
-
-    // Skip empty lines and comments
-    if (!line || line.startsWith('#')) {
-      i++;
+  for (const { id, values } of links) {
+    if (
+      id !== 'rule' ||
+      values.length !== 2 ||
+      values.some((value) => !value.id || value.values.length !== 0)
+    ) {
       continue;
     }
-
-    // Look for opening parenthesis of doublet link
-    if (line === '(') {
-      i++;
-
-      // Find the pattern line (first non-empty, non-comment line)
-      let pattern = null;
-      while (i < lines.length) {
-        const patternLine = lines[i].trim();
-        if (
-          patternLine &&
-          !patternLine.startsWith('#') &&
-          patternLine !== ')'
-        ) {
-          pattern = patternLine;
-          i++;
-          break;
-        }
-        i++;
-      }
-
-      // Find the replacement line (second non-empty, non-comment line)
-      let replacement = null;
-      while (i < lines.length) {
-        const replacementLine = lines[i].trim();
-        if (
-          replacementLine &&
-          !replacementLine.startsWith('#') &&
-          replacementLine !== ')'
-        ) {
-          replacement = replacementLine;
-          i++;
-          break;
-        }
-        i++;
-      }
-
-      // Find closing parenthesis
-      while (i < lines.length) {
-        const closeLine = lines[i].trim();
-        if (closeLine === ')') {
-          break;
-        }
-        i++;
-      }
-
-      // Create rule if both pattern and replacement found
-      if (pattern && replacement) {
-        const rule = createRule(pattern, replacement);
-        if (rule) {
-          rules.push(rule);
-        }
-      }
+    const rule = createRule(values[0].id, values[1].id);
+    if (rule) {
+      rules.push(rule);
     }
-
-    i++;
   }
-
   return rules;
 }
 
@@ -219,9 +182,8 @@ function matchAndSubstitute(input, rules) {
  * @returns {Array} Array of rules
  */
 function loadDefaultSubstitutions() {
-  // Look for substitutions.lino in the same directory as this file (src/lib)
-  // __dirname is src/lib, substitutions.lino is in the same directory
-  const defaultLinoPath = path.join(__dirname, 'substitutions.lino');
+  // Resolve the package defaults relative to the installed module.
+  const defaultLinoPath = path.join(import.meta.dirname, 'substitutions.lino');
 
   if (fs.existsSync(defaultLinoPath)) {
     try {
@@ -312,7 +274,7 @@ function processCommand(input, options = {}) {
   return result;
 }
 
-module.exports = {
+export {
   parseLinoFile,
   parseLinoContent,
   createRule,

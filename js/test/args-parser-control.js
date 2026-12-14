@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-const { parseArgs } = require('../src/lib/args-parser');
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import { parseArgs } from '../src/lib/args-parser.js';
 
 describe('control options', () => {
   it('should parse --stop with UUID or session name', () => {

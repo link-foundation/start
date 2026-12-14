@@ -24,6 +24,18 @@ fn strings(value: &Value) -> Vec<String> {
 }
 
 #[test]
+fn isolation_output_preserves_the_complete_username() {
+    let fixture = &fixtures()["isolation-output"];
+    let diagnostics = strings(&fixture["diagnostics"]);
+    let lines: Vec<_> = diagnostics.iter().map(String::as_str).collect();
+    let metadata = start_command::parse_isolation_metadata(&lines);
+    assert_eq!(
+        start_command::generate_isolation_lines(&metadata, None),
+        strings(&fixture["timeline"])
+    );
+}
+
+#[test]
 fn attempt_status_output_matches_shared_goldens() {
     for fixture in fixtures()["attempt-status-output"].as_array().unwrap() {
         let record = ExecutionRecord::from_json(&fixture["record"]).unwrap();
@@ -35,6 +47,81 @@ fn attempt_status_output_matches_shared_goldens() {
             fixture["name"]
         );
         assert_eq!(record.to_json(), fixture["record"]);
+    }
+}
+
+#[test]
+fn exit_diagnostics_match_shared_goldens() {
+    use start_command::detached_finalize::{finalize_detached_execution, DetachedFinalizeFacts};
+    use start_command::{ExecutionStore, ExecutionStoreOptions};
+
+    let fixtures = fixtures();
+    let section = &fixtures["exit-diagnostics"];
+    let finished_at = section["finishedAt"].as_str().unwrap();
+    for fixture in section["cases"].as_array().unwrap() {
+        let directory = tempfile::tempdir().unwrap();
+        let log_path = directory.path().join("execution.log");
+        let log = strings(&fixture["log"])
+            .iter()
+            .map(|key| section["lines"][key].as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&log_path, log).unwrap();
+        let mut data = fixtures["status-output"]["record"].clone();
+        data["logPath"] = json!(log_path);
+        if let Some(requested) = fixture.get("stopRequestedAt") {
+            data["options"]["stopRequestedAt"] = requested.clone();
+        }
+        let check = |record: &ExecutionRecord| {
+            let output: Value =
+                serde_json::from_str(&format_record(record, "json").unwrap()).unwrap();
+            for key in ["exitReason", "memoryExhausted", "memoryExhaustedReason"] {
+                assert_eq!(
+                    output.get(key),
+                    fixture["expected"].get(key),
+                    "{}: {key}",
+                    fixture["name"]
+                );
+            }
+        };
+        let mut terminal = data.clone();
+        terminal["exitCode"] = fixture["exitCode"].clone();
+        terminal["endTime"] = json!(finished_at);
+        terminal["endTimeSource"] = json!("docker-finished-at");
+        terminal["oomKilled"] = fixture["oomKilled"].clone();
+        if let Some(legacy) = fixture.get("legacy") {
+            terminal["exitReason"] = legacy["exitReason"].clone();
+            terminal["memoryExhausted"] = json!(true);
+            terminal["memoryExhaustedReason"] =
+                section["lines"][legacy["memoryExhaustedLine"].as_str().unwrap()].clone();
+        }
+        let record = ExecutionRecord::from_json(&terminal).unwrap();
+        check(&start_command::enrich_detached_status(&record));
+
+        let store = ExecutionStore::with_options(ExecutionStoreOptions {
+            app_folder: Some(directory.path().to_path_buf()),
+            use_links: Some(false),
+            ..ExecutionStoreOptions::default()
+        });
+        data["status"] = json!("executing");
+        data["exitCode"] = Value::Null;
+        data["endTime"] = Value::Null;
+        store
+            .save(&ExecutionRecord::from_json(&data).unwrap())
+            .unwrap();
+        let outcome = finalize_detached_execution(
+            &store,
+            &record.uuid,
+            &DetachedFinalizeFacts {
+                exit_code: fixture["exitCode"].to_string(),
+                finished_at: finished_at.into(),
+                oom_killed: fixture["oomKilled"].as_bool().unwrap_or(false).to_string(),
+                running: "false".into(),
+                ..DetachedFinalizeFacts::default()
+            },
+        );
+        assert!(outcome.updated, "{}", outcome.reason);
+        check(&store.get(&record.uuid).unwrap());
     }
 }
 
@@ -96,6 +183,7 @@ fn cli_parsing_matches_shared_goldens() {
             assert_eq!(actual, expected);
         }
         let mut observed = json!({"isolated": options.isolated, "detached": options.detached,
+            "image": options.image, "endpoint": options.endpoint,
             "session": options.session, "status": options.status, "outputFormat": options.output_format,
             "memory": options.memory, "memoryReservation": options.memory_reservation, "cpus": options.cpus, "resume": options.resume,
             "snapshotWait": seconds(options.snapshot.wait),
@@ -105,7 +193,8 @@ fn cli_parsing_matches_shared_goldens() {
             "forceSnapshot": options.snapshot.force,
             "removeOriginal": options.remove_original, "cleanup": options.cleanup,
             "cleanupDryRun": options.cleanup_dry_run, "cleanupTarget": options.cleanup_target,
-            "init": options.init, "useFormalAi": options.use_formal_ai, "naturalLanguage": options.natural_language,
+            "init": options.init, "keepContainerOnFail": options.keep_container_on_fail,
+            "useFormalAi": options.use_formal_ai, "naturalLanguage": options.natural_language,
             "stop": options.stop, "stopTimeout": options.stop_timeout,
             "timeoutMs": options.timeout_ms, "env": options.env});
         if let Some(launch) = json!(options.docker_launch).as_object() {
@@ -116,7 +205,50 @@ fn cli_parsing_matches_shared_goldens() {
             .entry("naturalLanguage")
             .or_insert(json!(false));
         for (key, expected) in &expected_options {
-            assert_eq!(&observed[key], expected, "{}: {}", fixture["name"], key);
+            let actual = observed
+                .get(key)
+                .unwrap_or_else(|| panic!("unknown option {} ({key})", fixture["name"]));
+            assert_eq!(actual, expected, "{}: {}", fixture["name"], key);
+        }
+    }
+}
+
+#[test]
+fn isolation_stacks_match_shared_goldens() {
+    for fixture in fixtures()["isolation-stacks"].as_array().unwrap() {
+        let command = fixture["command"].as_str().unwrap();
+        let mut argv = strings(&fixture["options"]);
+        let levels = fixture["levels"].as_array().unwrap();
+        for (index, expected) in levels.iter().enumerate() {
+            argv.extend(["--".to_owned(), command.to_owned()]);
+            let parsed = parse_args(&argv).unwrap();
+            let opts = parsed.wrapper_options;
+            let observed = json!({"isolated": opts.isolated, "image": opts.image, "endpoint": opts.endpoint, "session": opts.session});
+            assert_eq!(observed, *expected, "{}", fixture["name"]);
+            assert_eq!(
+                opts.attached,
+                fixture["attached"].as_bool().unwrap_or(false)
+            );
+            assert_eq!(parsed.command, command);
+            assert_eq!(
+                parsed.next_isolation_args.is_empty(),
+                index + 1 == levels.len()
+            );
+            assert!(parsed
+                .next_isolation_args
+                .iter()
+                .all(|arg| !arg.contains("synthetic-secret")));
+            if index + 1 < levels.len() {
+                let flags: Vec<String> = parsed
+                    .next_isolation_args
+                    .iter()
+                    .filter(|flag| matches!(flag.as_str(), "--init" | "--keep-container-on-fail"))
+                    .cloned()
+                    .collect();
+                let expected_flags = fixture.get("dockerFlags").map(strings).unwrap_or_default();
+                assert_eq!(flags, expected_flags);
+            }
+            argv = parsed.next_isolation_args;
         }
     }
 }
@@ -293,7 +425,7 @@ fn executes_generated_rust_parity_policy() {
 
 /// In-memory docker of the `pause-control` contracts (issue #263); the rules
 /// are spelled out in `pause-control.docker` and mirrored by
-/// `goldenDocker` in js/test/fixtures/pause-golden.cjs.
+/// `goldenDocker` in js/test/fixtures/pause-golden.js.
 struct GoldenDocker {
     name: String,
     state: std::cell::RefCell<String>,

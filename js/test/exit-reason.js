@@ -8,16 +8,15 @@
  * footer scan surfaces it as `exitReason`.
  */
 
-const { describe, it } = require('node:test');
-const assert = require('assert');
-
-const {
+import { describe, it } from 'bun:test';
+import assert from 'node:assert';
+import {
   detectExitReason,
   detectMemoryMarker,
   resolveExitReason,
   resolveMemoryExhaustion,
   signalNameForExitCode,
-} = require('../src/lib/exit-reason');
+} from '../src/lib/exit-reason.js';
 
 describe('detectExitReason', () => {
   it('should detect the V8 heap limit marker from the incident log', () => {
@@ -134,6 +133,46 @@ describe('resolveExitReason', () => {
 });
 
 describe('detectMemoryMarker', () => {
+  it('ignores quoted markers in Codex and Claude tool events', () => {
+    const tail = [
+      JSON.stringify({
+        type: 'item.completed',
+        item: {
+          type: 'command_execution',
+          command: 'rg "FATAL ERROR: Reached heap limit" build.log',
+          aggregated_output: 'JavaScript heap out of memory\n',
+        },
+      }),
+      JSON.stringify({
+        message: {
+          content: [{ type: 'tool_result', content: 'std::bad_alloc' }],
+        },
+        type: 'user',
+      }),
+    ].join('\r\n');
+
+    assert.strictEqual(detectExitReason(tail), null);
+    assert.strictEqual(detectMemoryMarker(tail), null);
+    assert.strictEqual(
+      resolveMemoryExhaustion({ exitCode: 1, logTail: tail }),
+      null
+    );
+
+    const fatal = 'fatal error: runtime: out of memory';
+    assert.deepStrictEqual(detectMemoryMarker(`${tail}\n${fatal}`), {
+      reason: 'memory-exhaustion (go-runtime)',
+      line: fatal,
+    });
+  });
+
+  it('retains a runtime diagnostic written as application JSON', () => {
+    const line = '{"type":"error","message":"Cannot allocate memory"}';
+    assert.deepStrictEqual(detectMemoryMarker(line), {
+      reason: 'memory-exhaustion (allocation-failure)',
+      line,
+    });
+  });
+
   it('should return the whole line carrying the marker', () => {
     const tail = [
       '<--- Last few GCs --->',
@@ -169,6 +208,36 @@ describe('resolveMemoryExhaustion', () => {
         oomKilled: false,
       }),
       { memoryExhausted: true, memoryExhaustedReason: marker }
+    );
+  });
+
+  it('should suppress log-only memory evidence when a stop explains the signal', () => {
+    const input = {
+      exitCode: 137,
+      logTail: marker,
+      stopRequestedAt: '2026-12-10T12:00:00.000Z',
+      finishedAt: '2026-12-10T12:00:01.000Z',
+    };
+    assert.strictEqual(resolveMemoryExhaustion(input), null);
+    assert.strictEqual(
+      resolveMemoryExhaustion({ ...input, exitCode: 143 }),
+      null
+    );
+    assert.strictEqual(
+      resolveMemoryExhaustion({ ...input, finishedAt: null }),
+      null
+    );
+    assert.strictEqual(
+      resolveMemoryExhaustion({
+        ...input,
+        finishedAt: '2026-12-10T11:59:59.000Z',
+      }).memoryExhaustedReason,
+      marker
+    );
+    assert.strictEqual(
+      resolveMemoryExhaustion({ ...input, exitCode: 134 })
+        .memoryExhaustedReason,
+      marker
     );
   });
 

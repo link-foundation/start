@@ -2,18 +2,17 @@
  * Integration tests for --status query functionality
  */
 
-const { describe, it, expect, beforeEach, afterEach } = require('bun:test');
-const { spawnSync } = require('child_process');
-const fs = require('fs');
-const path = require('path');
-const os = require('os');
-const { TextDecoder } = require('util');
-
-const {
+import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { TextDecoder } from 'node:util';
+import {
   ExecutionStore,
   ExecutionRecord,
   ExecutionStatus,
-} = require('../src/lib/execution-store');
+} from '../src/lib/execution-store.js';
 
 // Use temp directory for tests
 const TEST_APP_FOLDER = path.join(
@@ -22,7 +21,7 @@ const TEST_APP_FOLDER = path.join(
 );
 
 // Path to CLI
-const CLI_PATH = path.join(__dirname, '../src/bin/cli.js');
+const CLI_PATH = path.join(import.meta.dirname, '../src/bin/cli.js');
 
 // Helper to clean up test directory
 function cleanupTestDir() {
@@ -51,8 +50,8 @@ function runCli(args, env = {}) {
 
 function fakeGitHub(root) {
   const fixture = path.resolve(
-    __dirname,
-    '../../experiments/issue-269/fake-gh.cjs'
+    import.meta.dirname,
+    'fixtures/fake-upload-gh.mjs'
   );
   const capture = path.join(root, 'parts');
   fs.mkdirSync(capture);
@@ -539,7 +538,7 @@ describe('--status query functionality', () => {
       store.save(executingRecord);
 
       const result = runCli(['--status', executingRecord.uuid], {
-        PATH: `${path.join(__dirname, 'fixtures', 'issue-126-bin')}${path.delimiter}${process.env.PATH}`,
+        PATH: `${path.join(import.meta.dirname, 'fixtures', 'issue-126-bin')}${path.delimiter}${process.env.PATH}`,
       });
 
       expect(result.exitCode).toBe(0);

@@ -87,9 +87,14 @@ ask 0 workspace-write "$literal"
 same "$expected" "edited on the declaration line only"
 
 echo "### outcomes recorded in the evidence"
+if command -v bun >/dev/null; then
+  evidence_runtime=bun
+else
+  evidence_runtime=node
+fi
 find "$work/logs" -name '*.log' -print0 | while IFS= read -r -d '' log; do
   sed -n '/^=== Formal AI Evidence ===$/,/^}$/p' "$log" | sed 1d |
-    node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=JSON.parse(s);console.log(JSON.stringify({request:e.request,outcome:e.outcome}))})' ||
+    "$evidence_runtime" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const e=JSON.parse(s);console.log(JSON.stringify({request:e.request,outcome:e.outcome}))})' ||
     echo "(no evidence in $log)"
 done
 exit "$((failures > 0))"

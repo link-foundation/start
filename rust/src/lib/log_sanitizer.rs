@@ -23,9 +23,9 @@ pub const BLOCK_SIZE: usize = 64 * 1024;
 const MARKER: &[u8] = b"[REDACTED]";
 const COMMAND: &str = "sensitive-data-sanitizer";
 /// The library version the JavaScript package depends on.
-pub const PACKAGE: &str = "@link-foundation/sensitive-data-sanitizer@^2.3.0";
+pub const PACKAGE: &str = "@link-foundation/sensitive-data-sanitizer@^2.3.2";
 /// Requires the same verification engine as the JavaScript package.
-pub const MINIMUM_VERSION: (u64, u64, u64) = (2, 3, 0);
+pub const MINIMUM_VERSION: (u64, u64, u64) = (2, 3, 2);
 /// Path of the library CLI to use instead of the one on PATH.
 pub const OVERRIDE: &str = "START_SENSITIVE_DATA_SANITIZER";
 const OPTIONS: [&str; 4] = [
@@ -295,9 +295,9 @@ fn library_entry(program: &Path) -> Option<PathBuf> {
 // Read source descriptors first, then open logs on demand. The same credential
 // policy and record limit are used by sanitizeLogStream in JavaScript.
 const STREAM_DRIVER: &str = r#"
-const { once } = require('node:events');
-const { pathToFileURL } = require('node:url');
-const { open, stat } = require('node:fs/promises');
+import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
+import { open, stat } from 'node:fs/promises';
 async function* readSources(sources) {
   for (const { path, header } of sources) {
     if (header !== null) yield Buffer.from(header);
@@ -356,15 +356,15 @@ pub(crate) fn spawn_log_sanitizer(sources: &[LogSource]) -> Result<Child, String
     let input = serde_json::to_vec(sources).map_err(|_| blocked("ERR_SOURCE", "Log"))?;
     let launch = |runtime: &str| {
         Command::new(runtime)
-            .args(["-e", STREAM_DRIVER])
+            .args(["--input-type=module", "-e", STREAM_DRIVER])
             .arg(&entry)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
     };
-    let mut child = launch("node")
-        .or_else(|_| launch("bun"))
+    let mut child = launch("bun")
+        .or_else(|_| launch("node"))
         .map_err(|_| unavailable())?;
     if child.stdin.take().unwrap().write_all(&input).is_err() {
         let _ = child.kill();

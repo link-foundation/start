@@ -46,28 +46,33 @@
  * --alias <id> <name>, --rename <id> <name>, --append-attempt, --continues <id>: see args-parser-queries.js, launch-identity-options.js
  */
 
-const { getDefaultDockerImage } = require('./docker-utils');
-const dockerNetworkOptions = require('./docker-network-options');
-const dockerRecoveryOptions = require('./docker-recovery-options');
-const cpuPenalty = require('./cpu-penalty');
-const dockerResourceOptions = require('./docker-resource-options');
-const dockerInitOption = require('./docker-init-option');
-const dockerStopTimeout = require('./docker-stop-timeout');
-const snapshotResumeOptions = require('./snapshot-resume-options');
-const launchIdentityOptions = require('./launch-identity-options');
-const { parseSequence, isSequence } = require('./sequence-parser');
-const { buildCommandString } = require('./shell-utils');
-const {
+import { getDefaultDockerImage } from './docker-utils.js';
+import * as dockerNetworkOptions from './docker-network-options.js';
+import * as dockerRecoveryOptions from './docker-recovery-options.js';
+import * as cpuPenalty from './cpu-penalty.js';
+import * as dockerResourceOptions from './docker-resource-options.js';
+import * as dockerInitOption from './docker-init-option.js';
+import * as dockerStopTimeout from './docker-stop-timeout.js';
+import * as snapshotResumeOptions from './snapshot-resume-options.js';
+import * as launchIdentityOptions from './launch-identity-options.js';
+import {
+  parseEndpointValue,
+  parseImageValue,
+  parseIsolatedValue,
+  parseSessionValue,
+} from './sequence-parser.js';
+import { buildCommandString } from './shell-utils.js';
+import {
   VALID_OUTPUT_FORMATS,
   activeQueryModes,
   createQueryOptionDefaults,
   parseQueryOption,
   validateQueryOptions,
-} = require('./args-parser-queries');
-
-// Debug mode from environment
-const DEBUG =
-  process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
+} from './args-parser-queries.js';
+import crypto from 'node:crypto';
+import { validateLabel } from './docker-labels.js';
+import { parse, validate } from './docker-runtime-args.js';
+import { parseDeadline } from './execution-deadline.js';
 
 /**
  * Valid isolation environments
@@ -78,11 +83,6 @@ const VALID_BACKENDS = ['screen', 'tmux', 'docker', 'ssh'];
  * Valid shell options for --shell
  */
 const VALID_SHELLS = ['auto', 'bash', 'zsh', 'sh'];
-
-/**
- * Maximum depth for isolation stacking
- */
-const MAX_ISOLATION_DEPTH = 7;
 
 /**
  * UUID v4 regex pattern for validation
@@ -104,7 +104,6 @@ function isValidUUID(str) {
  * @returns {string} A new UUID v4 string
  */
 function generateUUID() {
-  const crypto = require('crypto');
   if (typeof crypto.randomUUID === 'function') {
     return crypto.randomUUID();
   }
@@ -123,63 +122,6 @@ function generateUUID() {
     hex.slice(16, 20),
     hex.slice(20),
   ].join('-');
-}
-
-/**
- * Parse --isolated value, handling both single values and sequences
- * @param {string} value - Isolation value (e.g., "docker" or "screen ssh docker")
- * @param {object} options - Options object to populate
- */
-function parseIsolatedValue(value, options) {
-  if (isSequence(value)) {
-    // Multi-value sequence (e.g., "screen ssh docker")
-    const backends = parseSequence(value).map((v) =>
-      v ? v.toLowerCase() : null
-    );
-    options.isolatedStack = backends;
-    options.isolated = backends[0]; // Current level
-  } else {
-    // Single value (backward compatible)
-    const backend = value.toLowerCase();
-    options.isolated = backend;
-    options.isolatedStack = [backend];
-  }
-}
-
-/**
- * Parse --image value, handling both single values and sequences
- * @param {string} value - Image value (e.g., "ubuntu:22.04" or "_ _ ubuntu:22.04")
- * @param {object} options - Options object to populate
- */
-function parseImageValue(value, options) {
-  if (isSequence(value)) {
-    // Multi-value sequence with placeholders
-    const images = parseSequence(value);
-    options.imageStack = images;
-    options.image = images[0]; // Current level
-  } else {
-    // Single value - will be distributed later during validation
-    options.image = value;
-    options.imageStack = null; // Will be populated during validation
-  }
-}
-
-/**
- * Parse --endpoint value, handling both single values and sequences
- * @param {string} value - Endpoint value (e.g., "user@host" or "_ user@host1 _ user@host2")
- * @param {object} options - Options object to populate
- */
-function parseEndpointValue(value, options) {
-  if (isSequence(value)) {
-    // Multi-value sequence with placeholders
-    const endpoints = parseSequence(value);
-    options.endpointStack = endpoints;
-    options.endpoint = endpoints[0]; // Current level
-  } else {
-    // Single value - will be distributed later during validation
-    options.endpoint = value;
-    options.endpointStack = null; // Will be populated during validation
-  }
 }
 
 /**
@@ -233,35 +175,24 @@ function parseArgs(args) {
     ...launchIdentityOptions.createLaunchIdentityOptionDefaults(),
   };
 
-  let commandArgs = [];
-  let i = 0;
-
-  // Find the separator '--' or detect where command starts
+  // The separator bounds option values. An earlier command word ends wrapper
+  // parsing, so a later separator is part of the child argument vector.
   const separatorIndex = args.indexOf('--');
-
-  if (separatorIndex !== -1) {
-    // Pattern 1: explicit separator
-    const wrapperArgs = args.slice(0, separatorIndex);
-    commandArgs = args.slice(separatorIndex + 1);
-
-    parseWrapperArgs(wrapperArgs, wrapperOptions);
-  } else {
-    // Pattern 2: parse until we hit a non-option argument
-    while (i < args.length) {
-      const arg = args[i];
-
-      if (arg.startsWith('-')) {
-        const consumed = parseOption(args, i, wrapperOptions);
-        if (consumed === 0) {
-          throw new Error(`Unknown wrapper option: ${arg}`);
-        }
-        i += consumed;
-      } else {
-        // Non-option argument, rest is command
-        commandArgs = args.slice(i);
-        break;
-      }
+  const wrapperArgs =
+    separatorIndex === -1 ? args : args.slice(0, separatorIndex);
+  let commandArgs = separatorIndex === -1 ? [] : args.slice(separatorIndex + 1);
+  let i = 0;
+  while (i < wrapperArgs.length) {
+    const arg = wrapperArgs[i];
+    if (!arg.startsWith('-')) {
+      commandArgs = args.slice(i);
+      break;
     }
+    const consumed = parseOption(wrapperArgs, i, wrapperOptions);
+    if (consumed === 0) {
+      throw new Error(`Unknown wrapper option: ${arg}`);
+    }
+    i += consumed;
   }
 
   // Validate options
@@ -274,29 +205,6 @@ function parseArgs(args) {
     command: buildCommandString(commandArgs),
     rawCommand: commandArgs,
   };
-}
-
-/**
- * Parse wrapper arguments
- * @param {string[]} args - Wrapper arguments
- * @param {object} options - Options object to populate
- */
-function parseWrapperArgs(args, options) {
-  let i = 0;
-  while (i < args.length) {
-    const consumed = parseOption(args, i, options);
-    if (consumed === 0) {
-      if (args[i].startsWith('-')) {
-        throw new Error(`Unknown wrapper option: ${args[i]}`);
-      }
-      if (DEBUG) {
-        console.warn(`Unknown wrapper option: ${args[i]}`);
-      }
-      i++;
-    } else {
-      i += consumed;
-    }
-  }
 }
 
 /**
@@ -314,7 +222,7 @@ function parseOption(args, index, options) {
   }
   if (arg === '--label' || arg.startsWith('--label=')) {
     const label = arg === '--label' ? args[index + 1] : arg.slice(8);
-    require('./docker-labels').validateLabel(label);
+    validateLabel(label);
     options.labels.push(label);
     return arg === '--label' ? 2 : 1;
   }
@@ -334,7 +242,7 @@ function parseOption(args, index, options) {
 
   // --isolated=<value> or --isolation=<value>
   if (arg.startsWith('--isolated=') || arg.startsWith('--isolation=')) {
-    const value = arg.split('=')[1];
+    const value = arg.slice(arg.indexOf('=') + 1);
     parseIsolatedValue(value, options);
     return 1;
   }
@@ -354,7 +262,7 @@ function parseOption(args, index, options) {
   // --session or -s
   if (arg === '--session' || arg === '-s') {
     if (index + 1 < args.length && !args[index + 1].startsWith('-')) {
-      options.session = args[index + 1];
+      parseSessionValue(args[index + 1], options);
       return 2;
     } else {
       throw new Error(`Option ${arg} requires a session name argument`);
@@ -363,7 +271,7 @@ function parseOption(args, index, options) {
 
   // --session=<value>
   if (arg.startsWith('--session=')) {
-    options.session = arg.split('=')[1];
+    parseSessionValue(arg.slice('--session='.length), options);
     return 1;
   }
 
@@ -380,7 +288,7 @@ function parseOption(args, index, options) {
 
   // --image=<value>
   if (arg.startsWith('--image=')) {
-    const value = arg.split('=')[1];
+    const value = arg.slice('--image='.length);
     parseImageValue(value, options);
     return 1;
   }
@@ -419,11 +327,7 @@ function parseOption(args, index, options) {
     return 1;
   }
 
-  const dockerRuntimeOption = require('./docker-runtime-args').parse(
-    args,
-    index,
-    options
-  );
+  const dockerRuntimeOption = parse(args, index, options);
   if (dockerRuntimeOption) {
     return dockerRuntimeOption;
   }
@@ -440,11 +344,7 @@ function parseOption(args, index, options) {
   }
 
   // --stop-timeout <seconds> (docker launches and --stop, issue #265)
-  const deadlineConsumed = require('./execution-deadline').parseDeadline(
-    args,
-    index,
-    options
-  );
+  const deadlineConsumed = parseDeadline(args, index, options);
   if (deadlineConsumed) {
     return deadlineConsumed;
   }
@@ -485,7 +385,7 @@ function parseOption(args, index, options) {
 
   // --endpoint=<value>
   if (arg.startsWith('--endpoint=')) {
-    const value = arg.split('=')[1];
+    const value = arg.slice('--endpoint='.length);
     parseEndpointValue(value, options);
     return 1;
   }
@@ -709,13 +609,6 @@ function validateOptions(options) {
     const stack = options.isolatedStack || [options.isolated];
     const stackDepth = stack.length;
 
-    // Check depth limit
-    if (stackDepth > MAX_ISOLATION_DEPTH) {
-      throw new Error(
-        `Isolation stack too deep: ${stackDepth} levels (max: ${MAX_ISOLATION_DEPTH})`
-      );
-    }
-
     // Validate each backend in the stack
     for (const backend of stack) {
       if (backend && !VALID_BACKENDS.includes(backend)) {
@@ -727,31 +620,53 @@ function validateOptions(options) {
 
     // Distribute single option values across stack if needed
     if (options.image && !options.imageStack) {
-      // Single image value - replicate for all levels
-      options.imageStack = Array(stackDepth).fill(options.image);
+      if (!stack.includes('docker')) {
+        throw new Error(
+          '--image option is only valid when isolation stack includes docker'
+        );
+      }
+      options.imageStack = stack.map((backend) =>
+        backend === 'docker' ? options.image : null
+      );
     }
 
     if (options.endpoint && !options.endpointStack) {
-      // Single endpoint value - replicate for all levels
-      options.endpointStack = Array(stackDepth).fill(options.endpoint);
+      if (!stack.includes('ssh')) {
+        throw new Error(
+          '--endpoint option is only valid when isolation stack includes ssh'
+        );
+      }
+      options.endpointStack = stack.map((backend) =>
+        backend === 'ssh' ? options.endpoint : null
+      );
     }
 
     // Validate stack lengths match
-    if (options.imageStack && options.imageStack.length !== stackDepth) {
+    for (const [option, values] of [
+      ['--image', options.imageStack],
+      ['--endpoint', options.endpointStack],
+      ['--session', options.sessionStack],
+    ]) {
+      if (values && values.length !== stackDepth) {
+        throw new Error(
+          `${option} has ${values.length} value(s) but isolation stack has ${stackDepth} level(s). ` +
+            `Use underscores (_) as placeholders for levels that don't need this option.`
+        );
+      }
+    }
+
+    if (options.imageStack?.some(Boolean) && !stack.includes('docker')) {
       throw new Error(
-        `--image has ${options.imageStack.length} value(s) but isolation stack has ${stackDepth} level(s). ` +
-          `Use underscores (_) as placeholders for levels that don't need this option.`
+        '--image option is only valid when isolation stack includes docker'
+      );
+    }
+    if (options.endpointStack?.some(Boolean) && !stack.includes('ssh')) {
+      throw new Error(
+        '--endpoint option is only valid when isolation stack includes ssh'
       );
     }
 
-    if (options.endpointStack && options.endpointStack.length !== stackDepth) {
-      throw new Error(
-        `--endpoint has ${options.endpointStack.length} value(s) but isolation stack has ${stackDepth} level(s). ` +
-          `Use underscores (_) as placeholders for levels that don't need this option.`
-      );
-    }
-
-    // Validate each level has required options
+    // Validate each level has required options and keep only applicable values.
     for (let i = 0; i < stackDepth; i++) {
       const backend = stack[i];
 
@@ -767,6 +682,8 @@ function validateOptions(options) {
           }
           options.imageStack[i] = getDefaultDockerImage();
         }
+      } else if (options.imageStack) {
+        options.imageStack[i] = null;
       }
 
       // SSH requires --endpoint
@@ -780,6 +697,8 @@ function validateOptions(options) {
               `Use a sequence like --endpoint "_ user@host _" to specify endpoints for specific levels.`
           );
         }
+      } else if (options.endpointStack) {
+        options.endpointStack[i] = null;
       }
     }
 
@@ -791,20 +710,6 @@ function validateOptions(options) {
 
     // Validate option compatibility with current level (for backward compatible error messages)
     const currentBackend = stack[0];
-
-    // Image is only valid if stack contains docker
-    if (options.image && !stack.includes('docker')) {
-      throw new Error(
-        '--image option is only valid when isolation stack includes docker'
-      );
-    }
-
-    // Endpoint is only valid if stack contains ssh
-    if (options.endpoint && !stack.includes('ssh')) {
-      throw new Error(
-        '--endpoint option is only valid when isolation stack includes ssh'
-      );
-    }
 
     validateDockerCleanupOptions(options, stack.includes('docker'));
 
@@ -837,7 +742,7 @@ function validateOptions(options) {
   }
 
   dockerRecoveryOptions.validate(options);
-  require('./docker-runtime-args').validate(options);
+  validate(options);
   dockerResourceOptions.validate(options);
   dockerInitOption.validate(options);
   dockerStopTimeout.validate(options);
@@ -847,7 +752,10 @@ function validateOptions(options) {
   cpuPenalty.validate(options);
 
   // Session name is only valid with isolation
-  if (options.session && !options.isolated) {
+  if (
+    (options.session || options.sessionStack?.some(Boolean)) &&
+    !options.isolated
+  ) {
     throw new Error('--session option is only valid with --isolated');
   }
 
@@ -933,7 +841,10 @@ function validateFormalAi(options) {
  */
 function generateSessionName(prefix = 'start') {
   const timestamp = Date.now();
-  const random = Math.random().toString(36).substring(2, 8);
+  const random = crypto
+    .randomInt(36 ** 6)
+    .toString(36)
+    .padStart(6, '0');
   return `${prefix}-${timestamp}-${random}`;
 }
 
@@ -969,7 +880,7 @@ function hasStackedIsolation(options) {
   return options.isolatedStack && options.isolatedStack.length > 1;
 }
 
-module.exports = {
+export {
   parseArgs,
   validateOptions,
   generateSessionName,
@@ -981,5 +892,4 @@ module.exports = {
   VALID_BACKENDS,
   VALID_OUTPUT_FORMATS,
   VALID_SHELLS,
-  MAX_ISOLATION_DEPTH,
 };

@@ -1,10 +1,10 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 
 /**
  * Check for files exceeding the maximum allowed line count
  * Exits with error code 1 if any files exceed the limit
  *
- * Usage: node scripts/check-file-size.mjs [--type <js|rust>]
+ * Usage: bun scripts/check-file-size.mjs [--type <js|rust>]
  */
 
 import { readdir, readFile } from 'fs/promises';
@@ -100,6 +100,7 @@ async function main() {
     '.git',
     'build',
     'target',
+    '.translation', // Local meta-language checkout used by Rust generation
     // Archived investigation evidence: third-party sources and workflow
     // snapshots copied verbatim from other repositories. They are not this
     // repository's source, so the refactoring limit does not apply to them

@@ -1,10 +1,15 @@
-const {
+import {
   normalizeResourceLimits,
   cpuCount,
   withCpuLimit,
   readDockerResourceLimits,
-} = require('./docker-resource-limits');
-const { resolveResourceOptions } = require('./docker-resource-options');
+} from './docker-resource-limits.js';
+import {
+  resolveResourceOptions,
+  parseResourceSpec,
+  readDaemonCapacity,
+} from './docker-resource-options.js';
+import { readState } from './cpu-penalty-monitor.js';
 
 // Temporary penalty quotas must never become a resumed execution's base quota.
 function restoreBaseCpu(limits, options, saved = null, inspected = false) {
@@ -49,7 +54,7 @@ function prepareResumeResources(record, probe, overrides, runner, random) {
   const base = restoreBaseCpu(
     normalizeResourceLimits(live || options.resourceLimits),
     options,
-    require('./cpu-penalty-monitor').readState(record),
+    readState(record),
     live !== null
   );
   const oldMemory = base.find((s) => s.startsWith('--memory='))?.slice(9);
@@ -69,7 +74,7 @@ function prepareResumeResources(record, probe, overrides, runner, random) {
     ];
   }
   result.oldMemory = oldMemory
-    ? require('./docker-resource-options').parseResourceSpec(oldMemory).amount
+    ? parseResourceSpec(oldMemory).amount
     : 'unlimited';
   result.resolvedLimits = {
     ...options.resolvedLimits,
@@ -93,8 +98,7 @@ function prepareResumeResources(record, probe, overrides, runner, random) {
 }
 
 function clampCpuToDaemon(limits, runner) {
-  const { readDaemonCapacity } = require('./docker-resource-options');
   const capacity = readDaemonCapacity(runner).cpus;
   return withCpuLimit(limits, Math.min(cpuCount(limits) || capacity, capacity));
 }
-module.exports = { prepareResumeResources, restoreBaseCpu, clampCpuToDaemon };
+export { prepareResumeResources, restoreBaseCpu, clampCpuToDaemon };

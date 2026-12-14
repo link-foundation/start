@@ -1,5 +1,17 @@
-const { it, expect } = require('bun:test');
-const { parseArgs } = require('../src/lib/args-parser');
+import { it, expect } from 'bun:test';
+import { parseArgs } from '../src/lib/args-parser.js';
+import { initialState, evaluate, average } from '../src/lib/cpu-penalty.js';
+import {
+  prepareResumeResources,
+  clampCpuToDaemon,
+} from '../src/lib/resume-resources.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import * as limits from '../src/lib/docker-resource-limits.js';
+
 it('CPU penalty is opt-in and accepts durations and percentage settings', () => {
   const options = parseArgs([
     '--isolated',
@@ -13,7 +25,7 @@ it('CPU penalty is opt-in and accepts durations and percentage settings', () => 
   expect(options.cpuPenaltyConfig.triggerWindowMs).toBe(1000);
   expect(options.cpuPenaltyConfig.release).toBe(65);
 });
-const { initialState, evaluate, average } = require('../src/lib/cpu-penalty');
+
 const config = {
   cpus: 2,
   trigger: 95,
@@ -103,7 +115,6 @@ it('weights timestamps rather than giving short intervals equal weight', () => {
   ).toBe(5.4);
 });
 it('resume restores the original base within resized daemon capacity', () => {
-  const { prepareResumeResources } = require('../src/lib/resume-resources');
   const record = {
     options: {
       isolated: 'docker',
@@ -136,9 +147,7 @@ it('monitor applies, lifts and reapplies with tracking disabled', () => {
   if (process.platform === 'win32') {
     return;
   }
-  const fs = require('fs'),
-    path = require('path'),
-    os = require('os');
+
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cpu-monitor-189-'));
   try {
     const logPath = path.join(dir, 'task.log');
@@ -155,12 +164,17 @@ it('monitor applies, lifts and reapplies with tracking disabled', () => {
         baseResourceLimits: [],
       },
     };
-    const result = require('child_process').spawnSync(
+    const result = spawnSync(
       '/bin/sh',
       [
-        path.resolve(__dirname, '../../experiments/issue-195-cpu-monitor.sh'),
+        path.resolve(
+          import.meta.dirname,
+          '../../experiments/issue-195-cpu-monitor.sh'
+        ),
         process.execPath,
-        require.resolve('../src/lib/cpu-penalty-monitor'),
+        fileURLToPath(
+          new URL('../src/lib/cpu-penalty-monitor.js', import.meta.url)
+        ),
         '',
         'cpu-task',
         '1',
@@ -186,7 +200,6 @@ it('monitor applies, lifts and reapplies with tracking disabled', () => {
 }, 15000);
 
 it('preserves legacy CPU quota format and the lower original base', () => {
-  const limits = require('../src/lib/docker-resource-limits');
   const base = ['--cpu-period=200000', '--cpu-quota=100000'];
   expect(limits.cpuCount(base)).toBe(0.5);
   expect(limits.withCpuLimit(base, 0.25)).toEqual([
@@ -197,14 +210,14 @@ it('preserves legacy CPU quota format and the lower original base', () => {
     '--cpu-period=100000',
     '--cpu-quota=25000',
   ]);
-  const { clampCpuToDaemon } = require('../src/lib/resume-resources');
+
   expect(
     clampCpuToDaemon(base, () => ({
       success: true,
       stdout: '{"NCPU":4,"MemTotal":1073741824}',
     }))
   ).toEqual(['--cpu-period=100000', '--cpu-quota=50000']);
-  const { prepareResumeResources } = require('../src/lib/resume-resources');
+
   const overridden = prepareResumeResources(
     {
       options: {

@@ -14,10 +14,12 @@
  * sanitizer dependency and publication policy (rust/src/lib/log_sanitizer.rs).
  */
 
-const fs = require('fs');
-const os = require('os');
-const path = require('path');
-const { spawnSync } = require('child_process');
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { resolveCommand } from './log-uploader.js';
 
 const BLOCK_SIZE = 64 * 1024;
 const MARKER = '[REDACTED]';
@@ -50,20 +52,13 @@ function isFile(filePath) {
 }
 
 function findBundledCli() {
-  // Walk up node_modules directories the way require() does; the package
-  // exports only ESM, so require.resolve() cannot locate its files.
-  const relative = path.join(PACKAGE, 'bin', `${COMMAND}.js`);
-  let directory = __dirname;
-  for (;;) {
-    const candidate = path.join(directory, 'node_modules', relative);
-    if (isFile(candidate)) {
-      return candidate;
-    }
-    const parent = path.dirname(directory);
-    if (parent === directory) {
-      return null;
-    }
-    directory = parent;
+  try {
+    // The dependency exports src/index.js and its executable lives in bin/.
+    const entry = import.meta.resolve(PACKAGE);
+    const candidate = fileURLToPath(new URL(`../bin/${COMMAND}.js`, entry));
+    return isFile(candidate) ? candidate : null;
+  } catch {
+    return null;
   }
 }
 
@@ -80,7 +75,7 @@ function resolveSanitizerCommand(env = process.env) {
   if (bundled) {
     return { command: process.execPath, args: [bundled] };
   }
-  const { resolveCommand } = require('./log-uploader');
+
   const command = resolveCommand(COMMAND);
   return command ? { command, args: [] } : null;
 }
@@ -261,7 +256,7 @@ function sanitizeLogToTemp(sourcePath, options = {}) {
   }
 }
 
-module.exports = {
+export {
   BLOCK_SIZE,
   SanitizationError,
   resolveSanitizerCommand,

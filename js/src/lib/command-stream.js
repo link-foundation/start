@@ -1,8 +1,7 @@
 /**
  * Command-Stream Wrapper for start-command
  *
- * This module provides a bridge to the command-stream library, which uses ESM,
- * from the CommonJS-based start-command codebase.
+ * This module adapts command-stream to the CLI’s execution and output APIs.
  *
  * The command-stream library provides:
  * - Shell command execution with streaming support
@@ -11,7 +10,9 @@
  * - Real-time output capture
  */
 
-const { resolveChildExitCode } = require('./exit-reason');
+import { resolveChildExitCode } from './exit-reason.js';
+import { spawn, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 // Debug mode from environment
 const DEBUG =
@@ -30,6 +31,118 @@ async function getCommandStream() {
     commandStream = await import('command-stream/core');
   }
   return commandStream;
+}
+
+function canUseCommandStream(useCommandStream) {
+  const trace = process.env.COMMAND_STREAM_TRACE;
+  // The library traces constructor options before applying trace: false.
+  // Isolation arguments and environment can contain private values.
+  return (
+    useCommandStream &&
+    (trace === 'false' ||
+      (trace !== 'true' && process.env.COMMAND_STREAM_VERBOSE !== 'true'))
+  );
+}
+
+/** Launch an isolation client with its exact argument vector. */
+async function launchIsolationClient(
+  file,
+  args,
+  {
+    useCommandStream,
+    env,
+    interactive = false,
+    stdin = interactive ? 'inherit' : 'ignore',
+  } = {}
+) {
+  if (!canUseCommandStream(useCommandStream)) {
+    if (interactive) {
+      return new Promise((resolve, reject) => {
+        const child = spawn(file, args, { env, stdio: 'inherit' });
+        child.once('error', reject);
+        child.once('close', (code, signal) => {
+          resolve(resolveChildExitCode(code, signal));
+        });
+      });
+    }
+    const result = spawnSync(file, args, {
+      env,
+      stdio: 'inherit',
+    });
+    if (result.error) {
+      throw result.error;
+    }
+    return resolveChildExitCode(result.status, result.signal);
+  }
+  const { command, exec } = await getCommandStream();
+  if (DEBUG) {
+    console.error(`[command-stream] Launching ${file}`);
+  }
+  const options = {
+    env,
+    interactive,
+    stdin,
+    stdout: 'inherit',
+    stderr: 'inherit',
+    mirror: false,
+    capture: false,
+    trace: false,
+  };
+  // The asynchronous command-stream launcher checks all three descriptors
+  // for a terminal. The synchronous exact-argv path can inherit redirected
+  // descriptors without pumping or detaching them from the caller.
+  const result =
+    stdin === 'inherit' &&
+    !(
+      interactive &&
+      process.stdin.isTTY &&
+      process.stdout.isTTY &&
+      process.stderr.isTTY
+    )
+      ? command(file, ...args).sync(options)
+      : await exec(file, args, options);
+  return resolveChildExitCode(result.code);
+}
+
+async function captureIsolationClient(file, args, { env, useCommandStream }) {
+  if (!canUseCommandStream(useCommandStream)) {
+    return spawnSync(file, args, {
+      env,
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+  }
+  const { exec } = await getCommandStream();
+  if (DEBUG) {
+    console.error(`[command-stream] Launching ${file}`);
+  }
+  const result = await exec(file, args, {
+    env,
+    stdin: 'ignore',
+    mirror: false,
+    capture: true,
+    trace: false,
+  });
+  return {
+    status: resolveChildExitCode(result.code),
+    stdout: outputText(result.stdout),
+    stderr: outputText(result.stderr),
+  };
+}
+
+/** Execute inside a caller-owned PTY, with the three terminal FDs inherited. */
+function multiplexerTerminalArgs(file, args, useCommandStream) {
+  return useCommandStream
+    ? [process.execPath, fileURLToPath(import.meta.url), file, ...args]
+    : [file, ...args];
+}
+
+if (import.meta.main) {
+  const [, , file, ...args] = process.argv;
+  process.exitCode = await launchIsolationClient(file, args, {
+    useCommandStream: true,
+    interactive: true,
+  });
 }
 
 /**
@@ -261,8 +374,11 @@ async function runWithHandlers(command, handlers = {}, options = {}) {
   return await runner;
 }
 
-module.exports = {
+export {
   getCommandStream,
+  launchIsolationClient,
+  captureIsolationClient,
+  multiplexerTerminalArgs,
   outputText,
   execCommand,
   execCommandAsync,

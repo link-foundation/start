@@ -61,11 +61,11 @@
  * handoff behavior are built elsewhere and stay byte-identical either way.
  */
 
-const { createSpineGuardedNote } = require('./spine-sink');
+import { createSpineGuardedNote } from './spine-sink.js';
 
-const { THINKING_FIELDS } = require('./natural-language-trace');
+import { THINKING_FIELDS } from './natural-language-trace.js';
 
-const {
+import {
   createTimelineLine,
   createEmptyTimelineLine,
   createCommandLine,
@@ -73,7 +73,7 @@ const {
   createResultMarkerLine,
   createHandoffSeparatorLine,
   getResultMarker,
-} = require('./output-blocks');
+} from './output-blocks.js';
 
 // Branch connectors for the nested (git-log-graph) timeline style.
 const BRANCH_CONNECTOR = '├─';
@@ -876,7 +876,7 @@ function renderAgentTranscript(agent) {
   return lines;
 }
 
-module.exports = {
+export {
   agentVerdict,
   createRenderers,
   spineGuardedNote,
