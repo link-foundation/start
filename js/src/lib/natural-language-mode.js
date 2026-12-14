@@ -51,12 +51,23 @@ import {
   postChatMessages,
   responseText,
 } from './natural-language-chat.js';
+// Agent-commander routing and the opencode connected-model limits live in a
+// sibling module: agent control routes through agent-commander when available,
+// with direct HTTP only as the fallback.
+import {
+  dispatchAgentRound,
+  effectiveContextBudget,
+  opencodeConfigPath,
+  readOpenCodeModelLimits,
+  resolveAgentCommander,
+} from './natural-language-agent-commander.js';
 // The summarization chain lives in its sibling module (line budget). Its
 // default algorithm is the recursive map-reduce summarization (summarizeContent),
 // applied to both the formal-ai and qwen steps inside the chain.
 import {
   SUMMARY_INSTRUCTION,
   buildRunRecord,
+  createStreamLog,
   planSummaryParts,
   renderSummaryLines,
   runSummarizationChain,
@@ -78,10 +89,12 @@ import {
 } from './natural-language-context.js';
 // Task-folder storage lives in the sibling module (line budget).
 import {
+  accumulateTaskFolder,
   agentLog,
   claimTaskDir,
   fileStamp,
   publishNewFile,
+  resolveDatasetDir,
   resolveLogDir,
   timestamp,
 } from './natural-language-store.js';
@@ -436,14 +449,14 @@ function assistantMessageOf(body) {
 // advertised, execute every planned tool call locally, feed the results back,
 // and continue until the target stops planning or the wall-clock budget
 // elapses. Options: {timeoutMs, commandTimeoutMs, timeBudgetMs, cwd, note,
-// renderer, traceMessage, env, systemPrompt, contextBudget}. A non-empty
-// systemPrompt rides as the leading system message (the configured executing
-// prompt for the target); empty keeps the plain request shape. Every round
-// sends a bounded copy of the history — contextBudget is the safe character
-// budget (`agentContextBudget` / START_NL_AGENT_CONTEXT_BUDGET) — so a long
-// task can never overflow the target's context window; the full transcript
-// still rides in the round records and the log. Returns {receipt, rounds,
-// executed, settled, progress}.
+// renderer, traceMessage, env, systemPrompt, contextBudget, agentCommander,
+// modelLimits}. Agent control routes through agent-commander when available
+// (resolved once and passed in, or resolved here); direct HTTP is only the
+// fallback. Each round's budget is the configured `agentContextBudget`
+// tightened to the target's opencode connected-model limit (qwen: context
+// 172032 / input 147456 / output 49152; formal-ai is uncapped), so a long
+// task never overflows the window. Returns {receipt, rounds, executed,
+// settled, progress}.
 async function runAgentTarget(baseUrl, target, request, options = {}) {
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -455,8 +468,14 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     traceMessage: trace = null,
     env = null,
     systemPrompt: rawSystemPrompt = '',
-    contextBudget = DEFAULT_AGENT_CONTEXT_BUDGET,
+    contextBudget: rawBudget = DEFAULT_AGENT_CONTEXT_BUDGET,
+    agentCommander: commanderOption,
+    modelLimits: limitsOption,
   } = options;
+  const commander = commanderOption ?? resolveAgentCommander();
+  const modelLimits = limitsOption ?? readOpenCodeModelLimits();
+  // Never exceed the connected model's window (qwen bounded, formal-ai not).
+  const contextBudget = effectiveContextBudget(target, rawBudget, modelLimits);
   // Spine invariant (docs/output-guidelines.md).
   const note = spineGuardedNote(rawNote);
   const messages = [];
@@ -487,12 +506,16 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     // system message, the handoff trace and the task prompt always ride, and
     // the most recent rounds stay byte-exact.
     const requestMessages = boundAgentMessages(messages, contextBudget);
-    receipt = await postChatMessages(baseUrl, target, requestMessages, {
-      timeoutMs,
-      tools: AGENT_TOOLS,
-      toolChoice: 'auto',
-      env,
-    });
+    // Agent control routes through agent-commander; direct HTTP is the
+    // fallback when it is unavailable or the dispatch fails.
+    receipt = await dispatchAgentRound(
+      commander,
+      postChatMessages,
+      baseUrl,
+      target,
+      requestMessages,
+      { timeoutMs, tools: AGENT_TOOLS, toolChoice: 'auto', env }
+    );
     const message = receipt.ok ? assistantMessageOf(receipt.body) : null;
     const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
     const round = {
@@ -629,19 +652,38 @@ async function runNaturalLanguageMode(options) {
   // Experimental summarization chaining: when enabled, nothing prints while
   // targets execute; the summarization chain below replaces the summary print.
   const summarizeEnabled = config.summarize === true;
-  // The full CLI output of the run is captured line by line (complete, never
-  // a truncated excerpt) and written beside the logs as the summarization
-  // source for the layered chain.
+  // The full CLI output of the run is streamed to disk as it is produced
+  // (complete, never a truncated excerpt, never buffered until the end): a
+  // streaming CLI-output log is opened the moment the task log folder opens
+  // and every line is flushed immediately, so the log holds the complete
+  // output even when the run fails or is interrupted. Lines produced before
+  // the folder opens are collected and flushed into the log as it opens.
   const cliOutputLines = [];
-  const captureNote = (line) => {
+  let cliOutputLog = null;
+  const streamToCliLog = (line) => {
+    if (cliOutputLog) {
+      cliOutputLog.writeLine(String(line ?? ''));
+      return;
+    }
     cliOutputLines.push(String(line ?? ''));
   };
-  const streamNote = summarizeEnabled ? captureNote : note;
+  const streamNote = summarizeEnabled ? streamToCliLog : note;
   const startedAt = timestamp();
   const stamp = `${fileStamp()}-${randomUUID()}`;
   const agentTargets = Array.isArray(config.agentTargets)
     ? config.agentTargets
     : DEFAULT_AGENT_TARGETS;
+  // Agent control routes through agent-commander (resolved once per run; the
+  // direct-HTTP path is the fallback when unavailable). The connected model
+  // limits come from the opencode global config
+  // (~/.config/opencode/opencode.json): qwen respects its context window,
+  // formal-ai stays essentially unlimited.
+  const agentCommander = resolveAgentCommander(
+    config.agentCommander ?? process.env
+  );
+  const modelLimits = readOpenCodeModelLimits(
+    config.opencodeConfigPath ?? opencodeConfigPath()
+  );
   // Compact trace of the previous agent target, handed to the NEXT target.
   let previousAgentTrace = null;
   const rememberAgentTrace = (receipt) => {
@@ -702,9 +744,10 @@ async function runNaturalLanguageMode(options) {
           // The configured executing system prompt for this target (empty
           // when none is declared, keeping the plain request shape).
           systemPrompt: agentSystemPromptFor(target, 'executing', config),
-          // Safe character budget for every round's assembled request, so a
-          // long task never overflows the target's context window.
+          // Agent-commander routing and opencode model limits.
           contextBudget: agentContextBudgetFor(config),
+          agentCommander,
+          modelLimits,
         });
       } finally {
         // Rendering never changes the receipt.
@@ -771,11 +814,25 @@ async function runNaturalLanguageMode(options) {
   await waitForCommand;
   const logDir = resolveLogDir(config, cwd);
   fs.mkdirSync(logDir, { recursive: true });
+  // The formal-ai pull request dataset folder: when a prDir is configured and
+  // differs from the local collection folder, every run's task folder is also
+  // accumulated into it (accumulateTaskFolder, below) so all logs land in the
+  // dataset while the local copies keep working.
+  const datasetDir = resolveDatasetDir(config, logDir, cwd);
   const {
     dir: taskDir,
     name: taskName,
     reused,
   } = claimTaskDir(logDir, request);
+  // The CLI-output log opens here and stays open for the rest of the run:
+  // every CLI-output line is flushed to disk as it arrives. The lines
+  // collected before the folder opened are flushed into the log first, so no
+  // content is lost to a failure later in the run.
+  cliOutputLog = createStreamLog(path.join(taskDir, `${stamp}.cli-output.log`));
+  for (const line of cliOutputLines) {
+    cliOutputLog.writeLine(line);
+  }
+  cliOutputLines.length = 0;
   const results = [];
   const rejectedTargets = [];
   let failures = 0;
@@ -796,15 +853,21 @@ async function runNaturalLanguageMode(options) {
       const targetDir = path.join(taskDir, target);
       fs.mkdirSync(targetDir, { recursive: true });
       const logPath = path.join(targetDir, `${stamp}.log`);
-      const logText = agentLog({
-        receipt,
-        agent: receipt.agent ?? null,
-        startedAt,
-        taskName,
-        request,
-        baseUrl,
-      });
-      publishNewFile(logPath, `${logText}\n`);
+      // The log file is opened at the start of the stage and flushed line by
+      // line as content arrives, so the log holds the partial session even
+      // when the run fails or is interrupted.
+      const targetLog = createStreamLog(logPath);
+      targetLog.writeLine(
+        agentLog({
+          receipt,
+          agent: receipt.agent ?? null,
+          startedAt,
+          taskName,
+          request,
+          baseUrl,
+        })
+      );
+      targetLog.close();
       results.push({
         target,
         ok: receipt.ok,
@@ -836,6 +899,14 @@ async function runNaturalLanguageMode(options) {
     ? authorityVerdict === 'succeeded'
     : failures === 0 && executed.every((entry) => entry.ok);
 
+  // Accumulate this run's task folder into the formal-ai pull request dataset
+  // folder (prDir): every log lands in the dataset while the local task folder
+  // keeps its own copies. datasetDir is null when no prDir is configured.
+  let datasetTaskDir = null;
+  if (datasetDir) {
+    datasetTaskDir = accumulateTaskFolder(datasetDir, taskDir, request);
+  }
+
   if (summarizeEnabled) {
     // Layered summarization: formal-ai summarizes the full CLI output of both
     // task agents (captured completely above), qwen produces the final
@@ -849,7 +920,8 @@ async function runNaturalLanguageMode(options) {
       taskDir,
       stamp,
       logDir,
-      cliOutput: cliOutputLines.join('\n'),
+      cliOutput: cliOutputLog,
+      cliOutputPath: cliOutputLog.path,
       renderer,
       note,
     });
@@ -881,6 +953,8 @@ async function runNaturalLanguageMode(options) {
     logDir,
     taskDir,
     taskName,
+    datasetDir,
+    datasetTaskDir,
     reused,
     results,
     failures,
@@ -910,6 +984,7 @@ export {
   PRUNED_TOOL_RESULT,
   renderAgentTranscript,
   renderSummaryLines,
+  resolveDatasetDir,
   resolveLogDir,
   responseText,
   runAgentTarget,

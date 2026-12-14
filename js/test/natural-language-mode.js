@@ -5,8 +5,10 @@ import path from 'node:path';
 
 import { HANDOFF_SEPARATOR_WIDTH } from '../src/lib/output-blocks.js';
 import {
+  accumulateTaskFolder,
   promptFolderName,
   promptMarkdown,
+  resolveDatasetDir,
   resolveTaskDir,
 } from '../src/lib/natural-language-store.js';
 import {

@@ -24,7 +24,9 @@
  * folder path where all logs are written.
  */
 
+import fs from 'node:fs';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 
 import {
   DEFAULT_SUMMARY_INPUT_BUDGET,
@@ -35,6 +37,119 @@ import {
 } from './natural-language-config.js';
 import { postChatMessages, responseText } from './natural-language-chat.js';
 import { publishNewFile, timestamp } from './natural-language-store.js';
+
+/**
+ * Open a log file for streaming writes: every write goes straight to disk and
+ * is flushed immediately, so the log always holds at least the content
+ * produced so far even when the run fails or is interrupted. When the file
+ * cannot be opened (or a write fails), a silent sink keeps the run going —
+ * logs are best-effort and never break the run itself.
+ */
+export function createStreamLog(logPath) {
+  let fd;
+  try {
+    fd = fs.openSync(logPath, 'wx');
+  } catch {
+    return {
+      path: logPath,
+      bytes: 0,
+      write() {},
+      writeLine() {},
+      close() {},
+    };
+  }
+  let bytes = 0;
+  const write = (text) => {
+    if (fd === undefined) {
+      return;
+    }
+    const buffer = Buffer.from(String(text ?? ''), 'utf8');
+    try {
+      fs.writeSync(fd, buffer);
+      bytes += buffer.length;
+    } catch {
+      // A failed log write must not interrupt the run.
+    }
+  };
+  return {
+    path: logPath,
+    get bytes() {
+      return bytes;
+    },
+    write,
+    writeLine(line) {
+      write(`${line}\n`);
+    },
+    close() {
+      if (fd === undefined) {
+        return;
+      }
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // Already closed or invalid handle.
+      }
+      fd = undefined;
+    },
+  };
+}
+
+/**
+ * Read at most `maxBytes` from the tail of a file, in bounded chunks, so a
+ * huge log is never loaded whole into memory. When the read starts
+ * mid-line, the partial first line is dropped so callers only see complete
+ * lines. Missing or empty files read as ''.
+ */
+export function readBoundedTail(logPath, maxBytes) {
+  let stat;
+  try {
+    stat = fs.statSync(logPath, { throwIfNoEntry: false });
+  } catch {
+    return '';
+  }
+  if (!stat?.isFile() || stat.size === 0) {
+    return '';
+  }
+  const start = Math.max(0, stat.size - Math.max(0, maxBytes));
+  const length = stat.size - start;
+  let fd;
+  try {
+    fd = fs.openSync(logPath, 'r');
+  } catch {
+    return '';
+  }
+  try {
+    const chunks = [];
+    const CHUNK = 64 * 1024;
+    let position = start;
+    let remaining = length;
+    while (remaining > 0) {
+      const size = Math.min(CHUNK, remaining);
+      const chunk = Buffer.alloc(size);
+      const read = fs.readSync(fd, chunk, 0, size, position);
+      if (read <= 0) {
+        break;
+      }
+      chunks.push(read === size ? chunk : chunk.subarray(0, read));
+      position += read;
+      remaining -= read;
+    }
+    const text = new StringDecoder('utf8').write(Buffer.concat(chunks));
+    if (start > 0) {
+      const newline = text.indexOf('\n');
+      return newline === -1 ? '' : text.slice(newline + 1);
+    }
+    return text;
+  } catch {
+    return '';
+  } finally {
+    try {
+      fs.closeSync(fd);
+    } catch {
+      // Handle already closed.
+    }
+  }
+}
 
 // Experimental summarization chaining (config.summarize): formal-ai summarizes
 // the combined run record, then qwen produces the final summary. Plain chat
@@ -275,8 +390,10 @@ async function summarizeContent(content, options = {}) {
 // prompts sent to formal-ai and qwen (and their configured summarizing
 // system prompts), and the qwen summarization response text, so the record
 // carries the task prompts, the summarization prompts, and the final
-// summary qwen produced.
-function buildRunRecord(results, rejected, prompts = {}) {
+// summary qwen produced. Sections are produced incrementally so the record
+// can be streamed to disk section by section as each stage completes, and
+// joined into the same text as before.
+function runRecordSections(results, rejected) {
   const sections = results.map((result) => {
     const calls = (result.executed ?? [])
       .map((call) => `- ${call.name} [${call.ok ? 'ok' : 'failed'}]`)
@@ -297,15 +414,29 @@ function buildRunRecord(results, rejected, prompts = {}) {
       `### ${entry.target}\nstatus: failed\nfailure: ${entry.failure}`
     );
   }
-  const promptParts = [];
+  return sections;
+}
+
+function buildRunRecord(results, rejected, prompts = {}) {
+  return [
+    ...runRecordSections(results, rejected),
+    ...promptSectionsOf(prompts),
+  ].join('\n\n');
+}
+
+// The prompt sections of a run record (task prompt, summarization prompts and
+// system prompts, and the qwen summarization response text), produced as a
+// list so the record can be streamed to disk section by section.
+function promptSectionsOf(prompts = {}) {
+  const parts = [];
   if (typeof prompts.request === 'string' && prompts.request !== '') {
-    promptParts.push(`task prompt:\n${prompts.request}`);
+    parts.push(`task prompt:\n${prompts.request}`);
   }
   if (
     typeof prompts.formalAiPrompt === 'string' &&
     prompts.formalAiPrompt !== ''
   ) {
-    promptParts.push(
+    parts.push(
       `summarization prompt sent to formal-ai:\n${prompts.formalAiPrompt}`
     );
   }
@@ -313,22 +444,18 @@ function buildRunRecord(results, rejected, prompts = {}) {
     typeof prompts.formalAiSystemPrompt === 'string' &&
     prompts.formalAiSystemPrompt !== ''
   ) {
-    promptParts.push(
+    parts.push(
       `formal-ai summarizing system prompt:\n${prompts.formalAiSystemPrompt}`
     );
   }
   if (typeof prompts.qwenPrompt === 'string' && prompts.qwenPrompt !== '') {
-    promptParts.push(
-      `summarization prompt sent to qwen:\n${prompts.qwenPrompt}`
-    );
+    parts.push(`summarization prompt sent to qwen:\n${prompts.qwenPrompt}`);
   }
   if (
     typeof prompts.qwenSystemPrompt === 'string' &&
     prompts.qwenSystemPrompt !== ''
   ) {
-    promptParts.push(
-      `qwen summarizing system prompt:\n${prompts.qwenSystemPrompt}`
-    );
+    parts.push(`qwen summarizing system prompt:\n${prompts.qwenSystemPrompt}`);
   }
   // The qwen summarization response text: the final summary qwen produced,
   // recorded whether the summarization ran in one direct pass or through the
@@ -337,14 +464,9 @@ function buildRunRecord(results, rejected, prompts = {}) {
     typeof prompts.qwenSummaryText === 'string' &&
     prompts.qwenSummaryText !== ''
   ) {
-    promptParts.push(
-      `qwen summarization response:\n${prompts.qwenSummaryText}`
-    );
+    parts.push(`qwen summarization response:\n${prompts.qwenSummaryText}`);
   }
-  if (promptParts.length > 0) {
-    sections.push(promptParts.join('\n\n'));
-  }
-  return sections.join('\n\n');
+  return parts;
 }
 
 // Strip markdown formatting from summary text so the default summary prints
@@ -386,27 +508,48 @@ function renderSummaryLines(text, config) {
 
 // One chat-completions summarization request, tolerating failure; a non-empty
 // systemPrompt rides as the leading system message so the target summarizes
-// as defined. Returns {ok, text, error}.
+// as defined. When `onExchange` is given, the request and response are
+// streamed to disk the moment each side arrives, so the exchange log holds
+// at least the partial content even on failure. Returns {ok, text, error}.
 async function askForSummary(baseUrl, target, prompt, options) {
-  const { systemPrompt: rawSystemPrompt = '', ...requestOptions } = options;
-  try {
-    const messages = [];
-    if (typeof rawSystemPrompt === 'string' && rawSystemPrompt !== '') {
-      messages.push({ role: 'system', content: rawSystemPrompt });
+  const {
+    systemPrompt: rawSystemPrompt = '',
+    onExchange: exchange = null,
+    ...requestOptions
+  } = options;
+  const messages = [];
+  if (typeof rawSystemPrompt === 'string' && rawSystemPrompt !== '') {
+    messages.push({ role: 'system', content: rawSystemPrompt });
+  }
+  messages.push({ role: 'user', content: prompt });
+  const recordRequest = (receipt) => {
+    if (exchange === null || receipt === undefined) {
+      return;
     }
-    messages.push({ role: 'user', content: prompt });
+    exchange.writeLine(`--- ${target} request ---`);
+    exchange.writeLine(`messages: ${JSON.stringify(messages)}`);
+    if (receipt.error) {
+      exchange.writeLine(`result: failed — ${receipt.error}`);
+    } else {
+      exchange.writeLine(`result: status ${receipt.status}`);
+      exchange.writeLine(`response: ${receipt.body ?? ''}`);
+    }
+  };
+  try {
     const receipt = await postChatMessages(
       baseUrl,
       target,
       messages,
       requestOptions
     );
+    recordRequest(receipt);
     if (receipt.ok) {
       return { ok: true, text: responseText(receipt.body), error: null };
     }
     const error = receipt.error || `status ${receipt.status}`;
     return { ok: false, text: '', error };
   } catch (error) {
+    recordRequest({ error: error.message, status: null, body: '' });
     return { ok: false, text: '', error: error.message };
   }
 }
@@ -435,10 +578,10 @@ async function runSummarizationChain({
   stamp,
   logDir,
   cliOutput,
+  cliOutputPath,
   renderer,
   note,
 }) {
-  const record = buildRunRecord(results, rejected);
   const norm = (text) =>
     String(text ?? '')
       .replace(/\s+/g, ' ')
@@ -456,24 +599,40 @@ async function runSummarizationChain({
   });
   // The full CLI output of the run (the complete run log, never a truncated
   // excerpt) is captured to a log file beside the logs; the run record
-  // remains as the fallback source when no CLI output was captured.
-  const fullCliOutput = String(cliOutput ?? '').trim();
-  const cliLogPath = path.join(taskDir, `${stamp}.cli-output.log`);
-  try {
-    publishNewFile(
-      cliLogPath,
-      `${fullCliOutput !== '' ? fullCliOutput : record}\n`
-    );
-  } catch {
-    // Best-effort; the summary still prints.
+  // remains as the fallback source when no CLI output was captured. The CLI
+  // output is streamed to the log line by line as it is produced, so the log
+  // holds the full output even if the run fails midway; only a bounded tail
+  // is read back for the summarization input.
+  const cliLogPath =
+    cliOutputPath ?? path.join(taskDir, `${stamp}.cli-output.log`);
+  // The caller may pass the streaming CLI-output log already open (the
+  // command streams to it line by line); otherwise the string content is
+  // flushed into a fresh log file here. Either way nothing is buffered in
+  // memory and written in bulk at the end.
+  const cliIsStream = Boolean(
+    cliOutput && typeof cliOutput.writeLine === 'function'
+  );
+  const cliLog = cliIsStream ? cliOutput : createStreamLog(cliLogPath);
+  if (!cliIsStream) {
+    for (const line of String(cliOutput ?? '').split('\n')) {
+      cliLog.writeLine(line);
+    }
   }
+  const recordFallback = buildRunRecord(results, rejected);
+  const cliSource = readBoundedTail(cliLog.path, summaryInputBudgetFor(config));
+  const cliSourceText =
+    cliSource.trim() !== '' ? cliSource.trim() : recordFallback;
+  // The summary agent exchanges log: every request and response line is
+  // streamed to disk the moment it arrives, so the log holds the full
+  // exchange even when the run fails or is interrupted.
+  const exchangeLog = createStreamLog(
+    path.join(taskDir, `${stamp}.summary-exchanges.log`)
+  );
   // Step 1 (first summarizer): formal-ai summarizes the CLI outputs of both
   // task agents; the content ends with the explicit boundary marker line;
   // failure is tolerated.
   const formalBaseUrl = targetBaseUrl('formal-ai', config);
-  const formalSource = `${
-    fullCliOutput !== '' ? fullCliOutput : record
-  }\n${FIRST_SUMMARY_END_MARKER}`;
+  const formalSource = `${cliSourceText}\n${FIRST_SUMMARY_END_MARKER}`;
   const formalPrompt = (content) =>
     `${SUMMARY_INSTRUCTION}\n\nRun record:\n\n${content}`;
   const formalSystemPrompt = agentSystemPromptFor(
@@ -488,6 +647,7 @@ async function runSummarizationChain({
           askForSummary(formalBaseUrl, 'formal-ai', formalPrompt(content), {
             ...askOptions('formal-ai'),
             systemPrompt: formalSystemPrompt,
+            onExchange: exchangeLog,
           }),
       })
     : { ok: false, text: '', error: 'endpoint not configured' };
@@ -512,9 +672,11 @@ async function runSummarizationChain({
           askForSummary(qwenBaseUrl, 'qwen', qwenPrompt(content), {
             ...askOptions('qwen'),
             systemPrompt: qwenSystemPrompt,
+            onExchange: exchangeLog,
           }),
       })
     : { ok: false, text: '', error: 'endpoint not configured' };
+  exchangeLog.close();
   // Convergence: when qwen changed nothing, formal-ai converged for this task.
   const qwenChanged = norm(qwenSummary.text) !== norm(formalSummary.text);
   const marker = {
@@ -538,22 +700,31 @@ async function runSummarizationChain({
   // the configured summarizing system prompts), and the qwen summarization
   // response text, published beside the logs so the prompts sent and the
   // final summary are always recoverable. The formal-ai prompt sent carries
-  // the full CLI output source with its end boundary marker.
-  try {
-    publishNewFile(
-      path.join(taskDir, `${stamp}.run-record.txt`),
-      `${buildRunRecord(results, rejected, {
-        request,
-        formalAiPrompt: formalPrompt(formalSource),
-        formalAiSystemPrompt: formalSystemPrompt,
-        qwenPrompt: qwenPrompt(qwenContext),
-        qwenSystemPrompt,
-        qwenSummaryText: qwenSummary.text,
-      })}\n`
-    );
-  } catch {
-    // Best-effort; the summary still prints.
-  }
+  // the full CLI output source with its end boundary marker. The record is
+  // streamed to disk section by section as each stage completes: the task
+  // sections first, then the prompt sections, so a failure midway still
+  // leaves the partial record on disk.
+  const recordLog = createStreamLog(
+    path.join(taskDir, `${stamp}.run-record.txt`)
+  );
+  const writeSections = (sections) => {
+    let first = true;
+    for (const section of sections) {
+      recordLog.writeLine(first ? section : `\n\n${section}`);
+      first = false;
+    }
+  };
+  const recordPrompts = {
+    request,
+    formalAiPrompt: formalPrompt(formalSource),
+    formalAiSystemPrompt: formalSystemPrompt,
+    qwenPrompt: qwenPrompt(qwenContext),
+    qwenSystemPrompt,
+    qwenSummaryText: qwenSummary.text,
+  };
+  writeSections(runRecordSections(results, rejected));
+  writeSections(promptSectionsOf(recordPrompts));
+  recordLog.close();
   // CLI: the final summary, then exactly one line added by the command
   // itself: the folder path where all logs are written (including the full
   // CLI output logs used for summarization). The summary is plain text by
@@ -577,7 +748,9 @@ export {
   boundaryPositions,
   buildRunRecord,
   planSummaryParts,
+  promptSectionsOf,
   renderSummaryLines,
+  runRecordSections,
   runSummarizationChain,
   splitIntoParts,
   stripMarkdown,

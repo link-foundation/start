@@ -52,6 +52,51 @@ function resolveLogDir(config, cwd) {
 }
 
 /**
+ * Resolve the formal-ai pull request dataset directory: the accumulation
+ * folder every run is also written into when a `prDir` is configured, so all
+ * logs accumulate into the dataset while the local collection folder keeps
+ * its own copies. Null when no `prDir` is set or when it resolves to the same
+ * folder as the local collection folder (there is nothing to accumulate
+ * separately).
+ * @param {object} config - Natural-language configuration
+ * @param {string} logDir - Resolved local collection folder
+ * @param {string} cwd - Working directory
+ * @returns {string|null}
+ */
+function resolveDatasetDir(config, logDir, cwd) {
+  if (!config.prDir) {
+    return null;
+  }
+  const datasetDir = path.resolve(cwd, config.prDir);
+  return datasetDir === path.resolve(logDir) ? null : datasetDir;
+}
+
+/**
+ * Accumulate a finished task folder into the dataset directory: the folder is
+ * claimed there with the same prompt-reuse rules and every recorded file is
+ * copied across (the prompt is already published by the claim), so the
+ * dataset holds a complete copy of the run and the local collection folder
+ * keeps its own working copy.
+ * @param {string} datasetDir - Dataset collection folder
+ * @param {string} taskDir - The finished local task folder
+ * @param {string} request - Task text
+ * @returns {string} The dataset task folder
+ */
+function accumulateTaskFolder(datasetDir, taskDir, request) {
+  fs.mkdirSync(datasetDir, { recursive: true });
+  const { dir } = claimTaskDir(datasetDir, request);
+  for (const entry of fs.readdirSync(taskDir, { withFileTypes: true })) {
+    const source = path.join(taskDir, entry.name);
+    if (entry.isDirectory()) {
+      fs.cpSync(source, path.join(dir, entry.name), { recursive: true });
+    } else if (entry.name !== 'prompt.md') {
+      fs.copyFileSync(source, path.join(dir, entry.name));
+    }
+  }
+  return dir;
+}
+
+/**
  * Return a free folder name: base when free, else base-2, base-3, ...
  * @param {string} base - Desired folder name
  * @param {Function} isTaken - Predicate reporting whether a name is taken
@@ -255,12 +300,14 @@ function claimTaskDir(logDir, request) {
 }
 
 export {
+  accumulateTaskFolder,
   agentLog,
   claimTaskDir,
   fileStamp,
   promptFolderName,
   promptMarkdown,
   publishNewFile,
+  resolveDatasetDir,
   resolveLogDir,
   resolveTaskDir,
   timestamp,

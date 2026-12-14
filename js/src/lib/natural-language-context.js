@@ -20,6 +20,9 @@
  *      oldest first: an assistant tool-call message goes together with the tool
  *      results that answer it, so no pairing is ever left dangling, and
  *      continuation nudges go on their own.
+ *   4. If a single recent tool result still exceeds the budget on its own,
+ *      the largest contents are clamped in place (unpinned first, largest
+ *      first) so the request always fits the connected model's window.
  *
  * Never dropped in any phase: the system message (the configured executing
  * prompt), the handoff trace (also a system message) and the original task
@@ -40,6 +43,9 @@ const CONTEXT_KEEP_MESSAGES = 8;
 
 // Marker replacing the content of an older tool result.
 const PRUNED_TOOL_RESULT = '[pruned older tool result';
+
+// Marker replacing the clamped tail of an oversized content (final phase).
+const CLAMPED_CONTENT = '[clamped to the context window]';
 
 /**
  * The safe request budget (characters) for one agent round: the configured
@@ -178,6 +184,59 @@ function dropOldestRound(messages, pinned, keepFrom) {
 }
 
 /**
+ * Clamp oversized contents so a single message can never blow the budget.
+ * Phases 1-3 compact or drop whole rounds; what they cannot fix is one
+ * oversized recent message (a huge tool result kept byte-exact with its round)
+ * that exceeds the budget on its own. When that happens, the largest unpinned
+ * contents are clamped (largest first) until the request fits the connected
+ * model's window. Pinned messages (the system prompt, the handoff trace and
+ * the task prompt) are never touched, and when no single message is oversized
+ * the bounded list is returned as is — older rounds were already dropped, and
+ * the newest round stays byte-exact.
+ * @param {object[]} messages - The bounded messages (cloned)
+ * @param {number} limit - Character budget
+ * @returns {object[]} The clamped messages
+ */
+function clampOversizedContents(messages, limit) {
+  const oversized = (list) =>
+    list.some(
+      (message, index) =>
+        typeof message?.content === 'string' &&
+        message.content.length > limit &&
+        !pinnedIndexes(list).has(index)
+    );
+  if (!oversized(messages)) {
+    return messages;
+  }
+  const total = () => contextCharacters(messages);
+  const pinned = pinnedIndexes(messages);
+  const order = messages
+    .map((_, index) => index)
+    .filter((index) => !pinned.has(index))
+    .sort(
+      (a, b) => messageCharacters(messages[b]) - messageCharacters(messages[a])
+    );
+  for (const index of order) {
+    if (total() <= limit && !oversized(messages)) {
+      break;
+    }
+    const message = messages[index];
+    if (typeof message?.content !== 'string') {
+      continue;
+    }
+    const keep = Math.max(0, message.content.length - (total() - limit) - 48);
+    if (keep >= message.content.length) {
+      continue;
+    }
+    messages[index] = {
+      ...message,
+      content: `${message.content.slice(0, keep)}\n${CLAMPED_CONTENT}`,
+    };
+  }
+  return messages;
+}
+
+/**
  * Bound one agent round's assembled messages to the safe character budget,
  * keeping the system message, the handoff trace, the original task prompt and
  * the most recent rounds intact. Returns a copy: the caller's history is never
@@ -222,7 +281,9 @@ function boundAgentMessages(
     }
     current = next;
   }
-  return current;
+  // Final phase: a single recent tool result can still exceed the budget on
+  // its own; clamp the largest contents so the request fits the window.
+  return clampOversizedContents(current, limit);
 }
 
 export {
