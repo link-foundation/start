@@ -109,12 +109,12 @@ jobs:
           status=$(gh api \
             "repos/${GITHUB_REPOSITORY}/dependency-graph/compare/${COMPARE_BASE}...${COMPARE_HEAD}" \
             --silent --include 2>/dev/null | awk '/^HTTP\// { status = $2 } END { print status }' || true)
-          graph_help="Enable Dependency graph under Settings > Code security and analysis for ${GITHUB_REPOSITORY}."
+          graph_help="A repository administrator must enable Dependency graph under Settings > Advanced Security for ${GITHUB_REPOSITORY}, then re-run the Security workflow."
           if [ "$status" = "200" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           elif [ "$status" = "403" ] && [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::GitHub denied dependency graph access (HTTP 403). ${graph_help} The Bun audit still runs."
+            echo "::warning::Skipping dependency review because GitHub denied dependency graph access (HTTP 403). ${graph_help} The Bun audit still runs."
           elif [ "$status" = "403" ]; then
             echo "::error::GitHub denied dependency graph access (HTTP 403). ${graph_help}"
             exit 1

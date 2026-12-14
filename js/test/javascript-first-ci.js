@@ -47,7 +47,7 @@ describe('JavaScript first CI gate', () => {
   });
 
   it.skipIf(process.platform === 'win32')(
-    'reports an unavailable dependency graph as an error on main',
+    'explains a dependency graph skip on pull requests and a failure on main',
     () => {
       const dependencyReview =
         workflows()['security.yml'].jobs['dependency-review'];
@@ -60,11 +60,30 @@ describe('JavaScript first CI gate', () => {
       const directory = mkdtempSync(resolve(tmpdir(), 'start-graph-test-'));
       const workflowOutput = resolve(directory, 'output');
       try {
-        for (const [event, http, expectedStatus, output] of [
-          ['pull_request', '200', 0, 'enabled=true'],
-          ['pull_request', '403', 0, 'enabled=false'],
-          ['push', '403', 1, 'Enable Dependency graph under Settings'],
-          ['pull_request', '503', 1, 'Dependency graph API failed'],
+        for (const [event, http, expectedStatus, output, message] of [
+          ['pull_request', '200', 0, 'enabled=true', ''],
+          ['push', '200', 0, 'enabled=true', ''],
+          [
+            'pull_request',
+            '403',
+            0,
+            'enabled=false',
+            '::warning::Skipping dependency review',
+          ],
+          [
+            'push',
+            '403',
+            1,
+            '',
+            '::error::GitHub denied dependency graph access',
+          ],
+          [
+            'pull_request',
+            '503',
+            1,
+            '',
+            '::error::Dependency graph API failed',
+          ],
         ]) {
           writeFileSync(workflowOutput, '');
           const result = spawnSync('bash', ['-c', `${fakeApi}\n${probe.run}`], {
@@ -78,8 +97,14 @@ describe('JavaScript first CI gate', () => {
             },
           });
           assert.equal(result.status, expectedStatus, result.output?.join(''));
-          const details = result.stdout + readFileSync(workflowOutput, 'utf8');
-          assert.ok(details.includes(output), details);
+          assert.equal(readFileSync(workflowOutput, 'utf8').trim(), output);
+          assert.ok(result.stdout.includes(message), result.stdout);
+          if (http === '403') {
+            assert.match(
+              result.stdout,
+              /enable Dependency graph under Settings > Advanced Security for owner\/repo, then re-run the Security workflow/
+            );
+          }
         }
       } finally {
         rmSync(directory, { recursive: true, force: true });
