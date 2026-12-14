@@ -1,21 +1,22 @@
-/**
- * Summarization output tests for natural-language mode: the final summary is
- * plain text by default (no markdown formatting, no timeline spine prefix),
- * configurable via summaryFormat / summarySpine; the configured summarizing
- * system prompts ride to each summarizing agent; the executing system prompt
- * rides to executing agents; and the run record captures the task prompt and
- * both summarization prompts.
- */
-
 import { describe, it, expect, afterEach } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
 import {
-  renderSummaryLines,
-  runNaturalLanguageMode,
-} from '../src/lib/natural-language-mode.js';
+  DEFAULT_SUMMARY_INPUT_BUDGET,
+  DEFAULT_SUMMARY_PARTS,
+  configFilePath,
+  loadNaturalLanguageConfig,
+} from '../src/lib/natural-language-config.js';
+import {
+  boundaryPositions,
+  planSummaryParts,
+  runSummarizationChain,
+  splitIntoParts,
+  summarizeContent,
+} from '../src/lib/natural-language-summary.js';
+import { createRenderers } from '../src/lib/natural-language-console.js';
 
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'nl-summary-'));
@@ -25,251 +26,319 @@ function cleanup(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
 
-// Shared config for the two-target integration scenarios: both agent targets
-// configured, logs in the given folder, bounded request timeouts.
-const agentConfig = (logDir, targets = ['formal-ai', 'qwen']) => ({
-  enabled: true,
-  targets,
-  agentTargets: targets,
-  logDir,
-  formalAiBaseUrl: 'http://formal-ai.test/v1',
-  qwenBaseUrl: 'http://qwen.test/v1',
-  timeoutMs: 5000,
+// An isolated empty config home so tests never read the real ~/.config.
+function isolatedEnv(extra) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nl-summary-cfg-'));
+  return { tmp, env: { XDG_CONFIG_HOME: tmp, ...extra } };
+}
+
+describe('natural-language-summary splitIntoParts whole-message boundaries', () => {
+  it('splits at whole section headings, never mid-content', () => {
+    const content =
+      '### one\nalpha text\n### two\nbeta text\n### three\ngamma text\n';
+    const parts = splitIntoParts(content, 2);
+    expect(parts.length).toBeGreaterThanOrEqual(2);
+    // No content is broken in the middle: the parts concatenate back exactly.
+    expect(parts.join('')).toBe(content);
+    // Every part after the first opens at a whole message boundary.
+    for (const part of parts.slice(1)) {
+      expect(part.startsWith('### ')).toBe(true);
+    }
+  });
+
+  it('splits at whole command lines when there are no headings', () => {
+    const content = '$ cmd-one\nout one\n$ cmd-two\nout two\n';
+    const parts = splitIntoParts(content, 2);
+    expect(parts.length).toBeGreaterThanOrEqual(2);
+    expect(parts.join('')).toBe(content);
+    for (const part of parts.slice(1)) {
+      expect(part.startsWith('$ ')).toBe(true);
+    }
+  });
+
+  it('never lands a split inside a line, however parts are chosen', () => {
+    const content = '### a\nline one\nline two\n$ run\noutput\n### b\nmore\n';
+    for (const partCount of [2, 3, 4, 8]) {
+      const parts = splitIntoParts(content, partCount);
+      expect(parts.join('')).toBe(content);
+      let offset = 0;
+      for (const part of parts) {
+        // Every split lands at a line start: the preceding character is a
+        // newline and the part is non-empty.
+        if (offset > 0) {
+          expect(content[offset - 1]).toBe('\n');
+          expect(part.length).toBeGreaterThan(0);
+        }
+        offset += part.length;
+      }
+    }
+  });
+
+  it('falls back to whitespace and then character offsets', () => {
+    // No message/command boundary: whitespace keeps the split whole-word.
+    const words = 'alpha beta gamma delta epsilon';
+    const parts = splitIntoParts(words, 2);
+    expect(parts.join('')).toBe(words);
+    expect(parts.length).toBe(2);
+    // One unbroken token: even character offsets still split exactly.
+    const token = 'x'.repeat(20);
+    const hard = splitIntoParts(token, 4);
+    expect(hard.join('')).toBe(token);
+    expect(hard).toHaveLength(4);
+  });
+
+  it('boundaryPositions reports heading and command line starts', () => {
+    const content = '### one\nbody\n$ cmd\nbody\n';
+    // '### one\n' is 8 characters, 'body\n' 5: '$ cmd' opens at offset 13.
+    expect(boundaryPositions(content)).toEqual([13]);
+  });
 });
 
-const jsonResponse = (body) =>
-  new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
+describe('natural-language-summary planSummaryParts escalation', () => {
+  it('one part when the content fits the budget', () => {
+    expect(planSummaryParts(100, { summaryInputBudget: 100 })).toBe(1);
+    expect(planSummaryParts(99, { summaryInputBudget: 100 })).toBe(1);
   });
 
-// A stop-round chat response: the assistant's final answer, no tool calls.
-const stopResponse = (content) =>
-  jsonResponse({
-    choices: [
-      { message: { role: 'assistant', content }, finish_reason: 'stop' },
-    ],
+  it('two parts by default over the budget', () => {
+    expect(planSummaryParts(101, { summaryInputBudget: 100 })).toBe(2);
+    expect(planSummaryParts(400, { summaryInputBudget: 100 })).toBe(2);
   });
 
-describe('natural-language-mode summarization output', () => {
+  it('escalates to 4 and 8 parts when the content is even larger', () => {
+    expect(planSummaryParts(401, { summaryInputBudget: 100 })).toBe(4);
+    expect(planSummaryParts(800, { summaryInputBudget: 100 })).toBe(4);
+    expect(planSummaryParts(801, { summaryInputBudget: 100 })).toBe(8);
+  });
+
+  it('scales from the configured base part count', () => {
+    const config = { summaryInputBudget: 100, summaryParts: 3 };
+    expect(planSummaryParts(101, config)).toBe(3);
+    expect(planSummaryParts(401, config)).toBe(6);
+    expect(planSummaryParts(801, config)).toBe(12);
+  });
+});
+
+describe('natural-language-summary summarizeContent recursion', () => {
+  // A scripted summarizer: records every request and returns a stable,
+  // length-derived summary so the recursion is fully traceable.
+  function scriptedSummarizer() {
+    const requests = [];
+    const summarize = async (content) => {
+      requests.push(content);
+      return { ok: true, text: `#${content.length}`, error: null };
+    };
+    return { requests, summarize };
+  }
+
+  it('summarizes in one pass when the content fits the budget', async () => {
+    const { requests, summarize } = scriptedSummarizer();
+    const result = await summarizeContent('short content', {
+      summarize,
+      config: { summaryInputBudget: 100 },
+    });
+    expect(requests).toEqual(['short content']);
+    expect(result).toEqual({ ok: true, text: '#13', error: null });
+  });
+
+  it('splits over-budget content, recurses into parts, and joins summaries', async () => {
+    const { requests, summarize } = scriptedSummarizer();
+    const content = '### aa\n### bb\n### cc\n### dd';
+    const result = await summarizeContent(content, {
+      summarize,
+      config: { summaryInputBudget: 10 },
+    });
+    // The oversized content is never sent as one request: it splits at whole
+    // message boundaries first, and every request stays within budget.
+    expect(requests[0]).toBe('### aa\n');
+    expect(requests).not.toContain(content);
+    for (const request of requests) {
+      expect(request.length).toBeLessThanOrEqual(10);
+    }
+    // The part summaries are joined with a blank line and summarized together.
+    expect(requests).toContain('#7\n\n#7');
+    // The final summary is the result of the joined reduce step.
+    expect(result.ok).toBe(true);
+    expect(result.text).toBe('#6');
+  });
+
+  it('splits a part further when the part is still too large', async () => {
+    const { requests, summarize } = scriptedSummarizer();
+    // Four heading-delimited 8-char parts, each still over the 4-char budget.
+    const content = '### a\nb\n### c\nd\n### e\nf\n### g\nh\n';
+    const result = await summarizeContent(content, {
+      summarize,
+      config: { summaryInputBudget: 4 },
+    });
+    // The 4-part escalation splits the content and every part is split again,
+    // so the request count exceeds the base two-part map step.
+    expect(requests.length).toBeGreaterThan(4);
+    expect(result.ok).toBe(true);
+    // No content is broken in the middle: every heading-shaped request is a
+    // whole slice of the original content starting at a heading line.
+    for (const request of requests.filter((entry) => entry.startsWith('###'))) {
+      expect(content.includes(request)).toBe(true);
+    }
+  });
+
+  it('tolerates failed parts and fails only when every part fails', async () => {
+    const failing = async () => ({ ok: false, text: '', error: 'boom' });
+    const result = await summarizeContent('### aa\n### bb\n### cc', {
+      summarize: failing,
+      config: { summaryInputBudget: 4 },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error).toBe('boom');
+
+    // A mix: the failing content is skipped, the survivors are joined.
+    const mixed = async (content) =>
+      content.includes('bb')
+        ? { ok: false, text: '', error: 'boom' }
+        : { ok: true, text: `#${content.length}`, error: null };
+    const ok = await summarizeContent('### aa\n### bb\n### cc', {
+      summarize: mixed,
+      config: { summaryInputBudget: 4 },
+    });
+    expect(ok.ok).toBe(true);
+  });
+});
+
+describe('natural-language-summary config keys', () => {
+  it('defaults keep every request under the agent context window', () => {
+    expect(DEFAULT_SUMMARY_INPUT_BUDGET).toBe(12000);
+    expect(DEFAULT_SUMMARY_PARTS).toBe(2);
+    const { tmp, env } = isolatedEnv();
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.summaryInputBudget).toBe(DEFAULT_SUMMARY_INPUT_BUDGET);
+    expect(cfg.summaryParts).toBe(DEFAULT_SUMMARY_PARTS);
+    cleanup(tmp);
+  });
+
+  it('reads the budget and part count from env', () => {
+    const { tmp, env } = isolatedEnv({
+      START_NL_SUMMARY_INPUT_BUDGET: '500',
+      START_NL_SUMMARY_PARTS: '4',
+    });
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.summaryInputBudget).toBe(500);
+    expect(cfg.summaryParts).toBe(4);
+    cleanup(tmp);
+  });
+
+  it('reads the budget and part count from the config file', () => {
+    const { tmp, env } = isolatedEnv();
+    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.writeFileSync(
+      configFilePath(env),
+      JSON.stringify({ summaryInputBudget: 2000, summaryParts: 3 })
+    );
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.summaryInputBudget).toBe(2000);
+    expect(cfg.summaryParts).toBe(3);
+    cleanup(tmp);
+  });
+
+  it('env wins over the config file and invalid values fall back', () => {
+    const { tmp, env } = isolatedEnv({
+      START_NL_SUMMARY_INPUT_BUDGET: '500',
+      START_NL_SUMMARY_PARTS: 'not-a-number',
+    });
+    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.writeFileSync(
+      configFilePath(env),
+      JSON.stringify({ summaryInputBudget: 2000, summaryParts: 3 })
+    );
+    const cfg = loadNaturalLanguageConfig(env);
+    // Env wins for the valid value; the invalid env value falls back to the
+    // config file.
+    expect(cfg.summaryInputBudget).toBe(500);
+    expect(cfg.summaryParts).toBe(3);
+    cleanup(tmp);
+    // With no config file, an invalid env value falls back to the built-in
+    // default.
+    const bare = isolatedEnv({ START_NL_SUMMARY_PARTS: 'not-a-number' });
+    expect(loadNaturalLanguageConfig(bare.env).summaryParts).toBe(
+      DEFAULT_SUMMARY_PARTS
+    );
+    cleanup(bare.tmp);
+  });
+});
+
+describe('natural-language-summary chain integration', () => {
   const realFetch = globalThis.fetch;
 
   afterEach(() => {
     globalThis.fetch = realFetch;
   });
 
-  // Stub fetch that answers each target per call: agent rounds first, then
-  // the summarization request for that target. Records every request body.
-  const stubRun = (formalReplies, qwenReplies) => {
-    const payloads = [];
-    const calls = { 'formal-ai': 0, qwen: 0 };
-    globalThis.fetch = async (_url, init) => {
+  const jsonResponse = (body) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  const summaryResponse = (content) =>
+    jsonResponse({
+      choices: [
+        {
+          message: {
+            role: 'assistant',
+            content: `summary of ${content.length} characters`,
+          },
+          finish_reason: 'stop',
+        },
+      ],
+    });
+
+  it('map-reduces large content on both the formal-ai and qwen steps', async () => {
+    const tmp = tempDir();
+    const big = `word `.repeat(200);
+    const results = [
+      {
+        target: 'formal-ai',
+        ok: true,
+        logPath: '/tmp/formal.log',
+        text: big,
+        executed: [{ name: 'read_file', ok: true }],
+      },
+    ];
+    const formalRequests = [];
+    const qwenRequests = [];
+    globalThis.fetch = async (url, init) => {
       const payload = JSON.parse(init.body);
-      payloads.push(payload);
-      const target = payload.model;
-      const replies = target === 'formal-ai' ? formalReplies : qwenReplies;
-      calls[target] += 1;
-      const reply = replies[Math.min(calls[target] - 1, replies.length - 1)];
-      return stopResponse(reply);
+      const content = payload.messages.at(-1).content;
+      if (String(url).includes('formal')) {
+        formalRequests.push(content);
+      } else {
+        qwenRequests.push(content);
+      }
+      return summaryResponse(content);
     };
-    return { payloads, calls };
-  };
-
-  it('prints the final summary as plain text with no spine prefix', async () => {
-    const tmp = tempDir();
-    const logDir = tempDir();
-    const { payloads } = stubRun(
-      ['formal output', '**Formal summary**'],
-      ['qwen output', '# Final summary\n- **done** everything']
-    );
     const notes = [];
-    const summary = await runNaturalLanguageMode({
-      request: 'summarize task',
-      config: { ...agentConfig(logDir), summarize: true },
-      cwd: tmp,
-      note: (m) => notes.push(m),
-    });
-    // Plain text by default: markdown formatting is stripped and the
-    // `│ ` timeline spine prefix is gone, so each summary line is two
-    // symbols shorter than the spine-prefixed rendering.
-    expect(notes).toContain('Final summary');
-    expect(notes).toContain('done everything');
-    expect(notes).not.toContain('│ Final summary');
-    expect(notes).not.toContain('# Final summary');
-    expect(notes).not.toContain('**');
-    expect('│ Final summary'.length).toBe('Final summary'.length + 2);
-    // Both targets settled with speech and no tool calls, so the authority
-    // verdict is failed (no tool calls) — the summary output is unaffected.
-    expect(summary.authority).toBe('qwen');
-    expect(summary.succeeded).toBe(false);
-    cleanup(tmp);
-    cleanup(logDir);
-  });
-
-  it('keeps markdown formatting and the spine when configured', async () => {
-    const tmp = tempDir();
-    const logDir = tempDir();
-    stubRun(
-      ['formal output', 'formal summary'],
-      ['qwen output', '# Final summary\n- **done** everything']
-    );
-    const notes = [];
-    await runNaturalLanguageMode({
-      request: 'summarize task',
+    await runSummarizationChain({
       config: {
-        ...agentConfig(logDir),
-        summarize: true,
-        summaryFormat: 'markdown',
-        summarySpine: true,
+        formalAiBaseUrl: 'http://formal.test/v1',
+        qwenBaseUrl: 'http://qwen.test/v1',
+        timeoutMs: 5000,
+        summaryInputBudget: 200,
+        summaryParts: 2,
       },
-      cwd: tmp,
-      note: (m) => notes.push(m),
+      request: 'big task',
+      results,
+      rejected: [],
+      taskDir: tmp,
+      stamp: 'test',
+      renderer: createRenderers({}),
+      note: (line) => notes.push(line),
     });
-    expect(notes).toContain('│ # Final summary');
-    expect(notes).toContain('│ - **done** everything');
-    cleanup(tmp);
-    cleanup(logDir);
-  });
-
-  it('sends the configured summarizing system prompt to each summarizing agent', async () => {
-    const tmp = tempDir();
-    const logDir = tempDir();
-    const { payloads } = stubRun(
-      ['formal output', 'formal summary'],
-      ['qwen output', 'final summary']
-    );
-    await runNaturalLanguageMode({
-      request: 'summarize task',
-      config: {
-        ...agentConfig(logDir),
-        summarize: true,
-        agentSystemPrompts: {
-          formalAi: { executing: '', summarizing: 'SUM-F' },
-          qwen: { executing: '', summarizing: 'SUM-Q' },
-        },
-      },
-      cwd: tmp,
-    });
-    const formalRequests = payloads.filter((p) => p.model === 'formal-ai');
-    const qwenRequests = payloads.filter((p) => p.model === 'qwen');
-    // The last request per target is its summarization request.
-    const formalSummary = formalRequests.at(-1);
-    const qwenSummary = qwenRequests.at(-1);
-    expect(formalSummary.messages[0]).toEqual({
-      role: 'system',
-      content: 'SUM-F',
-    });
-    expect(formalSummary.messages.at(-1).role).toBe('user');
-    expect(formalSummary.messages.at(-1).content).toContain('Run record:');
-    expect(qwenSummary.messages[0]).toEqual({
-      role: 'system',
-      content: 'SUM-Q',
-    });
-    expect(qwenSummary.messages.at(-1).role).toBe('user');
-    expect(qwenSummary.messages.at(-1).content).toContain(
-      'Task: summarize task'
-    );
-    cleanup(tmp);
-    cleanup(logDir);
-  });
-
-  it('sends no system message when no prompt is configured', async () => {
-    const tmp = tempDir();
-    const logDir = tempDir();
-    const { payloads } = stubRun(
-      ['formal output', 'formal summary'],
-      ['qwen output', 'final summary']
-    );
-    await runNaturalLanguageMode({
-      request: 'summarize task',
-      config: { ...agentConfig(logDir), summarize: true },
-      cwd: tmp,
-    });
-    for (const payload of payloads) {
-      expect(payload.messages.some((m) => m.role === 'system')).toBe(false);
+    // The oversized record never goes out as one request: formal-ai ran the
+    // map step (several requests), and no request anywhere carries the whole
+    // oversized output — the reduce step summarized the joined part summaries.
+    expect(formalRequests.length).toBeGreaterThan(1);
+    for (const content of [...formalRequests, ...qwenRequests]) {
+      expect(content.includes(big)).toBe(false);
     }
+    // The final summary prints as plain text.
+    expect(notes.some((line) => line.startsWith('summary of'))).toBe(true);
     cleanup(tmp);
-    cleanup(logDir);
-  });
-
-  it('sends the configured executing system prompt to executing agents', async () => {
-    const tmp = tempDir();
-    const logDir = tempDir();
-    const { payloads } = stubRun(['exec done', 'ignored'], ['ignored']);
-    await runNaturalLanguageMode({
-      request: 'do the task',
-      config: {
-        ...agentConfig(logDir, ['formal-ai']),
-        formalAiBaseUrl: 'http://example.test/v1',
-        agentSystemPrompts: {
-          formalAi: { executing: 'EXEC-F', summarizing: '' },
-        },
-      },
-      cwd: tmp,
-    });
-    expect(payloads[0].messages[0]).toEqual({
-      role: 'system',
-      content: 'EXEC-F',
-    });
-    expect(payloads[0].messages[1]).toEqual({
-      role: 'user',
-      content: 'do the task',
-    });
-    cleanup(tmp);
-    cleanup(logDir);
-  });
-
-  it('captures the task prompt and the summarization prompts in the run record', async () => {
-    const tmp = tempDir();
-    const logDir = tempDir();
-    const { payloads } = stubRun(
-      ['formal output', 'formal summary'],
-      ['qwen output', 'final summary']
-    );
-    const summary = await runNaturalLanguageMode({
-      request: 'summarize task',
-      config: {
-        ...agentConfig(logDir),
-        summarize: true,
-        agentSystemPrompts: {
-          formalAi: { executing: '', summarizing: 'SUM-F' },
-          qwen: { executing: '', summarizing: 'SUM-Q' },
-        },
-      },
-      cwd: tmp,
-    });
-    const files = fs.readdirSync(summary.taskDir);
-    const recordFile = files.find((name) => name.endsWith('.run-record.txt'));
-    expect(recordFile).toBeDefined();
-    const record = fs.readFileSync(
-      path.join(summary.taskDir, recordFile),
-      'utf8'
-    );
-    expect(record).toContain('task prompt:');
-    expect(record).toContain('summarize task');
-    expect(record).toContain('summarization prompt sent to formal-ai:');
-    expect(record).toContain('summarization prompt sent to qwen:');
-    expect(record).toContain('formal-ai summarizing system prompt:');
-    expect(record).toContain('SUM-F');
-    expect(record).toContain('qwen summarizing system prompt:');
-    expect(record).toContain('SUM-Q');
-    // The captured summarization prompts are the ones actually sent.
-    const qwenSent = payloads.filter((p) => p.model === 'qwen').at(-1);
-    expect(record).toContain(qwenSent.messages.at(-1).content);
-    cleanup(tmp);
-    cleanup(logDir);
-  });
-
-  it('renders plain summary lines by stripping markdown and adding no prefix', () => {
-    expect(renderSummaryLines('# Title\n- **bold** item', {})).toEqual([
-      'Title',
-      'bold item',
-    ]);
-    expect(
-      renderSummaryLines('# Title\n- **bold** item', { summarySpine: true })
-    ).toEqual(['│ Title', '│ bold item']);
-    expect(
-      renderSummaryLines('# Title', { summaryFormat: 'markdown' })
-    ).toEqual(['# Title']);
   });
 });

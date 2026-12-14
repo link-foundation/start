@@ -67,6 +67,22 @@ const DEFAULT_SUMMARY_FORMAT = 'plain';
 // `summarySpine` config key or START_NL_SUMMARY_SPINE.
 const DEFAULT_SUMMARY_SPINE = false;
 
+// Safe input budget (characters) for one summarization request. The recursive
+// map-reduce summarization keeps every request under this budget so the
+// summarizing agent never fails on big content: content over the budget is
+// split into parts at whole message and command boundaries and each part is
+// summarized separately. Twelve thousand characters stays well under the
+// agent context window even with the instruction and system prompt overhead.
+// Configurable via the `summaryInputBudget` config key or
+// START_NL_SUMMARY_INPUT_BUDGET.
+const DEFAULT_SUMMARY_INPUT_BUDGET = 12000;
+
+// Base part count for the map step: content over the budget splits into 2
+// parts by default, escalating to 4 parts when the content is over four
+// budgets and 8 parts when it is over eight budgets. Configurable via the
+// `summaryParts` config key or START_NL_SUMMARY_PARTS.
+const DEFAULT_SUMMARY_PARTS = 2;
+
 // How the console timeline is drawn. 'single' (default) is the current
 // one-layer timeline built on the output-blocks.js helpers; 'nested' restores
 // the git-log-graph style renderer: a bar spine with branch connectors, the
@@ -202,6 +218,24 @@ function parseTargets(value, fallback) {
     ...new Set(targets.filter((target) => KNOWN_TARGETS.includes(target))),
   ];
   return known.length > 0 ? known : fallback;
+}
+
+/**
+ * Interpret a positive whole number (character counts, part counts), falling
+ * back when it is absent or not a positive finite number.
+ * @param {unknown} value - Raw value (string or number)
+ * @param {number} fallback - Value used when `value` is absent/invalid
+ * @returns {number}
+ */
+function parsePositiveInt(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return fallback;
+  }
+  return Math.floor(parsed);
 }
 
 /**
@@ -408,6 +442,17 @@ function loadNaturalLanguageConfig(env = process.env) {
       env.START_NL_SUMMARY_SPINE,
       parseEnabled(fileConfig.summarySpine, DEFAULT_SUMMARY_SPINE)
     ),
+    summaryInputBudget: parsePositiveInt(
+      env.START_NL_SUMMARY_INPUT_BUDGET,
+      parsePositiveInt(
+        fileConfig.summaryInputBudget,
+        DEFAULT_SUMMARY_INPUT_BUDGET
+      )
+    ),
+    summaryParts: parsePositiveInt(
+      env.START_NL_SUMMARY_PARTS,
+      parsePositiveInt(fileConfig.summaryParts, DEFAULT_SUMMARY_PARTS)
+    ),
     timelineStyle: parseTimelineStyle(
       env.START_NL_TIMELINE_STYLE,
       parseTimelineStyle(fileConfig.timelineStyle, DEFAULT_TIMELINE_STYLE)
@@ -594,6 +639,8 @@ export {
   SUMMARY_FORMATS,
   DEFAULT_SUMMARY_FORMAT,
   DEFAULT_SUMMARY_SPINE,
+  DEFAULT_SUMMARY_INPUT_BUDGET,
+  DEFAULT_SUMMARY_PARTS,
   DEFAULT_AGENT_SYSTEM_PROMPTS,
   TIMELINE_STYLES,
   EXECUTION_MODES,

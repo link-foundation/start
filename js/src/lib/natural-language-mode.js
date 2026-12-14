@@ -50,13 +50,18 @@ import {
   postChatMessages,
   responseText,
 } from './natural-language-chat.js';
-// The summarization chain lives in its sibling module (line budget).
+// The summarization chain lives in its sibling module (line budget). Its
+// default algorithm is the recursive map-reduce summarization (summarizeContent),
+// applied to both the formal-ai and qwen steps inside the chain.
 import {
   SUMMARY_INSTRUCTION,
   buildRunRecord,
+  planSummaryParts,
   renderSummaryLines,
   runSummarizationChain,
+  splitIntoParts,
   stripMarkdown,
+  summarizeContent,
 } from './natural-language-summary.js';
 import {
   handoffMessage,
@@ -863,6 +868,7 @@ export {
   fileStamp,
   publishNewFile,
   parseToolCallArguments,
+  planSummaryParts,
   renderAgentTranscript,
   renderSummaryLines,
   resolveLogDir,
@@ -870,7 +876,9 @@ export {
   runAgentTarget,
   runNaturalLanguageMode,
   slugifyRequest,
+  splitIntoParts,
   stripMarkdown,
+  summarizeContent,
   targetBaseUrl,
   timestamp,
 };

@@ -17,6 +17,8 @@
 import path from 'node:path';
 
 import {
+  DEFAULT_SUMMARY_INPUT_BUDGET,
+  DEFAULT_SUMMARY_PARTS,
   agentSystemPromptFor,
   targetBaseUrl,
   targetEnvFor,
@@ -29,6 +31,225 @@ import { publishNewFile, timestamp } from './natural-language-store.js';
 // completions, no tools.
 const SUMMARY_INSTRUCTION =
   'Summarize the run record of this task. When the task expected a full reading of content, the summary reproduces that content completely. Summarize away the executed commands and tool noise. Keep the result short.';
+
+// Recursive map-reduce summarization bounds. The input budget (characters)
+// keeps every summarization request under the agent context window; over the
+// budget the content splits into parts at whole message and command
+// boundaries — never mid-content — and each part is summarized recursively.
+// `summaryParts` (default 2) is the base part count: 2 parts by default,
+// escalating to 4 parts over four budgets and 8 parts over eight budgets.
+// The depth guard bounds pathological recursion; real content halves at each
+// level, so it never approaches it.
+const MAX_SUMMARY_DEPTH = 8;
+
+/**
+ * The safe input budget (characters) for one summarization request, from
+ * `config.summaryInputBudget` or the default that keeps every request under
+ * the agent context window.
+ * @param {object} [config] - Natural-language configuration
+ * @returns {number} The budget in characters
+ */
+function summaryInputBudgetFor(config) {
+  const value = config?.summaryInputBudget;
+  return Number.isInteger(value) && value > 0
+    ? value
+    : DEFAULT_SUMMARY_INPUT_BUDGET;
+}
+
+/**
+ * The base part count for the map step, from `config.summaryParts` or the
+ * default (2).
+ * @param {object} [config] - Natural-language configuration
+ * @returns {number} The base part count
+ */
+function summaryPartsFor(config) {
+  const value = config?.summaryParts;
+  return Number.isInteger(value) && value > 0 ? value : DEFAULT_SUMMARY_PARTS;
+}
+
+/**
+ * Plan the number of parts for content of a given length: 1 when it fits the
+ * budget (one pass), the base count (2 by default) when it is over the
+ * budget, doubled over four budgets and quadrupled over eight budgets, so
+ * the escalation is 2 / 4 / 8 parts with the default base count.
+ * @param {number} length - Content length in characters
+ * @param {object} [config] - Natural-language configuration
+ * @returns {number} The planned part count
+ */
+function planSummaryParts(length, config = {}) {
+  const budget = summaryInputBudgetFor(config);
+  const base = summaryPartsFor(config);
+  if (length <= budget) {
+    return 1;
+  }
+  if (length <= budget * 4) {
+    return base;
+  }
+  if (length <= budget * 8) {
+    return base * 2;
+  }
+  return base * 4;
+}
+
+// A whole message or command boundary: the start of a section heading line
+// (`### target` in the run record) or a shell command line (`$ command` in
+// the logs). Content is only ever split at these starts, never mid-content.
+const BOUNDARY_LINE = /^(#{1,6}\s|\$\s)/;
+
+/**
+ * Offsets of the whole message and command boundaries in the content: the
+ * start offset of every line that opens a heading or a command.
+ * @param {string} content - The content to split
+ * @returns {number[]} Boundary offsets (strictly inside the content)
+ */
+function boundaryPositions(content) {
+  const positions = [];
+  let offset = 0;
+  for (const line of content.split('\n')) {
+    if (BOUNDARY_LINE.test(line) && offset > 0 && offset < content.length) {
+      positions.push(offset);
+    }
+    offset += line.length + 1;
+  }
+  return positions;
+}
+
+/**
+ * Choose split points near the even part positions, picking for each ideal
+ * position the nearest candidate strictly after the previously chosen split
+ * and strictly inside the content. Candidates that would break a whole
+ * message or command are never chosen, and split points are strictly
+ * increasing, so every part is whole and non-empty.
+ * @param {string} content - The content to split
+ * @param {number[]} candidates - Sorted candidate split offsets
+ * @param {number} partCount - The number of parts to produce
+ * @returns {number[]} The chosen strictly increasing split offsets
+ */
+function pickSplitPoints(content, candidates, partCount) {
+  const usable = [...new Set(candidates)].sort((a, b) => a - b);
+  const points = [];
+  let after = 0;
+  for (let index = 1; index < partCount; index += 1) {
+    const ideal = Math.floor((content.length * index) / partCount);
+    let chosen = null;
+    for (const candidate of usable) {
+      if (candidate <= after || candidate >= content.length) {
+        continue;
+      }
+      if (
+        chosen === null ||
+        Math.abs(candidate - ideal) < Math.abs(chosen - ideal)
+      ) {
+        chosen = candidate;
+      }
+    }
+    if (chosen !== null) {
+      points.push(chosen);
+      after = chosen;
+    }
+  }
+  return points;
+}
+
+/**
+ * Slice the content at the chosen split offsets into whole parts.
+ * @param {string} content - The content to split
+ * @param {number[]} points - Strictly increasing split offsets
+ * @returns {string[]} The parts (concatenation is the original content)
+ */
+function sliceParts(content, points) {
+  const parts = [];
+  let start = 0;
+  for (const point of points) {
+    parts.push(content.slice(start, point));
+    start = point;
+  }
+  parts.push(content.slice(start));
+  return parts;
+}
+
+/**
+ * Split content into whole parts at message and command boundaries so no
+ * content is broken in the middle: splits land on heading (`###`) and command
+ * (`$`) line starts. Content without any such boundary falls back to
+ * whitespace runs, and a single unbroken token to even character offsets, so
+ * splitting always makes progress. The parts concatenate back to the original
+ * content exactly.
+ * @param {string} content - The content to split
+ * @param {number} partCount - The number of parts to attempt (>= 2)
+ * @returns {string[]} The parts; fewer than partCount when boundaries are scarce
+ */
+function splitIntoParts(content, partCount) {
+  const text = String(content ?? '');
+  if (partCount <= 1 || text.length === 0) {
+    return [text];
+  }
+  let points = pickSplitPoints(text, boundaryPositions(text), partCount);
+  if (points.length === 0) {
+    // No message/command boundary: split at whitespace runs instead.
+    const whitespace = [...text.matchAll(/\s/g)].map((match) => match.index);
+    points = pickSplitPoints(text, whitespace, partCount);
+  }
+  if (points.length === 0) {
+    // One unbroken token: even character offsets keep the split exact.
+    for (let index = 1; index < partCount; index += 1) {
+      points.push(Math.floor((text.length * index) / partCount));
+    }
+  }
+  return sliceParts(text, points);
+}
+
+/**
+ * Recursive map-reduce summarization (the default algorithm): when the
+ * content fits the safe input budget, summarize it directly in one pass;
+ * when it is too large, split it into parts at whole message and command
+ * boundaries (2 parts by default, 4 or 8 when the content is even larger),
+ * recursively summarize each part — splitting a part further when it is
+ * still too large — join the part summaries, and recursively summarize the
+ * joined result until it fits the budget. The final summary is the result.
+ * @param {string} content - The content to summarize
+ * @param {object} options - Options
+ * @param {Function} options.summarize - Async (content) => {ok, text, error}:
+ *   one summarization request against the target
+ * @param {object} [options.config] - Natural-language configuration
+ *   (`summaryInputBudget`, `summaryParts`)
+ * @param {number} [options.depth] - Internal recursion depth guard
+ * @returns {Promise<object>} The summary receipt {ok, text, error}
+ */
+async function summarizeContent(content, options = {}) {
+  const { summarize, config = {}, depth = 0 } = options;
+  const budget = summaryInputBudgetFor(config);
+  const text = String(content ?? '');
+  if (text.length <= budget || depth >= MAX_SUMMARY_DEPTH) {
+    return summarize(text);
+  }
+  const parts = splitIntoParts(text, planSummaryParts(text.length, config));
+  if (parts.length < 2) {
+    // Nothing splittable: one pass, the agent's own context window is the bound.
+    return summarize(text);
+  }
+  const partSummaries = [];
+  for (const part of parts) {
+    partSummaries.push(
+      await summarizeContent(part, { summarize, config, depth: depth + 1 })
+    );
+  }
+  const summarized = partSummaries.filter((part) => part.ok);
+  if (summarized.length === 0) {
+    return (
+      partSummaries.at(-1) ?? {
+        ok: false,
+        text: '',
+        error: 'no part summarized',
+      }
+    );
+  }
+  const joined = summarized.map((part) => part.text).join('\n\n');
+  if (joined.length <= budget) {
+    return summarize(joined);
+  }
+  return summarizeContent(joined, { summarize, config, depth: depth + 1 });
+}
 
 // Build the combined run record: per target, the final answer, the executed
 // tool calls with ok/failed status, and the failure text. When `prompts` is
@@ -188,36 +409,52 @@ async function runSummarizationChain({
       .trim();
   const answerOf = (name) =>
     results.find((entry) => entry.target === name)?.text?.trim() ?? '';
+  // Both steps use the recursive map-reduce algorithm as the default: the
+  // summarizing agent never fails on big content because every request stays
+  // under the safe input budget (config.summaryInputBudget /
+  // START_NL_SUMMARY_INPUT_BUDGET) with the part count from
+  // config.summaryParts / START_NL_SUMMARY_PARTS.
+  const askOptions = (target) => ({
+    timeoutMs: config.timeoutMs,
+    env: targetEnvFor(target, config),
+  });
   // Step 1: formal-ai summarizes the combined record; failure is tolerated.
   const formalBaseUrl = targetBaseUrl('formal-ai', config);
-  const formalPrompt = `${SUMMARY_INSTRUCTION}\n\nRun record:\n\n${record}`;
+  const formalPrompt = (content) =>
+    `${SUMMARY_INSTRUCTION}\n\nRun record:\n\n${content}`;
   const formalSystemPrompt = agentSystemPromptFor(
     'formal-ai',
     'summarizing',
     config
   );
   const formalSummary = formalBaseUrl
-    ? await askForSummary(formalBaseUrl, 'formal-ai', formalPrompt, {
-        timeoutMs: config.timeoutMs,
-        env: targetEnvFor('formal-ai', config),
-        systemPrompt: formalSystemPrompt,
+    ? await summarizeContent(record, {
+        config,
+        summarize: (content) =>
+          askForSummary(formalBaseUrl, 'formal-ai', formalPrompt(content), {
+            ...askOptions('formal-ai'),
+            systemPrompt: formalSystemPrompt,
+          }),
       })
     : { ok: false, text: '', error: 'endpoint not configured' };
   // Step 2: qwen produces the final summary; no tools on either step.
-  const qwenPrompt = [
-    SUMMARY_INSTRUCTION,
+  const qwenContext = [
     `Task: ${request}`,
     `Formal AI output:\n${answerOf('formal-ai') || '(no output)'}`,
     `Qwen output:\n${answerOf('qwen') || '(no output)'}`,
     ...(formalSummary.ok ? [`Formal AI summary:\n${formalSummary.text}`] : []),
   ].join('\n\n');
+  const qwenPrompt = (content) => [SUMMARY_INSTRUCTION, content].join('\n\n');
   const qwenBaseUrl = targetBaseUrl('qwen', config);
   const qwenSystemPrompt = agentSystemPromptFor('qwen', 'summarizing', config);
   const qwenSummary = qwenBaseUrl
-    ? await askForSummary(qwenBaseUrl, 'qwen', qwenPrompt, {
-        timeoutMs: config.timeoutMs,
-        env: targetEnvFor('qwen', config),
-        systemPrompt: qwenSystemPrompt,
+    ? await summarizeContent(qwenContext, {
+        config,
+        summarize: (content) =>
+          askForSummary(qwenBaseUrl, 'qwen', qwenPrompt(content), {
+            ...askOptions('qwen'),
+            systemPrompt: qwenSystemPrompt,
+          }),
       })
     : { ok: false, text: '', error: 'endpoint not configured' };
   // Convergence: when qwen changed nothing, formal-ai converged for this task.
@@ -247,9 +484,9 @@ async function runSummarizationChain({
       path.join(taskDir, `${stamp}.run-record.txt`),
       `${buildRunRecord(results, rejected, {
         request,
-        formalAiPrompt: formalPrompt,
+        formalAiPrompt: formalPrompt(record),
         formalAiSystemPrompt: formalSystemPrompt,
-        qwenPrompt,
+        qwenPrompt: qwenPrompt(qwenContext),
         qwenSystemPrompt,
       })}\n`
     );
@@ -271,10 +508,18 @@ async function runSummarizationChain({
   }
 }
 export {
+  BOUNDARY_LINE,
+  MAX_SUMMARY_DEPTH,
   SUMMARY_INSTRUCTION,
   askForSummary,
+  boundaryPositions,
   buildRunRecord,
+  planSummaryParts,
   renderSummaryLines,
   runSummarizationChain,
+  splitIntoParts,
   stripMarkdown,
+  summaryInputBudgetFor,
+  summaryPartsFor,
+  summarizeContent,
 };
