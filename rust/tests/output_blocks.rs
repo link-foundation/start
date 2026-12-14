@@ -439,7 +439,7 @@ fn test_target_env_declaration_shape() {
     // Mirrors the natural-language-mode target-env contract in the output
     // evidence: a non-empty declared env keeps its string entries, and the
     // shipped default grant for formal-ai is FORMAL_AI_INSTALL_GRANT=workspace.
-    let declared = vec![("FORMAL_AI_INSTALL_GRANT", "workspace")];
+    let declared = [("FORMAL_AI_INSTALL_GRANT", "workspace")];
     assert_eq!(declared.len(), 1);
     assert_eq!(declared[0].0, "FORMAL_AI_INSTALL_GRANT");
     assert_eq!(declared[0].1, "workspace");
