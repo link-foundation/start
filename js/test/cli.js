@@ -114,9 +114,10 @@ describe('CLI version flag', () => {
         )
       );
 
-      assert.ok(
-        result.stdout.includes(`start-command version: ${packageJson.version}`),
-        `Should display version ${packageJson.version}`
+      assert.strictEqual(result.status, 0, 'Exit code should be 0');
+      assert.strictEqual(
+        result.stdout.split(/\r?\n/, 1)[0],
+        `start-command version: ${packageJson.version}`
       );
     },
     CLI_TEST_TIMEOUT

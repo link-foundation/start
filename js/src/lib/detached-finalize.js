@@ -36,7 +36,14 @@ import {
   markContainerRemoved,
   CONTAINER_REMOVED_ENV,
 } from './container-removal.js';
-import { resolveExitReason, isOomKillOfCommand } from './exit-reason.js';
+import {
+  CGROUP_OOM_EXIT_REASON,
+  invalidatedMemoryEvidence,
+  isOomKillOfCommand,
+  isQuotedExitEvidence,
+  resolveExitReason,
+  resolveMemoryExhaustion,
+} from './exit-reason.js';
 import { fromLog, recentOomDelta, sourceOf } from './exit-evidence.js';
 import {
   OOM_FLAG_BLIND_NOTE,
@@ -194,12 +201,7 @@ function finalizeDetachedExecution(options = {}) {
     options.cgroupMemory,
     options.finishedAt
   );
-  const exitReason =
-    resolveReason(record, logTail) ||
-    (finishedAt ? null : WATCHER_LOST_CONTAINER);
-  if (exitReason) {
-    record.exitReason = exitReason;
-  }
+  attachCompletionDiagnostics(record, logTail);
 
   const containerError = normalizeContainerError(options.containerError);
   if (containerError) {
@@ -229,29 +231,48 @@ function finalizeDetachedExecution(options = {}) {
 }
 
 /**
- * Derive the `exitReason` hint from the same evidence `--status` would use.
- * Kept in a helper so a failure to read the log never aborts finalization.
+ * Derive exit diagnostics from the same evidence `--status` uses.
  * @param {Object} record - Execution record being finalized
  * @param {string|null} logTail - Attempt-scoped output
- * @returns {string|null} Reason hint, or null
  */
-function resolveReason(record, logTail) {
+function attachCompletionDiagnostics(record, logTail) {
+  const input = recordExitInput(record, logTail);
+  let exitReason;
   try {
-    return resolveExitReason({
-      exitCode: record.exitCode,
-      logTail,
-      oomKilled: record.oomKilled,
-      cgroupMemory: record.cgroupMemory,
-      exitEvidence: record.options?.exitEvidence,
-      stopRequestedAt: record.options?.stopRequestedAt,
-      finishedAt:
-        record.endTimeSource === END_TIME_SOURCE.DOCKER_FINISHED_AT
-          ? record.endTime
-          : null,
-    });
+    exitReason = resolveExitReason(input);
+    const memory = resolveMemoryExhaustion(input);
+    if (memory) {
+      Object.assign(record, memory);
+    } else if (invalidatedMemoryEvidence(record, input)) {
+      delete record.memoryExhausted;
+      delete record.memoryExhaustedReason;
+    }
   } catch {
-    return null;
+    // Diagnostic hints are best effort.
   }
+  if (exitReason || !input.finishedAt) {
+    record.exitReason = exitReason || WATCHER_LOST_CONTAINER;
+  } else if (
+    record.exitReason === CGROUP_OOM_EXIT_REASON ||
+    isQuotedExitEvidence(record.exitReason, logTail)
+  ) {
+    delete record.exitReason;
+  }
+}
+
+function recordExitInput(record, logTail) {
+  return {
+    exitCode: record.exitCode,
+    logTail,
+    oomKilled: record.oomKilled,
+    cgroupMemory: record.cgroupMemory,
+    exitEvidence: record.options?.exitEvidence,
+    stopRequestedAt: record.options?.stopRequestedAt,
+    finishedAt:
+      record.endTimeSource === END_TIME_SOURCE.DOCKER_FINISHED_AT
+        ? record.endTime
+        : null,
+  };
 }
 
 function completionEvidence(logTail, code, oomKilled, sample, finishedAt) {
@@ -511,5 +532,6 @@ export {
   finalizeDetachedExecution,
   formatKeptReason,
   main,
+  recordExitInput,
   reconcileFinalizedRecord,
 };

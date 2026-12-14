@@ -10,8 +10,8 @@ use crate::execution_attempt::{read_attempt_activity, read_attempt_log_tail};
 use crate::execution_control::collect_process_ids;
 use crate::execution_store::{ExecutionRecord, ExecutionStatus, ExecutionStore};
 use crate::exit_reason::{
-    describe_exit_code, resolve_memory_exhaustion, resolve_record_exit_reason,
-    CGROUP_OOM_EXIT_REASON,
+    attach_record_memory_exhaustion, describe_exit_code, is_quoted_exit_evidence,
+    resolve_record_exit_reason, CGROUP_OOM_EXIT_REASON,
 };
 use crate::isolation::isolation_log::FATAL_MARKER_TAIL_BYTES;
 use crate::output_blocks::{escape_for_links_notation, format_value_for_links_notation};
@@ -58,34 +58,16 @@ fn attach_exit_diagnostics(mut enriched: ExecutionRecord, tail: Option<&str>) ->
     if !enriched.status.is_terminal() {
         return enriched;
     }
-    let oom_kills = enriched.cgroup_memory.and_then(|memory| memory.oom_kills);
     // A record finalized before #180 may carry the cgroup OOM reason for an
     // ordinary exit (the sticky flag was blamed for exit 0/1): re-derive it.
     if let Some(reason) = resolve_record_exit_reason(&enriched, tail) {
         enriched.exit_reason = Some(reason);
-    } else if enriched.exit_reason.as_deref() == Some(CGROUP_OOM_EXIT_REASON) {
+    } else if enriched.exit_reason.as_deref() == Some(CGROUP_OOM_EXIT_REASON)
+        || is_quoted_exit_evidence(enriched.exit_reason.as_deref(), tail)
+    {
         enriched.exit_reason = None;
     }
-    if enriched
-        .memory_exhausted_reason
-        .as_deref()
-        .is_some_and(|s| {
-            s.starts_with("Docker reported")
-                || s.starts_with("cgroup memory.events")
-                || s.starts_with("Exit-time evidence")
-        })
-    {
-        enriched.memory_exhausted = None;
-        enriched.memory_exhausted_reason = None;
-    }
-    if enriched.memory_exhausted.is_none() {
-        if let Some(memory) =
-            resolve_memory_exhaustion(enriched.exit_code, tail, enriched.oom_killed, oom_kills)
-        {
-            enriched.memory_exhausted = Some(memory.memory_exhausted);
-            enriched.memory_exhausted_reason = Some(memory.memory_exhausted_reason);
-        }
-    }
+    attach_record_memory_exhaustion(&mut enriched, tail);
     enriched
 }
 

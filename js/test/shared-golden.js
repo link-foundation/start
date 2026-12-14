@@ -1,6 +1,6 @@
 import { describe, it } from 'bun:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from '../src/lib/args-parser.js';
@@ -8,6 +8,7 @@ import { buildNextLevelCommand } from '../src/lib/command-builder.js';
 import { splitShellWords } from '../src/lib/shell-utils.js';
 import { buildDockerRuntimeArgs } from '../src/lib/docker-runtime-args.js';
 import { ExecutionRecord, ExecutionStore } from '../src/lib/execution-store.js';
+import { finalizeDetachedExecution } from '../src/lib/detached-finalize.js';
 import * as pause from '../src/lib/execution-pause.js';
 import { runPauseCase } from './fixtures/pause-golden.js';
 import {
@@ -46,6 +47,74 @@ describe('shared JavaScript and Rust golden contracts', () => {
       );
       assert.deepEqual(output.attemptHistory, fixture.attemptHistory);
       assert.deepEqual(record.toObject(), fixture.record);
+    });
+  }
+  const { cases, lines, finishedAt } = fixtures['exit-diagnostics'];
+  for (const fixture of cases) {
+    it(`exit diagnostics: ${fixture.name}`, () => {
+      const directory = mkdtempSync(join(tmpdir(), 'start-exit-golden-'));
+      try {
+        const logPath = join(directory, 'execution.log');
+        writeFileSync(logPath, fixture.log.map((key) => lines[key]).join('\n'));
+        const data = {
+          ...fixtures['status-output'].record,
+          logPath,
+          options: { stopRequestedAt: fixture.stopRequestedAt },
+        };
+        const check = (record) => {
+          const output = JSON.parse(formatRecord(record, 'json'));
+          assert.deepEqual(
+            {
+              exitReason: output.exitReason,
+              memoryExhausted: output.memoryExhausted,
+              memoryExhaustedReason: output.memoryExhaustedReason,
+            },
+            {
+              exitReason: fixture.expected.exitReason,
+              memoryExhausted: fixture.expected.memoryExhausted,
+              memoryExhaustedReason: fixture.expected.memoryExhaustedReason,
+            }
+          );
+        };
+        const record = ExecutionRecord.fromObject({
+          ...data,
+          exitCode: fixture.exitCode,
+          endTime: finishedAt,
+          endTimeSource: 'docker-finished-at',
+          oomKilled: fixture.oomKilled,
+          ...(fixture.legacy && {
+            exitReason: fixture.legacy.exitReason,
+            memoryExhausted: true,
+            memoryExhaustedReason: lines[fixture.legacy.memoryExhaustedLine],
+          }),
+        });
+        check(enrichDetachedStatus(record));
+
+        const store = new ExecutionStore({
+          appFolder: directory,
+          useLinks: false,
+        });
+        store.save(
+          ExecutionRecord.fromObject({
+            ...data,
+            status: 'executing',
+            exitCode: null,
+            endTime: null,
+          })
+        );
+        const result = finalizeDetachedExecution({
+          store,
+          executionId: record.uuid,
+          exitCode: fixture.exitCode,
+          finishedAt,
+          oomKilled: fixture.oomKilled ?? false,
+          running: false,
+        });
+        assert.equal(result.updated, true, result.reason);
+        check(store.get(record.uuid));
+      } finally {
+        rmSync(directory, { recursive: true, force: true });
+      }
     });
   }
   for (const fixture of fixtures['docker-oom-event']) {
