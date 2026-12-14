@@ -93,9 +93,32 @@ function postChatCompletion(baseUrl, target, request, options = {}) {
   return postChatMessages(baseUrl, target, messages, requestOptions);
 }
 
+/**
+ * Display text for a target response: the chat message content when the body
+ * is an OpenAI-shaped JSON reply, otherwise the raw body text.
+ * @param {string} body - Raw response body
+ * @returns {string} The display text, trimmed
+ */
+function responseText(body) {
+  if (!body) {
+    return '';
+  }
+  try {
+    const parsed = JSON.parse(body);
+    const content = parsed?.choices?.[0]?.message?.content;
+    if (typeof content === 'string') {
+      return content.trim();
+    }
+  } catch {
+    // Not JSON; the endpoint returned plain text.
+  }
+  return body.trim();
+}
+
 export {
   DEFAULT_CHAT_PATH,
   MAX_RESPONSE_BYTES,
   postChatCompletion,
   postChatMessages,
+  responseText,
 };

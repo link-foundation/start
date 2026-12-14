@@ -12,6 +12,11 @@ import {
   DEFAULT_TIMELINE_STYLE,
   DEFAULT_EMBED_JSON,
   DEFAULT_TARGET_ENV,
+  SUMMARY_FORMATS,
+  DEFAULT_SUMMARY_FORMAT,
+  DEFAULT_SUMMARY_SPINE,
+  DEFAULT_AGENT_SYSTEM_PROMPTS,
+  agentSystemPromptFor,
   configFilePath,
   targetEnvFor,
 } from '../src/lib/natural-language-config.js';
@@ -316,6 +321,178 @@ describe('natural-language-config targetEnv', () => {
     });
     expect(targetEnvFor('qwen', cfg)).toEqual({});
     expect(targetEnvFor('other', cfg)).toEqual({});
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+});
+
+describe('natural-language-config summary output', () => {
+  it('defaults the summary to plain text without the spine prefix', () => {
+    const { tmp, env } = isolatedEnv();
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.summaryFormat).toBe(DEFAULT_SUMMARY_FORMAT);
+    expect(DEFAULT_SUMMARY_FORMAT).toBe('plain');
+    expect(cfg.summarySpine).toBe(DEFAULT_SUMMARY_SPINE);
+    expect(DEFAULT_SUMMARY_SPINE).toBe(false);
+    expect(SUMMARY_FORMATS).toEqual(['plain', 'markdown']);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('reads summaryFormat and summarySpine from env', () => {
+    const { tmp, env } = isolatedEnv({
+      START_NL_SUMMARY_FORMAT: 'markdown',
+      START_NL_SUMMARY_SPINE: '1',
+    });
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.summaryFormat).toBe('markdown');
+    expect(cfg.summarySpine).toBe(true);
+    const bad = isolatedEnv({ START_NL_SUMMARY_FORMAT: 'chaotic' });
+    expect(loadNaturalLanguageConfig(bad.env).summaryFormat).toBe(
+      DEFAULT_SUMMARY_FORMAT
+    );
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(bad.tmp, { recursive: true, force: true });
+  });
+
+  it('reads summaryFormat and summarySpine from the config file', () => {
+    const { tmp, env } = isolatedEnv();
+    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.writeFileSync(
+      configFilePath(env),
+      JSON.stringify({ summaryFormat: 'markdown', summarySpine: true })
+    );
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.summaryFormat).toBe('markdown');
+    expect(cfg.summarySpine).toBe(true);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('env wins over the config file for the summary keys', () => {
+    const { tmp, env } = isolatedEnv({ START_NL_SUMMARY_SPINE: '0' });
+    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.writeFileSync(
+      configFilePath(env),
+      JSON.stringify({ summarySpine: true })
+    );
+    expect(loadNaturalLanguageConfig(env).summarySpine).toBe(false);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('keeps every existing config key alongside the new ones', () => {
+    const { tmp, env } = isolatedEnv();
+    const cfg = loadNaturalLanguageConfig(env);
+    for (const key of [
+      'enabled',
+      'targets',
+      'agentTargets',
+      'logDir',
+      'prDir',
+      'formalAiBaseUrl',
+      'qwenBaseUrl',
+      'timeoutMs',
+      'agentTimeBudgetMs',
+      'executionMode',
+      'handoffTrace',
+      'summarize',
+      'timelineStyle',
+      'embedJson',
+      'targetEnv',
+      'agentSystemPrompts',
+      'summaryFormat',
+      'summarySpine',
+    ]) {
+      expect(cfg).toHaveProperty(key);
+    }
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+});
+
+describe('natural-language-config agentSystemPrompts', () => {
+  it('defaults every prompt to the empty string', () => {
+    const { tmp, env } = isolatedEnv();
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.agentSystemPrompts).toEqual(DEFAULT_AGENT_SYSTEM_PROMPTS);
+    expect(agentSystemPromptFor('formal-ai', 'executing', cfg)).toBe('');
+    expect(agentSystemPromptFor('qwen', 'summarizing', cfg)).toBe('');
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('reads the formalAi and qwen prompts from the config file', () => {
+    const { tmp, env } = isolatedEnv();
+    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.writeFileSync(
+      configFilePath(env),
+      JSON.stringify({
+        agentSystemPrompts: {
+          formalAi: { executing: 'exec-formal', summarizing: 'sum-formal' },
+          qwen: { executing: 'exec-qwen', summarizing: 'sum-qwen' },
+        },
+      })
+    );
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.agentSystemPrompts).toEqual({
+      formalAi: { executing: 'exec-formal', summarizing: 'sum-formal' },
+      qwen: { executing: 'exec-qwen', summarizing: 'sum-qwen' },
+    });
+    expect(agentSystemPromptFor('formal-ai', 'executing', cfg)).toBe(
+      'exec-formal'
+    );
+    expect(agentSystemPromptFor('qwen', 'summarizing', cfg)).toBe('sum-qwen');
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('env overrides win over the config file per prompt', () => {
+    const { tmp, env } = isolatedEnv({
+      START_NL_FORMAL_AI_EXECUTING_SYSTEM_PROMPT: 'env-exec',
+      START_NL_QWEN_SUMMARIZING_SYSTEM_PROMPT: 'env-sum',
+    });
+    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.writeFileSync(
+      configFilePath(env),
+      JSON.stringify({
+        agentSystemPrompts: {
+          formalAi: { executing: 'file-exec', summarizing: 'file-sum' },
+          qwen: { executing: 'file-exec-q', summarizing: 'file-sum-q' },
+        },
+      })
+    );
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(agentSystemPromptFor('formal-ai', 'executing', cfg)).toBe(
+      'env-exec'
+    );
+    expect(agentSystemPromptFor('formal-ai', 'summarizing', cfg)).toBe(
+      'file-sum'
+    );
+    expect(agentSystemPromptFor('qwen', 'summarizing', cfg)).toBe('env-sum');
+    expect(agentSystemPromptFor('qwen', 'executing', cfg)).toBe('file-exec-q');
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('drops non-string prompt entries back to the empty default', () => {
+    const { tmp, env } = isolatedEnv();
+    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.writeFileSync(
+      configFilePath(env),
+      JSON.stringify({
+        agentSystemPrompts: {
+          formalAi: { executing: 42, summarizing: 'kept' },
+          qwen: 'nonsense',
+        },
+      })
+    );
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.agentSystemPrompts).toEqual({
+      formalAi: { executing: '', summarizing: 'kept' },
+      qwen: { executing: '', summarizing: '' },
+    });
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('agentSystemPromptFor returns empty for an unknown target role', () => {
+    const { tmp, env } = isolatedEnv();
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(agentSystemPromptFor('formal-ai', 'unknown', cfg)).toBe('');
+    expect(agentSystemPromptFor('other', 'executing', cfg)).toBe('');
+    expect(agentSystemPromptFor('formal-ai', 'executing', {})).toBe('');
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 });

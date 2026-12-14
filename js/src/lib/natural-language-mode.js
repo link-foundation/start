@@ -30,8 +30,10 @@ import {
   DEFAULT_AGENT_TIME_BUDGET_MS,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
+  agentSystemPromptFor,
   slugifyRequest,
   slugTruncated,
+  targetBaseUrl,
   targetEnvFor,
 } from './natural-language-config.js';
 // Rendering helpers live in the sibling module (line budget).
@@ -46,7 +48,16 @@ import {
 import {
   postChatCompletion,
   postChatMessages,
+  responseText,
 } from './natural-language-chat.js';
+// The summarization chain lives in its sibling module (line budget).
+import {
+  SUMMARY_INSTRUCTION,
+  buildRunRecord,
+  renderSummaryLines,
+  runSummarizationChain,
+  stripMarkdown,
+} from './natural-language-summary.js';
 import {
   handoffMessage,
   reasoningTextOf,
@@ -126,13 +137,9 @@ const EDIT_TOOL_NAMES = aliasSet(
   'edit edit_file str_replace_editor str_replace apply_patch Edit patch replace'
 );
 
-// Endpoint URL for a target (formal-ai / qwen), or null.
-function targetBaseUrl(target, config) {
-  if (target === 'formal-ai') {
-    return config.formalAiBaseUrl;
-  }
-  return target === 'qwen' ? config.qwenBaseUrl : null;
-}
+// Endpoint URL for a target (formal-ai / qwen), or null: the shared resolver
+// lives in the config module so the summarization chain resolves targets the
+// same way.
 
 // Continuation nudge after a tool round: formal-ai's planner matches its seeded
 // `agentic_continuation` cue as a whole message and restores the task from
@@ -145,23 +152,8 @@ function continuationNudge(target, request) {
   return `The task is not complete yet. The task is: "${request}". Continue executing it with the tools until every part of the task has actually been done. When the whole task is finished, give the final answer.`;
 }
 
-// Display text for a target response: the chat message content when the body is
-// an OpenAI-shaped JSON reply, otherwise the raw body text.
-function responseText(body) {
-  if (!body) {
-    return '';
-  }
-  try {
-    const parsed = JSON.parse(body);
-    const content = parsed?.choices?.[0]?.message?.content;
-    if (typeof content === 'string') {
-      return content.trim();
-    }
-  } catch {
-    // Not JSON; the endpoint returned plain text.
-  }
-  return body.trim();
-}
+// Display text for a target response lives in the chat module (shared with
+// the summarization chain).
 
 // Parse a tool call's JSON arguments, tolerating malformed input.
 function parseToolCallArguments(call) {
@@ -431,8 +423,10 @@ function assistantMessageOf(body) {
 // advertised, execute every planned tool call locally, feed the results back,
 // and continue until the target stops planning or the wall-clock budget
 // elapses. Options: {timeoutMs, commandTimeoutMs, timeBudgetMs, cwd, note,
-// renderer, traceMessage, env}. Returns {receipt, rounds, executed, settled,
-// progress}.
+// renderer, traceMessage, env, systemPrompt}. A non-empty systemPrompt rides
+// as the leading system message (the configured executing prompt for the
+// target); empty keeps the plain request shape. Returns {receipt, rounds,
+// executed, settled, progress}.
 async function runAgentTarget(baseUrl, target, request, options = {}) {
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -443,10 +437,14 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     renderer = createRenderers({}),
     traceMessage: trace = null,
     env = null,
+    systemPrompt: rawSystemPrompt = '',
   } = options;
   // Spine invariant (docs/output-guidelines.md).
   const note = spineGuardedNote(rawNote);
   const messages = [];
+  if (typeof rawSystemPrompt === 'string' && rawSystemPrompt !== '') {
+    messages.push({ role: 'system', content: rawSystemPrompt });
+  }
   if (trace) {
     messages.push(trace);
   }
@@ -586,131 +584,6 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   };
 }
 
-// Experimental summarization chaining (config.summarize): formal-ai summarizes
-// the combined run record, then qwen produces the final summary. Plain chat
-// completions, no tools.
-const SUMMARY_INSTRUCTION =
-  'Summarize the run record of this task. When the task expected a full reading of content, the summary reproduces that content completely. Summarize away the executed commands and tool noise. Keep the result short.';
-
-// Build the combined run record: per target, the final answer, the executed
-// tool calls with ok/failed status, and the failure text.
-function buildRunRecord(results, rejected) {
-  const sections = results.map((result) => {
-    const calls = (result.executed ?? [])
-      .map((call) => `- ${call.name} [${call.ok ? 'ok' : 'failed'}]`)
-      .join('\n');
-    const failure = result.error ? `failure: ${result.error}\n` : '';
-    return [
-      `### ${result.target}`,
-      `status: ${result.ok ? 'ok' : 'failed'}`,
-      failure.trim(),
-      `final answer:\n${result.text?.trim() || '(no output)'}`,
-      `executed tool calls:\n${calls || '(none)'}`,
-    ]
-      .filter(Boolean)
-      .join('\n');
-  });
-  for (const entry of rejected) {
-    sections.push(
-      `### ${entry.target}\nstatus: failed\nfailure: ${entry.failure}`
-    );
-  }
-  return sections.join('\n\n');
-}
-
-// One plain chat-completions summarization request, tolerating failure;
-// returns {ok, text, error}.
-async function askForSummary(baseUrl, target, prompt, options) {
-  try {
-    const receipt = await postChatCompletion(baseUrl, target, prompt, options);
-    if (receipt.ok) {
-      return { ok: true, text: responseText(receipt.body), error: null };
-    }
-    const error = receipt.error || `status ${receipt.status}`;
-    return { ok: false, text: '', error };
-  } catch (error) {
-    return { ok: false, text: '', error: error.message };
-  }
-}
-
-// The experimental summarization chain: formal-ai summarizes the combined
-// record (failure tolerated), then qwen gives the final summary from the
-// formal-ai output, the qwen output, and the formal-ai summary when it
-// succeeded. Prints only the final summary, then the full log location, and
-// writes a convergence marker (did qwen add or change anything?).
-async function runSummarizationChain({
-  config,
-  request,
-  results,
-  rejected,
-  taskDir,
-  stamp,
-  renderer,
-  note,
-}) {
-  const record = buildRunRecord(results, rejected);
-  const norm = (text) =>
-    String(text ?? '')
-      .replace(/\s+/g, ' ')
-      .trim();
-  const answerOf = (name) =>
-    results.find((entry) => entry.target === name)?.text?.trim() ?? '';
-  // Step 1: formal-ai summarizes the combined record; failure is tolerated.
-  const formalBaseUrl = targetBaseUrl('formal-ai', config);
-  const formalPrompt = `${SUMMARY_INSTRUCTION}\n\nRun record:\n\n${record}`;
-  const formalSummary = formalBaseUrl
-    ? await askForSummary(formalBaseUrl, 'formal-ai', formalPrompt, {
-        timeoutMs: config.timeoutMs,
-        env: targetEnvFor('formal-ai', config),
-      })
-    : { ok: false, text: '', error: 'endpoint not configured' };
-  // Step 2: qwen produces the final summary; no tools on either step.
-  const qwenPrompt = [
-    SUMMARY_INSTRUCTION,
-    `Task: ${request}`,
-    `Formal AI output:\n${answerOf('formal-ai') || '(no output)'}`,
-    `Qwen output:\n${answerOf('qwen') || '(no output)'}`,
-    ...(formalSummary.ok ? [`Formal AI summary:\n${formalSummary.text}`] : []),
-  ].join('\n\n');
-  const qwenBaseUrl = targetBaseUrl('qwen', config);
-  const qwenSummary = qwenBaseUrl
-    ? await askForSummary(qwenBaseUrl, 'qwen', qwenPrompt, {
-        timeoutMs: config.timeoutMs,
-        env: targetEnvFor('qwen', config),
-      })
-    : { ok: false, text: '', error: 'endpoint not configured' };
-  // Convergence: when qwen changed nothing, formal-ai converged for this task.
-  const qwenChanged = norm(qwenSummary.text) !== norm(formalSummary.text);
-  const marker = {
-    timestamp: timestamp(),
-    formalSummaryOk: formalSummary.ok,
-    formalSummaryError: formalSummary.error,
-    qwenSummaryOk: qwenSummary.ok,
-    qwenSummaryError: qwenSummary.error,
-    qwenChangedFormalSummary: qwenChanged,
-    converged: formalSummary.ok && qwenSummary.ok && !qwenChanged,
-  };
-  try {
-    publishNewFile(
-      path.join(taskDir, `${stamp}.summary-convergence.json`),
-      `${JSON.stringify(marker, null, 2)}\n`
-    );
-  } catch {
-    // The marker is best-effort; the summary still prints.
-  }
-  // CLI: only the final summary, then always the full log location.
-  const finalSummary = qwenSummary.ok ? qwenSummary.text : formalSummary.text;
-  if (finalSummary.trim() !== '') {
-    for (const line of renderer.spacedSpeech(finalSummary)) {
-      note(line);
-    }
-  }
-  note(renderer.noteLine('task', taskDir));
-  for (const result of results) {
-    note(renderer.noteLine('log', `${result.target}: ${result.logPath}`));
-  }
-}
-
 // Run natural-language mode for one task across the configured targets.
 // Sequential (default) runs Formal AI first, then Qwen double-checks; parallel
 // runs both at once when configured. Options: {request, config, cwd,
@@ -795,6 +668,9 @@ async function runNaturalLanguageMode(options) {
           renderer,
           traceMessage: previousAgentTrace,
           env: targetEnvFor(target, config),
+          // The configured executing system prompt for this target (empty
+          // when none is declared, keeping the plain request shape).
+          systemPrompt: agentSystemPromptFor(target, 'executing', config),
         });
       } finally {
         // Rendering never changes the receipt.
@@ -978,19 +854,23 @@ export {
   AGENT_TOOLS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
   SLUG_BYTE_LIMIT,
+  SUMMARY_INSTRUCTION,
   slugTruncated,
   TRUNCATION_MARKER,
+  buildRunRecord,
   claimTaskDir,
   executeToolCall,
   fileStamp,
   publishNewFile,
   parseToolCallArguments,
   renderAgentTranscript,
+  renderSummaryLines,
   resolveLogDir,
   responseText,
   runAgentTarget,
   runNaturalLanguageMode,
   slugifyRequest,
+  stripMarkdown,
   targetBaseUrl,
   timestamp,
 };

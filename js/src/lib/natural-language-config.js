@@ -54,6 +54,19 @@ const DEFAULT_HANDOFF_TRACE = false;
 // `summarize` config key or START_NL_SUMMARIZE.
 const DEFAULT_SUMMARIZE = false;
 
+// How the final summary prints. 'plain' (default) is plain text: no markdown
+// formatting and no timeline spine prefix, so every summary line is two
+// symbols shorter than the spine-prefixed rendering. 'markdown' keeps the
+// markdown formatting of the summary text. Configurable via the `summaryFormat`
+// config key or START_NL_SUMMARY_FORMAT.
+const SUMMARY_FORMATS = Object.freeze(['plain', 'markdown']);
+const DEFAULT_SUMMARY_FORMAT = 'plain';
+
+// Whether the summary lines carry the timeline spine prefix (`│ `). Off by
+// default so the summary prints as bare lines; operators opt in via the
+// `summarySpine` config key or START_NL_SUMMARY_SPINE.
+const DEFAULT_SUMMARY_SPINE = false;
+
 // How the console timeline is drawn. 'single' (default) is the current
 // one-layer timeline built on the output-blocks.js helpers; 'nested' restores
 // the git-log-graph style renderer: a bar spine with branch connectors, the
@@ -91,6 +104,27 @@ const DEFAULT_TARGET_ENV = Object.freeze({});
 // declares no entry for the target. Frozen and exported so tests pin it.
 const DEFAULT_TARGET_GRANTS = Object.freeze({
   'formal-ai': Object.freeze({ FORMAL_AI_INSTALL_GRANT: 'workspace' }),
+});
+
+// Configurable system prompts for the agents. Each target (formal-ai and
+// qwen) may declare an `executing` system prompt (sent when the target runs
+// the task) and a `summarizing` system prompt (sent when the target
+// summarizes in the summarization chain), via the `agentSystemPrompts`
+// config structure:
+//   agentSystemPrompts: {
+//     formalAi: { executing: '...', summarizing: '...' },
+//     qwen: { executing: '...', summarizing: '...' },
+//   }
+// Environment overrides (env wins over the config file):
+//   START_NL_FORMAL_AI_EXECUTING_SYSTEM_PROMPT
+//   START_NL_FORMAL_AI_SUMMARIZING_SYSTEM_PROMPT
+//   START_NL_QWEN_EXECUTING_SYSTEM_PROMPT
+//   START_NL_QWEN_SUMMARIZING_SYSTEM_PROMPT
+// Defaults are empty strings, so with nothing declared the request shape is
+// byte-identical to before (no system message is sent).
+const DEFAULT_AGENT_SYSTEM_PROMPTS = Object.freeze({
+  formalAi: Object.freeze({ executing: '', summarizing: '' }),
+  qwen: Object.freeze({ executing: '', summarizing: '' }),
 });
 
 // Slug conventions shared by the config module (the truncation marker) and the
@@ -246,6 +280,58 @@ function parseTargetEnv(value, fallback = DEFAULT_TARGET_ENV) {
 }
 
 /**
+ * Interpret a summary format, falling back when it is absent or unknown.
+ * @param {unknown} value - Raw value (string)
+ * @param {string} fallback - Format used when `value` is absent/unknown
+ * @returns {string} 'plain' or 'markdown'
+ */
+function parseSummaryFormat(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  return SUMMARY_FORMATS.includes(normalized) ? normalized : fallback;
+}
+
+/**
+ * Normalize the `agentSystemPrompts` declaration: formalAi and qwen each
+ * paired with an object of `executing` and `summarizing` prompt strings.
+ * Non-string prompts fall back to the empty default; a target whose
+ * declaration is not an object contributes the empty defaults. Absent or
+ * invalid declarations fall back entirely to the empty defaults.
+ * @param {unknown} value - Raw `agentSystemPrompts` declaration
+ * @returns {object} Map of config key (formalAi/qwen) to its prompts
+ */
+function parseAgentSystemPrompts(value) {
+  const prompts = {};
+  const declared =
+    value !== undefined &&
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value)
+      ? value
+      : {};
+  for (const key of Object.keys(DEFAULT_AGENT_SYSTEM_PROMPTS)) {
+    const entry = declared[key];
+    const source =
+      entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+        ? entry
+        : {};
+    prompts[key] = {
+      executing:
+        typeof source.executing === 'string'
+          ? source.executing
+          : DEFAULT_AGENT_SYSTEM_PROMPTS[key].executing,
+      summarizing:
+        typeof source.summarizing === 'string'
+          ? source.summarizing
+          : DEFAULT_AGENT_SYSTEM_PROMPTS[key].summarizing,
+    };
+  }
+  return prompts;
+}
+
+/**
  * Read the optional JSON config file, tolerating a missing or malformed file.
  * @param {string} file - Config file path
  * @returns {object} Parsed config, or an empty object
@@ -269,7 +355,7 @@ function readFileConfig(file) {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string, handoffTrace: boolean, summarize: boolean, timelineStyle: string, embedJson: boolean, targetEnv: object}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, targetEnv: object, agentSystemPrompts: object}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(configFilePath(env));
@@ -314,6 +400,14 @@ function loadNaturalLanguageConfig(env = process.env) {
       env.START_NL_SUMMARIZE,
       parseEnabled(fileConfig.summarize, DEFAULT_SUMMARIZE)
     ),
+    summaryFormat: parseSummaryFormat(
+      env.START_NL_SUMMARY_FORMAT,
+      parseSummaryFormat(fileConfig.summaryFormat, DEFAULT_SUMMARY_FORMAT)
+    ),
+    summarySpine: parseEnabled(
+      env.START_NL_SUMMARY_SPINE,
+      parseEnabled(fileConfig.summarySpine, DEFAULT_SUMMARY_SPINE)
+    ),
     timelineStyle: parseTimelineStyle(
       env.START_NL_TIMELINE_STYLE,
       parseTimelineStyle(fileConfig.timelineStyle, DEFAULT_TIMELINE_STYLE)
@@ -323,6 +417,10 @@ function loadNaturalLanguageConfig(env = process.env) {
       parseEnabled(fileConfig.embedJson, DEFAULT_EMBED_JSON)
     ),
     targetEnv: parseTargetEnvMap(fileConfig.targetEnv),
+    agentSystemPrompts: resolveAgentSystemPrompts(
+      env,
+      fileConfig.agentSystemPrompts
+    ),
   };
 }
 
@@ -398,6 +496,52 @@ function parseTargetEnvMap(value) {
 }
 
 /**
+ * Resolve the effective agent system prompts: the config-file declaration
+ * (validated) with the per-field environment overrides applied on top (env
+ * wins over the config file). A non-empty environment string replaces the
+ * declared prompt for that target and role; an absent one keeps it.
+ * @param {object} env - Environment (process.env)
+ * @param {unknown} fileValue - Raw `agentSystemPrompts` config-file value
+ * @returns {object} Map of config key (formalAi/qwen) to its prompts
+ */
+function resolveAgentSystemPrompts(env, fileValue) {
+  const prompts = parseAgentSystemPrompts(fileValue);
+  const overrides = [
+    ['formalAi', 'executing', 'START_NL_FORMAL_AI_EXECUTING_SYSTEM_PROMPT'],
+    ['formalAi', 'summarizing', 'START_NL_FORMAL_AI_SUMMARIZING_SYSTEM_PROMPT'],
+    ['qwen', 'executing', 'START_NL_QWEN_EXECUTING_SYSTEM_PROMPT'],
+    ['qwen', 'summarizing', 'START_NL_QWEN_SUMMARIZING_SYSTEM_PROMPT'],
+  ];
+  for (const [key, role, variable] of overrides) {
+    const value = env[variable];
+    if (typeof value === 'string' && value !== '') {
+      prompts[key][role] = value;
+    }
+  }
+  return prompts;
+}
+
+/**
+ * The system prompt one target declares for one role ('executing' or
+ * 'summarizing'), or the empty string when the target declares none. The
+ * target names map to the config keys: formal-ai -> formalAi, qwen -> qwen.
+ * @param {string} target - Target name
+ * @param {string} role - 'executing' or 'summarizing'
+ * @param {object} config - Natural-language configuration
+ * @returns {string} The declared system prompt (possibly empty)
+ */
+function agentSystemPromptFor(target, role, config) {
+  const key = target === 'formal-ai' ? 'formalAi' : 'qwen';
+  const prompts = config?.agentSystemPrompts;
+  const entry =
+    prompts !== undefined && prompts !== null && typeof prompts === 'object'
+      ? prompts[key]
+      : null;
+  const prompt = entry?.[role];
+  return typeof prompt === 'string' ? prompt : '';
+}
+
+/**
  * The validated environment variables one target declares, empty when the
  * target declares none. Only the config file declares target env (it is not an
  * environment-variable override), so no target ever inherits the host's
@@ -419,6 +563,21 @@ function targetEnvFor(target, config) {
   return parseTargetEnv(declared[target]);
 }
 
+/**
+ * Endpoint URL for a target (formal-ai / qwen), or null when unconfigured.
+ * Shared by the execution and summarization chains so both resolve the
+ * target the same way.
+ * @param {string} target - Target name
+ * @param {object} config - Natural-language configuration
+ * @returns {string|null} The base URL, or null
+ */
+function targetBaseUrl(target, config) {
+  if (target === 'formal-ai') {
+    return config.formalAiBaseUrl;
+  }
+  return target === 'qwen' ? config.qwenBaseUrl : null;
+}
+
 export {
   KNOWN_TARGETS,
   SLUG_BYTE_LIMIT,
@@ -432,6 +591,10 @@ export {
   DEFAULT_EMBED_JSON,
   DEFAULT_TARGET_ENV,
   DEFAULT_TARGET_GRANTS,
+  SUMMARY_FORMATS,
+  DEFAULT_SUMMARY_FORMAT,
+  DEFAULT_SUMMARY_SPINE,
+  DEFAULT_AGENT_SYSTEM_PROMPTS,
   TIMELINE_STYLES,
   EXECUTION_MODES,
   DEFAULT_EXECUTION_MODE,
@@ -439,8 +602,12 @@ export {
   configFilePath,
   parseTargetEnv,
   parseTargetEnvMap,
+  parseAgentSystemPrompts,
+  resolveAgentSystemPrompts,
+  agentSystemPromptFor,
   loadNaturalLanguageConfig,
   slugifyRequest,
   slugTruncated,
+  targetBaseUrl,
   targetEnvFor,
 };
