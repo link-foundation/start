@@ -10,10 +10,12 @@ pub(crate) const TARGETS: [&str; 2] = ["formal-ai", "qwen"];
 /// environment variables because its tool permissions are granted client-side. A
 /// declared `targetEnv` entry replaces the default grant entirely with the declared
 /// values; unknown targets get an empty environment.
+#[allow(dead_code)]
 pub(crate) const DEFAULT_TARGET_GRANT_ENV: [(&str, &str, &str); 1] =
     [("formal-ai", "FORMAL_AI_INSTALL_GRANT", "workspace")];
 
 /// The shipped default grant for one target; empty for qwen and unknown targets.
+#[allow(dead_code)]
 pub(crate) fn default_target_grant(target: &str) -> Vec<(String, String)> {
     DEFAULT_TARGET_GRANT_ENV
         .iter()
@@ -38,6 +40,7 @@ pub(crate) struct NaturalLanguageConfig {
     pub qwen_base_url: Option<String>,
     pub timeout_ms: u64,
     pub execution_mode: &'static str,
+    #[allow(dead_code)]
     pub target_env_declared: Value,
 }
 
