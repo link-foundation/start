@@ -73,10 +73,12 @@ function resolveDatasetDir(config, logDir, cwd) {
 
 /**
  * Accumulate a finished task folder into the dataset directory: the folder is
- * claimed there with the same prompt-reuse rules and every recorded file is
- * copied across (the prompt is already published by the claim), so the
- * dataset holds a complete copy of the run and the local collection folder
- * keeps its own working copy.
+ * claimed there with the same prompt-reuse rules, then every recorded artifact
+ * is copied across - the agent log folders, the CLI-output log, the run record
+ * (*<stamp>.run-record.txt) and the summary artifacts
+ * (*<stamp>.summary-convergence.json) - so the dataset holds a complete copy
+ * of the run (the prompt is already published by the claim) and the local
+ * collection folder keeps its own working copy.
  * @param {string} datasetDir - Dataset collection folder
  * @param {string} taskDir - The finished local task folder
  * @param {string} request - Task text
@@ -88,8 +90,11 @@ function accumulateTaskFolder(datasetDir, taskDir, request) {
   for (const entry of fs.readdirSync(taskDir, { withFileTypes: true })) {
     const source = path.join(taskDir, entry.name);
     if (entry.isDirectory()) {
+      // Agent logs: one subfolder per target, copied whole.
       fs.cpSync(source, path.join(dir, entry.name), { recursive: true });
     } else if (entry.name !== 'prompt.md') {
+      // Recorded artifacts: the CLI-output log, the run record and the
+      // summary artifacts, copied beside the prompt the claim published.
       fs.copyFileSync(source, path.join(dir, entry.name));
     }
   }
