@@ -412,6 +412,60 @@ describe('natural-language-summary chain integration', () => {
     cleanup(tmp);
   });
 
+  it('gives each summarizing agent its own log of prompts and responses', async () => {
+    const tmp = tempDir();
+    const results = [
+      {
+        target: 'formal-ai',
+        ok: true,
+        logPath: '/tmp/formal.log',
+        text: 'small answer',
+        executed: [],
+      },
+    ];
+    globalThis.fetch = async (url, init) => {
+      const payload = JSON.parse(init.body);
+      return summaryResponse(payload.messages.at(-1).content);
+    };
+    await runSummarizationChain({
+      config: {
+        formalAiBaseUrl: 'http://formal.test/v1',
+        qwenBaseUrl: 'http://qwen.test/v1',
+        timeoutMs: 5000,
+      },
+      request: 'small task',
+      results,
+      rejected: [],
+      taskDir: tmp,
+      stamp: 'test',
+      renderer: createRenderers({}),
+      note: () => {},
+    });
+    // Each summarizer writes its own log file inside the task directory,
+    // mirroring how the task agent logs are written: the formal-ai log holds
+    // only its own prompts and responses, and so does the qwen log.
+    const formalLog = fs.readFileSync(
+      path.join(tmp, 'test.formal-ai-summary.log'),
+      'utf8'
+    );
+    const qwenLog = fs.readFileSync(
+      path.join(tmp, 'test.qwen-summary.log'),
+      'utf8'
+    );
+    expect(formalLog).toContain('--- formal-ai request ---');
+    expect(formalLog).toContain('result: status 200');
+    expect(formalLog).toContain('response:');
+    expect(formalLog).not.toContain('qwen');
+    expect(qwenLog).toContain('--- qwen request ---');
+    expect(qwenLog).toContain('result: status 200');
+    expect(qwenLog).toContain('response:');
+    // The qwen log carries its own summarization response text, and each log
+    // carries the prompt it sent as the user message.
+    expect(qwenLog).toMatch(/"role":"user"/);
+    expect(formalLog).toMatch(/"role":"user"/);
+    cleanup(tmp);
+  });
+
   it('records the qwen summarization response in the run record (direct path)', async () => {
     const tmp = tempDir();
     const results = [

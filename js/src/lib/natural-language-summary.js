@@ -622,11 +622,16 @@ async function runSummarizationChain({
   const cliSource = readBoundedTail(cliLog.path, summaryInputBudgetFor(config));
   const cliSourceText =
     cliSource.trim() !== '' ? cliSource.trim() : recordFallback;
-  // The summary agent exchanges log: every request and response line is
-  // streamed to disk the moment it arrives, so the log holds the full
-  // exchange even when the run fails or is interrupted.
-  const exchangeLog = createStreamLog(
-    path.join(taskDir, `${stamp}.summary-exchanges.log`)
+  // Each summarizing agent gets its own log file inside the task directory,
+  // mirroring how the task agent logs are written: opened at the start of the
+  // stage with createStreamLog and flushed line by line as each prompt and
+  // response arrives, so the log holds the full exchange even when the run
+  // fails or is interrupted.
+  const formalExchangeLog = createStreamLog(
+    path.join(taskDir, `${stamp}.formal-ai-summary.log`)
+  );
+  const qwenExchangeLog = createStreamLog(
+    path.join(taskDir, `${stamp}.qwen-summary.log`)
   );
   // Step 1 (first summarizer): formal-ai summarizes the CLI outputs of both
   // task agents; the content ends with the explicit boundary marker line;
@@ -647,7 +652,7 @@ async function runSummarizationChain({
           askForSummary(formalBaseUrl, 'formal-ai', formalPrompt(content), {
             ...askOptions('formal-ai'),
             systemPrompt: formalSystemPrompt,
-            onExchange: exchangeLog,
+            onExchange: formalExchangeLog,
           }),
       })
     : { ok: false, text: '', error: 'endpoint not configured' };
@@ -672,11 +677,12 @@ async function runSummarizationChain({
           askForSummary(qwenBaseUrl, 'qwen', qwenPrompt(content), {
             ...askOptions('qwen'),
             systemPrompt: qwenSystemPrompt,
-            onExchange: exchangeLog,
+            onExchange: qwenExchangeLog,
           }),
       })
     : { ok: false, text: '', error: 'endpoint not configured' };
-  exchangeLog.close();
+  formalExchangeLog.close();
+  qwenExchangeLog.close();
   // Convergence: when qwen changed nothing, formal-ai converged for this task.
   const qwenChanged = norm(qwenSummary.text) !== norm(formalSummary.text);
   const marker = {
