@@ -210,6 +210,30 @@ function resolveAgentCommander(source = process.env) {
       };
     }
   }
+  // The bun wrapper (~/.config/start-command/start-agent-bun) execs the
+  // installed start-agent under bun: the CLI crashes under node (its shebang
+  // is `env node`), so when the wrapper exists it is preferred over PATH.
+  const home =
+    typeof env.HOME === 'string' && env.HOME !== '' ? env.HOME : null;
+  if (home) {
+    const bunWrapper = path.join(
+      home,
+      '.config',
+      'start-command',
+      'start-agent-bun'
+    );
+    try {
+      fs.accessSync(bunWrapper, fs.constants.X_OK);
+      return {
+        available: true,
+        bin: bunWrapper,
+        source: 'bun-wrapper',
+        hint: AGENT_COMMANDER_INSTALL_HINT,
+      };
+    } catch {
+      // No wrapper here; fall through to PATH.
+    }
+  }
   const onPath = findOnPath(AGENT_COMMANDER_BIN, env.PATH);
   if (onPath) {
     return {
