@@ -243,6 +243,14 @@ describe('workflow lines', () => {
         ['runner', 'windows-2025', 'windows-2025'],
       ]
     );
+    expect(kinds('          - ubuntu-26.04')).toEqual([
+      ['runner', 'ubuntu-26.04', 'ubuntu-26.04'],
+    ]);
+    expect(
+      kinds(
+        "          - \"${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}\""
+      )
+    ).toEqual([['runner', 'macos-26', 'macos-26']]);
     expect(kinds('  # mentions ubuntu-22.04 in prose')).toEqual([]);
   });
 

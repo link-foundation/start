@@ -368,11 +368,17 @@ export function lineDependencies(row, file, line, env = {}) {
   if (runtime) {
     deps.push(at({ kind: runtime[1], name: runtime[1], declared: runtime[2] }));
   }
-  for (const label of code.matchAll(
-    /\b(ubuntu-\d+\.\d+|macos-\d+|windows-\d{4})\b/g
-  )) {
-    if (/^(runs-on|os):/.test(code)) {
-      deps.push(at({ kind: 'runner', name: label[1], declared: label[1] }));
+  // Match flow and block matrix entries. Architecture variants of the
+  // same image share a release number, even inside a conditional expression.
+  if (
+    /^(runs-on|os):/.test(code) ||
+    /^\s*-\s+['"]?(?:ubuntu-|windows-|macos-|\$\{\{)/.test(row)
+  ) {
+    const labels = code
+      .split('#')[0]
+      .match(/\b(?:ubuntu-\d+\.\d+|macos-\d+|windows-\d{4})\b/g);
+    for (const label of new Set(labels)) {
+      deps.push(at({ kind: 'runner', name: label, declared: label }));
     }
   }
   return deps;
