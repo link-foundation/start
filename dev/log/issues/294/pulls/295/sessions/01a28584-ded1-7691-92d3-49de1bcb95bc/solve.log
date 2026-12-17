@@ -1725,3 +1725,332 @@ check your internet connection or https://githubstatus.com
 [2026-12-17T21:00:58.164Z] [INFO]    Container memory (cgroup v2): 1.4 GB used of 1.9 GB limit, peak 1.9 GB; processes killed by the OOM killer so far: 0
 [2026-12-17T21:00:58.164Z] [INFO] 📈 [RESOURCES] phase=restart_after ts=2026-12-17T21%3A00%3A58.161Z load1=0.08 load5=0.05 load15=0.06 cpuCount=12 memTotalBytes=8319238144 memAvailableBytes=6876213248 memUsedBytes=1443024896 processRssBytes=294305792 processHeapUsedBytes=85522952 processHeapTotalBytes=110673920 processExternalBytes=16320143 processHeapLimitBytes=1090256896 processHeapUsedPercent=7.844293607659969 diskPath=%2F diskTotalBytes=485473984512 diskAvailableBytes=393149341696 diskUsedBytes=67588685824 diskUsedPercent=13.92220551054664 mem=6.4%20GB%20available%20%2F%207.7%20GB%20total heap=82%20MB%20used%20of%201.0%20GB%20limit%20(7.8%25) disk=366.1%20GB%20available%20%2F%20452.1%20GB%20total cgroupVersion=2 cgroupMemLimitBytes=2079809536 cgroupMemCurrentBytes=1520300032 cgroupMemPeakBytes=2079809536 cgroupOomEvents=0 cgroupOomKills=0
 [2026-12-17T21:00:58.166Z] [INFO] 🔍 Development log finalize: issue #294, PR #295, branch issue-294-a8fc05e5bc79, session 01a28584-ded1-7691-92d3-49de1bcb95bc, log slice from byte 1272534
+[2026-12-17T21:01:08.046Z] [INFO]   🔒 Sanitized 27 secrets:
+[2026-12-17T21:01:08.049Z] [INFO]       • Known tokens: 0
+[2026-12-17T21:01:08.050Z] [INFO]       • Secretlint: 0 detections
+[2026-12-17T21:01:08.051Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 27 detections
+[2026-12-17T21:01:08.051Z] [INFO]       • Hex tokens: 0
+[2026-12-17T21:01:12.619Z] [INFO]   🔒 Sanitized 1 secrets:
+[2026-12-17T21:01:12.620Z] [INFO]       • Known tokens: 0
+[2026-12-17T21:01:12.621Z] [INFO]       • Secretlint: 0 detections
+[2026-12-17T21:01:12.622Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 1 detections
+[2026-12-17T21:01:12.623Z] [INFO]       • Hex tokens: 0
+[2026-12-17T21:01:21.878Z] [INFO] 🧾 Development log artifacts written to dev/log/issues/294/pulls/295/sessions/01a28584-ded1-7691-92d3-49de1bcb95bc (log bytes 1272534-2212999)
+[2026-12-17T21:01:21.879Z] [INFO] 🧾 Development log artifacts written to ./dev/log/issues/294/pulls/295
+[2026-12-17T21:01:21.989Z] [STDERR] → lint-staged could not find any staged files matching configured tasks.
+[2026-12-17T21:01:22.004Z] [STDOUT] [issue-294-a8fc05e5bc79 bbd0d0e] Add development log for issue #294 PR #295
+ 3 files changed, 2532 insertions(+)
+ create mode 100644 dev/log/issues/294/pulls/295/sessions/01a28584-ded1-7691-92d3-49de1bcb95bc/codex-01a28584-ded1-7691-92d3-49de1bcb95bc.jsonl
+ create mode 100644 dev/log/issues/294/pulls/295/sessions/01a28584-ded1-7691-92d3-49de1bcb95bc/metadata.json
+ create mode 100644 dev/log/issues/294/pulls/295/sessions/01a28584-ded1-7691-92d3-49de1bcb95bc/solve.log
+[2026-12-17T21:01:22.004Z] [INFO] ✅ Development log committed
+[2026-12-17T21:01:24.721Z] [STDOUT] To https://github.com/link-foundation/start.git
+   ad6eda6..bbd0d0e  issue-294-a8fc05e5bc79 -> issue-294-a8fc05e5bc79
+[2026-12-17T21:01:24.727Z] [INFO] ✅ Development log pushed
+[2026-12-17T21:01:34.694Z] [WARNING] ⚠️  Pull request #295 diff is 8.1 MB - measuring it is slow and memory-hungry; check whether logs or build output were committed to the branch
+[2026-12-17T21:01:35.966Z] [INFO]    🔍 PR #295 draft state: isDraft=false, state=OPEN
+[2026-12-17T21:01:35.970Z] [INFO]   ✅ PR status:              Already in ready for review
+[2026-12-17T21:01:35.974Z] [INFO] 🔍 Checking if AI created any comments during session (--auto-attach-solution-summary)...
+[2026-12-17T21:01:36.856Z] [INFO] 🔎 Checking comments by 'konard' after session start 2026-12-17T19:39:43.820Z (PR #295, issue #294)
+[2026-12-17T21:01:37.515Z] [INFO]    📨 PR conversation comments after session start by 'konard' (excluding tool-generated): 0
+[2026-12-17T21:01:38.174Z] [INFO]    📝 PR review (inline) comments after session start by 'konard': 0
+[2026-12-17T21:01:38.892Z] [INFO]    📝 PR reviews after session start by 'konard': 0
+[2026-12-17T21:01:39.483Z] [INFO]    📨 Issue comments after session start by 'konard' (excluding tool-generated): 0
+[2026-12-17T21:01:39.486Z] [INFO] 📝 No AI comments detected, attaching working session summary...
+[2026-12-17T21:01:52.118Z] [WARNING] ⚠️  Pull request #295 diff is 8.1 MB - measuring it is slow and memory-hungry; check whether logs or build output were committed to the branch
+[2026-12-17T21:01:53.650Z] [INFO] ✅ Working session summary attached to pr #295 (id=7820840717)
+[2026-12-17T21:01:53.657Z] [INFO] 
+[2026-12-17T21:01:53.659Z] [INFO] 📎 Uploading session log...  
+[2026-12-17T21:01:53.661Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"uploading-log","since":"2026-12-17T21:01:53.661Z","at":"2026-12-17T21:01:53.661Z"}
+[2026-12-17T21:01:53.661Z] [STDERR] [use-m] use('fs') joined an in-flight load (alias fs-v-latest)
+[2026-12-17T21:01:53.673Z] [INFO] 📈 Resource usage (log upload start, 2MB log):
+[2026-12-17T21:01:53.673Z] [INFO]    CPU load: 0.19 0.10 0.07 (12 CPUs)
+[2026-12-17T21:01:53.673Z] [INFO]    Memory: 6.4 GB available / 7.7 GB total (1.3 GB used)
+[2026-12-17T21:01:53.673Z] [INFO]    Process RSS: 242 MB, V8 heap: 65 MB used of 1.0 GB limit (6.3%)
+[2026-12-17T21:01:53.673Z] [INFO]    Disk (/): 366.1 GB available / 452.1 GB total (13.9% used)
+[2026-12-17T21:01:53.673Z] [INFO]    Container memory (cgroup v2): 1.4 GB used of 1.9 GB limit, peak 1.9 GB; processes killed by the OOM killer so far: 0
+[2026-12-17T21:01:53.673Z] [INFO] 📈 [RESOURCES] phase=log_upload_start ts=2026-12-17T21%3A01%3A53.670Z load1=0.19 load5=0.1 load15=0.07 cpuCount=12 memTotalBytes=8319238144 memAvailableBytes=6878703616 memUsedBytes=1440534528 processRssBytes=254013440 processHeapUsedBytes=68272640 processHeapTotalBytes=72388608 processExternalBytes=14304723 processHeapLimitBytes=1090256896 processHeapUsedPercent=6.262069082111084 diskPath=%2F diskTotalBytes=485473984512 diskAvailableBytes=393146175488 diskUsedBytes=67591852032 diskUsedPercent=13.922857699562119 mem=6.4%20GB%20available%20%2F%207.7%20GB%20total heap=65%20MB%20used%20of%201.0%20GB%20limit%20(6.3%25) disk=366.1%20GB%20available%20%2F%20452.1%20GB%20total cgroupVersion=2 cgroupMemLimitBytes=2079809536 cgroupMemCurrentBytes=1483902976 cgroupMemPeakBytes=2079809536 cgroupOomEvents=0 cgroupOomKills=0
+[2026-12-17T21:01:53.675Z] [INFO]   🤖 Using result JSON modelUsage (1 models): gpt-6.3-astra
+[2026-12-17T21:01:59.972Z] [INFO]   🤖 Model info fetched for comment
+[2026-12-17T21:01:59.975Z] [INFO]   ⏭️  Log is 2MB — skipping inline comment construction, the log goes straight to gh-upload-log
+[2026-12-17T21:01:59.977Z] [INFO]   📁 Log file too large for inline comment (2MB), using gh-upload-log
+[2026-12-17T21:01:59.979Z] [INFO]   📎 Uploading log using gh-upload-log...
+[2026-12-17T21:02:01.149Z] [INFO]   🔍 Repository visibility: public, log upload will be public
+[2026-12-17T21:02:02.792Z] [INFO]   🔒 Sanitized 3 secrets:
+[2026-12-17T21:02:02.793Z] [INFO]       • Known tokens: 0
+[2026-12-17T21:02:02.794Z] [INFO]       • Secretlint: 0 detections
+[2026-12-17T21:02:02.795Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 0 detections
+[2026-12-17T21:02:02.796Z] [INFO]       • Hex tokens: 3
+[2026-12-17T21:02:05.478Z] [INFO]   🧼 Streamed sanitize: 2218722 bytes in 3 block(s)
+[2026-12-17T21:02:05.479Z] [INFO]   📤 Running: gh-upload-log /tmp/hive-mind-log-upload-dQGtGr/sanitized.log --public --description "Solution draft log for https://github.com/link-foundation/start/pull/295" --verbose
+[2026-12-17T21:02:05.480Z] [STDERR] [use-m] use('child_process') joined an in-flight load (alias child_process-v-latest)
+[2026-12-17T21:02:16.654Z] [INFO]   🔍 Fetching gist metadata for raw URL resolution (gistId=872296a1d09041e059df7c4420ac3447)
+[2026-12-17T21:02:17.474Z] [INFO]   📥 Gist metadata fetch completed (code=0)
+[2026-12-17T21:02:17.483Z] [INFO]   🧩 Gist metadata resolved owner=konard, commitSha=a46407f3fb6b6fb9440c4eb415f164e838a92731, fileName=tmp-hive-mind-log-upload-dQGtGr-sanitized.log.txt
+[2026-12-17T21:02:17.488Z] [INFO]   ✅ Upload successful: https://gist.github.com/konard/872296a1d09041e059df7c4420ac3447
+[2026-12-17T21:02:17.489Z] [INFO]   📊 Type: gist, Chunks: 1
+[2026-12-17T21:02:17.491Z] [INFO]   🔗 Raw URL: https://gist.githubusercontent.com/konard/872296a1d09041e059df7c4420ac3447/raw/a46407f3fb6b6fb9440c4eb415f164e838a92731/tmp-hive-mind-log-upload-dQGtGr-sanitized.log.txt
+[2026-12-17T21:02:17.538Z] [STDERR] [use-m] use('fs') joined an in-flight load (alias fs-v-latest)
+[2026-12-17T21:02:18.805Z] [INFO]   ✅ Solution draft log uploaded to Pull Request as public Gist (comment id=7820851003)
+[2026-12-17T21:02:18.807Z] [INFO]   🔗 Log URL: https://gist.githubusercontent.com/konard/872296a1d09041e059df7c4420ac3447/raw/a46407f3fb6b6fb9440c4eb415f164e838a92731/tmp-hive-mind-log-upload-dQGtGr-sanitized.log.txt
+[2026-12-17T21:02:18.811Z] [INFO]   📊 Log size: 2165KB
+[2026-12-17T21:02:18.818Z] [INFO] 📈 Resource usage (log upload end):
+[2026-12-17T21:02:18.818Z] [INFO]    CPU load: 0.26 0.12 0.08 (12 CPUs)
+[2026-12-17T21:02:18.818Z] [INFO]    Memory: 6.2 GB available / 7.7 GB total (1.5 GB used)
+[2026-12-17T21:02:18.818Z] [INFO]    Process RSS: 262 MB, V8 heap: 79 MB used of 1.0 GB limit (7.6%)
+[2026-12-17T21:02:18.818Z] [INFO]    Disk (/): 366.1 GB available / 452.1 GB total (13.9% used)
+[2026-12-17T21:02:18.818Z] [INFO]    Container memory (cgroup v2): 1.4 GB used of 1.9 GB limit, peak 1.9 GB; processes killed by the OOM killer so far: 0
+[2026-12-17T21:02:18.818Z] [INFO] 📈 [RESOURCES] phase=log_upload_end ts=2026-12-17T21%3A02%3A18.813Z load1=0.26 load5=0.12 load15=0.08 cpuCount=12 memTotalBytes=8319238144 memAvailableBytes=6691725312 memUsedBytes=1627512832 processRssBytes=274546688 processHeapUsedBytes=82440448 processHeapTotalBytes=85233664 processExternalBytes=5842686 processHeapLimitBytes=1090256896 processHeapUsedPercent=7.561561711048329 diskPath=%2F diskTotalBytes=485473984512 diskAvailableBytes=393146163200 diskUsedBytes=67591864320 diskUsedPercent=13.92286023069672 mem=6.2%20GB%20available%20%2F%207.7%20GB%20total heap=79%20MB%20used%20of%201.0%20GB%20limit%20(7.6%25) disk=366.1%20GB%20available%20%2F%20452.1%20GB%20total cgroupVersion=2 cgroupMemLimitBytes=2079809536 cgroupMemCurrentBytes=1515659264 cgroupMemPeakBytes=2079809536 cgroupOomEvents=0 cgroupOomKills=0
+[2026-12-17T21:02:18.822Z] [INFO]    ✅ Session log uploaded to PR 
+[2026-12-17T21:02:18.822Z] [INFO]   🔗 Verifying PR issue link after iteration... 
+[2026-12-17T21:02:21.384Z] [INFO] 
+[2026-12-17T21:02:21.386Z] [INFO] ✅ CODEX execution completed: Checking if PR is now mergeable...
+[2026-12-17T21:02:24.134Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-17T21:02:24.138Z] [INFO] 
+[2026-12-17T21:04:24.154Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":20,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:04:24.145Z"}
+[2026-12-17T21:04:34.244Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:04:46.317Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:05:00.407Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:05:18.493Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:05:44.654Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:06:26.778Z] [STDERR] ❌ $gh (gh api repos/link-foundation/start): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:06:36.900Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:06:48.964Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:07:03.036Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:07:13.116Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/pulls/295) attempt=4 Get "https://api.github.com/repos/link-foundation/start/pulls/295": EOF
+[2026-12-17T21:07:13.117Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:07:39.264Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:08:13.395Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/pulls/295) attempt=6 Get "https://api.github.com/repos/link-foundation/start/pulls/295": EOF
+[2026-12-17T21:08:13.398Z] [STDERR] ❌ $gh (gh api repos/link-foundation/start/pulls/295): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:08:15.465Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/294) attempt=1 Get "https://api.github.com/repos/link-foundation/start/issues/294": EOF
+[2026-12-17T21:08:15.468Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:08:19.558Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/294) attempt=2 Get "https://api.github.com/repos/link-foundation/start/issues/294": EOF
+[2026-12-17T21:08:19.560Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:08:25.636Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/294) attempt=3 Get "https://api.github.com/repos/link-foundation/start/issues/294": EOF
+[2026-12-17T21:08:25.638Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:08:43.713Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:09:09.794Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:09:43.901Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/294) attempt=6 Get "https://api.github.com/repos/link-foundation/start/issues/294": EOF
+[2026-12-17T21:09:43.902Z] [STDERR] ❌ $gh (gh api repos/link-foundation/start/issues/294): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:09:43.904Z] [INFO] 🔍 Check #20:                2026-12-17T21:04:24.145Z
+[2026-12-17T21:09:45.964Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=1 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:09:45.966Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:09:50.038Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=2 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:09:50.040Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:09:56.114Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=3 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:09:56.116Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:10:06.189Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=4 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:10:06.190Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:10:13.928Z] [INFO]   💓 2026-12-17T21:10:13.923Z check #20: reading merge blockers: running for 30s — deadline 2026-12-17T21:19:43.909Z
+[2026-12-17T21:10:24.256Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=5 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:10:24.258Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:10:43.945Z] [INFO]   💓 2026-12-17T21:10:43.943Z check #20: reading merge blockers: running for 1m 0s — deadline 2026-12-17T21:19:43.909Z
+[2026-12-17T21:10:58.353Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=6 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:10:58.354Z] [STDERR] ❌ gh exec (gh pr view): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:10:58.358Z] [VERBOSE] [VERBOSE] /merge: Error getting detailed CI status: Command failed: gh pr view 295 --repo link-foundation/start --json headRefOid
+Post "https://api.github.com/graphql": EOF
+
+[2026-12-17T21:11:00.414Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=1 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:11:00.415Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:11:04.496Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=2 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:11:04.497Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:11:13.954Z] [INFO]   💓 2026-12-17T21:11:13.953Z check #20: reading merge blockers: running for 1m 30s — deadline 2026-12-17T21:19:43.909Z
+[2026-12-17T21:11:18.564Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:11:28.639Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=4 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:11:28.641Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:11:43.974Z] [INFO]   💓 2026-12-17T21:11:43.972Z check #20: reading merge blockers: running for 2m 0s — deadline 2026-12-17T21:19:43.909Z
+[2026-12-17T21:11:54.713Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:12:14.003Z] [INFO]   💓 2026-12-17T21:12:13.998Z check #20: reading merge blockers: running for 2m 30s — deadline 2026-12-17T21:19:43.909Z
+[2026-12-17T21:12:36.808Z] [STDERR] ❌ gh exec (gh pr view): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:12:36.812Z] [VERBOSE] [VERBOSE] /merge: Error checking mergeability: Command failed: gh pr view 295 --repo link-foundation/start --json isDraft,mergeable,mergeStateStatus,headRefOid
+Post "https://api.github.com/graphql": net/http: TLS handshake timeout
+
+[2026-12-17T21:12:36.817Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":20,"blocker":"ci_pending","blockerLabel":"CI","detail":"CI/CD status could not be determined (will retry)","since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:12:36.816Z"}
+[2026-12-17T21:12:46.938Z] [STDERR] ⚠️ $gh (gh api user): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:12:59.004Z] [STDERR] ⚠️ $gh (gh api user): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:13:13.095Z] [STDERR] ⚠️ $gh (gh api user): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:13:31.214Z] [STDERR] ⚠️ $gh (gh api user): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:13:58.137Z] [WARNING] ⚠️  Pull request #295 diff is 8.1 MB - measuring it is slow and memory-hungry; check whether logs or build output were committed to the branch
+[2026-12-17T21:13:58.138Z] [INFO]   ⏳ Waiting for CI:         CI/CD status could not be determined (will retry)
+[2026-12-17T21:13:58.140Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-17T21:13:58.141Z] [INFO] 
+[2026-12-17T21:15:58.269Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":21,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:15:58.249Z"}
+[2026-12-17T21:16:02.291Z] [INFO] 🔍 Check #21:                2026-12-17T21:15:58.249Z
+[2026-12-17T21:16:02.298Z] [INFO]   🔄 New commit detected:    084ff4e → bbd0d0e (resetting CI check counter)
+[2026-12-17T21:16:04.461Z] [VERBOSE] [VERBOSE] /merge: PR #295 detailed CI status: pending
+[2026-12-17T21:16:04.472Z] [VERBOSE] [VERBOSE] /merge:   Total: 40, Passed: 36, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 4, Queued: 0
+[2026-12-17T21:16:04.477Z] [INFO] [VERBOSE] /merge: 4 check-run(s) still running/queued on PR #295 HEAD https://github.com/link-foundation/start/pull/295/commits/bbd0d0e9175487ffbbd68d267b6c3c88a70ecb09:
+[2026-12-17T21:16:04.477Z] [VERBOSE] [2026-12-17T21:16:04.477Z] [VERBOSE] /merge: 4 check-run(s) still running/queued on PR #295 HEAD https://github.com/link-foundation/start/pull/295/commits/bbd0d0e9175487ffbbd68d267b6c3c88a70ecb09:
+[2026-12-17T21:16:04.478Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914
+[2026-12-17T21:16:04.479Z] [VERBOSE] [2026-12-17T21:16:04.478Z] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914
+[2026-12-17T21:16:04.480Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (windows-2025): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285892
+[2026-12-17T21:16:04.481Z] [VERBOSE] [2026-12-17T21:16:04.480Z] [VERBOSE] /merge:   - Rust CI/CD / Test (windows-2025): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285892
+[2026-12-17T21:16:04.481Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Code Coverage (Rust, Linux only): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285845
+[2026-12-17T21:16:04.481Z] [VERBOSE] [2026-12-17T21:16:04.481Z] [VERBOSE] /merge:   - Rust CI/CD / Code Coverage (Rust, Linux only): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285845
+[2026-12-17T21:16:04.482Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285842
+[2026-12-17T21:16:04.482Z] [VERBOSE] [2026-12-17T21:16:04.482Z] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285842
+[2026-12-17T21:16:05.349Z] [VERBOSE] [VERBOSE] /merge: PR #295 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-17T21:16:05.351Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":21,"blocker":"ci_pending","blockerLabel":"CI","detail":"CI/CD checks are still running or queued","since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:16:05.350Z"}
+[2026-12-17T21:16:16.337Z] [WARNING] ⚠️  Pull request #295 diff is 8.1 MB - measuring it is slow and memory-hungry; check whether logs or build output were committed to the branch
+[2026-12-17T21:16:16.338Z] [INFO]   ⏳ Waiting for CI:         CI/CD checks are still running or queued
+[2026-12-17T21:16:16.340Z] [INFO]                            Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914
+[2026-12-17T21:16:16.341Z] [INFO]                            Rust CI/CD / Test (windows-2025) [in_progress] — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285892
+[2026-12-17T21:16:16.342Z] [INFO]                            Rust CI/CD / Code Coverage (Rust, Linux only) [in_progress] — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285845
+[2026-12-17T21:16:16.343Z] [INFO]                            Rust CI/CD / Test (ubuntu-26.04) [in_progress] — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285842
+[2026-12-17T21:16:16.345Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-17T21:16:16.346Z] [INFO] 
+[2026-12-17T21:18:16.466Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":22,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:18:16.442Z"}
+[2026-12-17T21:18:20.422Z] [INFO] 🔍 Check #22:                2026-12-17T21:18:16.442Z
+[2026-12-17T21:18:22.543Z] [VERBOSE] [VERBOSE] /merge: PR #295 detailed CI status: pending
+[2026-12-17T21:18:22.562Z] [VERBOSE] [VERBOSE] /merge:   Total: 40, Passed: 37, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 3, Queued: 0
+[2026-12-17T21:18:22.566Z] [INFO] [VERBOSE] /merge: 3 check-run(s) still running/queued on PR #295 HEAD https://github.com/link-foundation/start/pull/295/commits/bbd0d0e9175487ffbbd68d267b6c3c88a70ecb09:
+[2026-12-17T21:18:22.566Z] [VERBOSE] [2026-12-17T21:18:22.566Z] [VERBOSE] /merge: 3 check-run(s) still running/queued on PR #295 HEAD https://github.com/link-foundation/start/pull/295/commits/bbd0d0e9175487ffbbd68d267b6c3c88a70ecb09:
+[2026-12-17T21:18:22.567Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914
+[2026-12-17T21:18:22.568Z] [VERBOSE] [2026-12-17T21:18:22.567Z] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914
+[2026-12-17T21:18:22.568Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (windows-2025): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285892
+[2026-12-17T21:18:22.569Z] [VERBOSE] [2026-12-17T21:18:22.569Z] [VERBOSE] /merge:   - Rust CI/CD / Test (windows-2025): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285892
+[2026-12-17T21:18:22.570Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285842
+[2026-12-17T21:18:22.570Z] [VERBOSE] [2026-12-17T21:18:22.570Z] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285842
+[2026-12-17T21:18:23.445Z] [VERBOSE] [VERBOSE] /merge: PR #295 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-17T21:18:23.449Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":22,"blocker":"ci_pending","blockerLabel":"CI","detail":"CI/CD checks are still running or queued","since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:18:23.446Z"}
+[2026-12-17T21:18:32.528Z] [WARNING] ⚠️  Pull request #295 diff is 8.1 MB - measuring it is slow and memory-hungry; check whether logs or build output were committed to the branch
+[2026-12-17T21:18:32.531Z] [INFO]   ⏳ Waiting for CI:         CI/CD checks are still running or queued
+[2026-12-17T21:18:32.535Z] [INFO]                            Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914
+[2026-12-17T21:18:32.538Z] [INFO]                            Rust CI/CD / Test (windows-2025) [in_progress] — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285892
+[2026-12-17T21:18:32.540Z] [INFO]                            Rust CI/CD / Test (ubuntu-26.04) [in_progress] — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285842
+[2026-12-17T21:18:32.542Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-17T21:18:32.544Z] [INFO] 
+[2026-12-17T21:20:32.617Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":23,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:20:32.598Z"}
+[2026-12-17T21:20:36.994Z] [INFO] 🔍 Check #23:                2026-12-17T21:20:32.597Z
+[2026-12-17T21:20:39.461Z] [VERBOSE] [VERBOSE] /merge: PR #295 detailed CI status: pending
+[2026-12-17T21:20:39.481Z] [VERBOSE] [VERBOSE] /merge:   Total: 40, Passed: 39, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 1, Queued: 0
+[2026-12-17T21:20:39.487Z] [INFO] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #295 HEAD https://github.com/link-foundation/start/pull/295/commits/bbd0d0e9175487ffbbd68d267b6c3c88a70ecb09:
+[2026-12-17T21:20:39.488Z] [VERBOSE] [2026-12-17T21:20:39.488Z] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #295 HEAD https://github.com/link-foundation/start/pull/295/commits/bbd0d0e9175487ffbbd68d267b6c3c88a70ecb09:
+[2026-12-17T21:20:39.489Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914
+[2026-12-17T21:20:39.489Z] [VERBOSE] [2026-12-17T21:20:39.489Z] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914
+[2026-12-17T21:20:40.475Z] [VERBOSE] [VERBOSE] /merge: PR #295 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-17T21:20:40.477Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":23,"blocker":"ci_pending","blockerLabel":"CI","detail":"Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914","since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:20:40.476Z"}
+[2026-12-17T21:20:51.452Z] [WARNING] ⚠️  Pull request #295 diff is 8.1 MB - measuring it is slow and memory-hungry; check whether logs or build output were committed to the branch
+[2026-12-17T21:20:51.455Z] [INFO]   ⏳ Waiting for CI:         Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/50156691748/job/154675285914
+[2026-12-17T21:20:51.458Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-17T21:20:51.459Z] [INFO] 
+[2026-12-17T21:22:51.588Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":24,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:22:51.567Z"}
+[2026-12-17T21:23:01.754Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:23:13.843Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:23:27.940Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:23:46.053Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:24:12.179Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:24:54.322Z] [STDERR] ❌ $gh (gh api repos/link-foundation/start): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:25:04.398Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:25:16.486Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:25:22.572Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/pulls/295) attempt=3 Get "https://api.github.com/repos/link-foundation/start/pulls/295": EOF
+[2026-12-17T21:25:22.574Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:25:32.656Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/pulls/295) attempt=4 Get "https://api.github.com/repos/link-foundation/start/pulls/295": EOF
+[2026-12-17T21:25:32.657Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:25:50.753Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/pulls/295) attempt=5 Get "https://api.github.com/repos/link-foundation/start/pulls/295": EOF
+[2026-12-17T21:25:50.755Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/pulls/295): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:26:24.869Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/pulls/295) attempt=6 Get "https://api.github.com/repos/link-foundation/start/pulls/295": EOF
+[2026-12-17T21:26:24.872Z] [STDERR] ❌ $gh (gh api repos/link-foundation/start/pulls/295): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:26:26.933Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/294) attempt=1 Get "https://api.github.com/repos/link-foundation/start/issues/294": EOF
+[2026-12-17T21:26:26.934Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:26:31.010Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/294) attempt=2 Get "https://api.github.com/repos/link-foundation/start/issues/294": EOF
+[2026-12-17T21:26:31.012Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:26:37.072Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/294) attempt=3 Get "https://api.github.com/repos/link-foundation/start/issues/294": EOF
+[2026-12-17T21:26:37.076Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:26:55.155Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:27:13.255Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/294) attempt=5 Get "https://api.github.com/repos/link-foundation/start/issues/294": EOF
+[2026-12-17T21:27:13.258Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/294): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:27:47.391Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/294) attempt=6 Get "https://api.github.com/repos/link-foundation/start/issues/294": EOF
+[2026-12-17T21:27:47.397Z] [STDERR] ❌ $gh (gh api repos/link-foundation/start/issues/294): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:27:47.399Z] [INFO] 🔍 Check #24:                2026-12-17T21:22:51.567Z
+[2026-12-17T21:27:57.454Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:28:01.550Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=2 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:28:01.552Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:28:07.657Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=3 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:28:07.659Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:28:17.407Z] [INFO]   💓 2026-12-17T21:28:17.405Z check #24: reading merge blockers: running for 30s — deadline 2026-12-17T21:37:47.400Z
+[2026-12-17T21:28:17.743Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=4 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:28:17.745Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:28:35.847Z] [STDERR] [VERBOSE] gh exec (gh pr view) attempt=5 Post "https://api.github.com/graphql": EOF
+[2026-12-17T21:28:35.849Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="EOF"]
+[2026-12-17T21:28:47.417Z] [INFO]   💓 2026-12-17T21:28:47.416Z check #24: reading merge blockers: running for 1m 0s — deadline 2026-12-17T21:37:47.400Z
+[2026-12-17T21:29:17.438Z] [INFO]   💓 2026-12-17T21:29:17.429Z check #24: reading merge blockers: running for 1m 30s — deadline 2026-12-17T21:37:47.400Z
+[2026-12-17T21:29:17.956Z] [STDERR] ❌ gh exec (gh pr view): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:29:17.958Z] [VERBOSE] [VERBOSE] /merge: Error getting detailed CI status: Command failed: gh pr view 295 --repo link-foundation/start --json headRefOid
+Post "https://api.github.com/graphql": net/http: TLS handshake timeout
+
+[2026-12-17T21:29:28.012Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:29:40.078Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 2/6), retrying in 4s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:29:47.438Z] [INFO]   💓 2026-12-17T21:29:47.437Z check #24: reading merge blockers: running for 2m 0s — deadline 2026-12-17T21:37:47.400Z
+[2026-12-17T21:29:54.157Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 3/6), retrying in 8s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:30:12.298Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 4/6), retrying in 16s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:30:17.455Z] [INFO]   💓 2026-12-17T21:30:17.453Z check #24: reading merge blockers: running for 2m 30s — deadline 2026-12-17T21:37:47.400Z
+[2026-12-17T21:30:38.384Z] [STDERR] ⚠️ gh exec (gh pr view): transient network error (attempt 5/6), retrying in 32s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:30:47.462Z] [INFO]   💓 2026-12-17T21:30:47.460Z check #24: reading merge blockers: running for 3m 0s — deadline 2026-12-17T21:37:47.400Z
+[2026-12-17T21:31:17.476Z] [INFO]   💓 2026-12-17T21:31:17.471Z check #24: reading merge blockers: running for 3m 30s — deadline 2026-12-17T21:37:47.400Z
+[2026-12-17T21:31:20.500Z] [STDERR] ❌ gh exec (gh pr view): transient network error persisted after 6 attempts; giving up. [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:31:20.503Z] [VERBOSE] [VERBOSE] /merge: Error checking mergeability: Command failed: gh pr view 295 --repo link-foundation/start --json isDraft,mergeable,mergeStateStatus,headRefOid
+Post "https://api.github.com/graphql": net/http: TLS handshake timeout
+
+[2026-12-17T21:31:20.512Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":24,"blocker":"ci_pending","blockerLabel":"CI","detail":"CI/CD status could not be determined (will retry)","since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:31:20.511Z"}
+[2026-12-17T21:31:30.575Z] [STDERR] ⚠️ $gh (gh api user): transient network error (attempt 1/6), retrying in 2s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-17T21:31:42.194Z] [WARNING] ⚠️  Pull request #295 diff is 8.1 MB - measuring it is slow and memory-hungry; check whether logs or build output were committed to the branch
+[2026-12-17T21:31:42.195Z] [INFO]   ⏳ Waiting for CI:         CI/CD status could not be determined (will retry)
+[2026-12-17T21:31:42.196Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-17T21:31:42.198Z] [INFO] 
+[2026-12-17T21:33:42.325Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":25,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:33:42.309Z"}
+[2026-12-17T21:33:46.282Z] [INFO] 🔍 Check #25:                2026-12-17T21:33:42.309Z
+[2026-12-17T21:33:48.683Z] [VERBOSE] [VERBOSE] /merge: PR #295 detailed CI status: success
+[2026-12-17T21:33:48.699Z] [VERBOSE] [VERBOSE] /merge:   Total: 44, Passed: 44, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 0, Queued: 0
+[2026-12-17T21:33:49.501Z] [VERBOSE] [VERBOSE] /merge: Found 3 workflow run(s) for https://github.com/link-foundation/start/commit/bbd0d0e9175487ffbbd68d267b6c3c88a70ecb09
+[2026-12-17T21:33:49.502Z] [VERBOSE] [VERBOSE] /merge:   - Broken Link Checker [completed/success]: https://github.com/link-foundation/start/actions/runs/50156691367
+[2026-12-17T21:33:49.504Z] [VERBOSE] [VERBOSE] /merge:   - Workflows [completed/success]: https://github.com/link-foundation/start/actions/runs/50156691351
+[2026-12-17T21:33:49.507Z] [VERBOSE] [VERBOSE] /merge:   - JavaScript CI/CD [completed/success]: https://github.com/link-foundation/start/actions/runs/50156691748
+[2026-12-17T21:33:50.408Z] [VERBOSE] [VERBOSE] /merge: PR #295 mergeable: true, state: CLEAN, isDraft: false
+[2026-12-17T21:33:50.410Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":25,"blocker":"none","blockerLabel":"nothing (no merge blockers)","detail":null,"since":"2026-12-17T18:31:03.426Z","deadline":"2026-12-18T18:31:03.426Z","at":"2026-12-17T21:33:50.409Z"}
+[2026-12-17T21:33:59.486Z] [WARNING] ⚠️  Pull request #295 diff is 8.1 MB - measuring it is slow and memory-hungry; check whether logs or build output were committed to the branch
+[2026-12-17T21:33:59.488Z] [INFO]   🔍 Multi-mechanism CI consensus check: Waiting 10s then verifying...
+[2026-12-17T21:34:11.936Z] [VERBOSE] [VERBOSE] /merge: PR #295 detailed CI status: success
+[2026-12-17T21:34:11.950Z] [VERBOSE] [VERBOSE] /merge:   Total: 44, Passed: 44, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 0, Queued: 0
+[2026-12-17T21:34:12.687Z] [VERBOSE] [VERBOSE] /merge: Found 3 workflow run(s) for https://github.com/link-foundation/start/commit/bbd0d0e9175487ffbbd68d267b6c3c88a70ecb09
+[2026-12-17T21:34:12.690Z] [VERBOSE] [VERBOSE] /merge:   - Broken Link Checker [completed/success]: https://github.com/link-foundation/start/actions/runs/50156691367
+[2026-12-17T21:34:12.692Z] [VERBOSE] [VERBOSE] /merge:   - Workflows [completed/success]: https://github.com/link-foundation/start/actions/runs/50156691351
+[2026-12-17T21:34:12.693Z] [VERBOSE] [VERBOSE] /merge:   - JavaScript CI/CD [completed/success]: https://github.com/link-foundation/start/actions/runs/50156691748
+[2026-12-17T21:34:12.697Z] [VERBOSE] [VERBOSE] consensus: CheckRuns=true(success), WorkflowRuns=true(3), AllCommits=skip, RepoActions=skip → AGREE
+[2026-12-17T21:34:12.698Z] [INFO]   ✅ All CI mechanisms agree: CheckRuns=success, WorkflowRuns=complete(3), RepoActions=skipped
+[2026-12-17T21:34:12.699Z] [INFO] ✅ PR IS MERGEABLE!          
+[2026-12-17T21:34:14.340Z] [INFO] 🔗 Ensuring PR #295 links issue #294 before merging...
+[2026-12-17T21:34:21.074Z] [INFO] Issue links verified for 1 issue(s) on PR #295
+[2026-12-17T21:34:21.077Z] [INFO] Requirements report check skipped: it is experimental and off by default (--requirements-report or HIVE_MIND_REQUIREMENTS_REPORT=true enables it)
+[2026-12-17T21:34:21.079Z] [INFO] 🔀 Auto-merging PR...        
+[2026-12-17T21:34:25.034Z] [STDOUT] Issue links verified for 1 issue(s) on PR #295
+[2026-12-17T21:34:25.035Z] [STDOUT] Requirements report check skipped: it is experimental and off by default (--requirements-report or HIVE_MIND_REQUIREMENTS_REPORT=true enables it)
+[2026-12-17T21:34:32.133Z] [STDOUT] 🔒 Closed by GitHub: link-foundation/start#294
+[2026-12-17T21:34:32.134Z] [VERBOSE] [VERBOSE] /merge: Successfully merged PR #295
+[2026-12-17T21:34:32.136Z] [INFO] 🎉 PR MERGED SUCCESSFULLY!   
+[2026-12-17T21:34:32.139Z] [INFO]    Pull request:           #295 has been auto-merged
+[2026-12-17T21:34:32.141Z] [INFO]    Linked issues:          🔒 Closed by GitHub: link-foundation/start#294
+[2026-12-17T21:34:33.630Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"finished","decision":"success","reason":"auto-merged","check":25,"since":"2026-12-17T18:31:03.426Z","at":"2026-12-17T21:34:33.628Z"}
+[2026-12-17T21:34:33.633Z] [INFO] 
+[2026-12-17T21:34:33.636Z] [INFO] 📊 Updated session data from auto-restart-until-mergeable mode:
+[2026-12-17T21:34:33.637Z] [INFO]    Session ID: 01a28584-ded1-7691-92d3-49de1bcb95bc
+[2026-12-17T21:34:33.647Z] [INFO] 
+[2026-12-17T21:34:33.647Z] [INFO] 📁 Keeping directory (auto-cleanup is off by default for public repositories): /tmp/gh-issue-solver-1797520406728
+[2026-12-17T21:34:33.815Z] [INFO] 
+[2026-12-17T21:34:33.815Z] [INFO] 📁 Complete log file: /home/box/solve-2026-12-17T15-13-02-439Z.log
+[2026-12-17T21:34:33.816Z] [INFO] 
+[2026-12-17T21:34:33.816Z] [INFO] 🔍 Active Node.js handles at exit (2 handles, 1 requests):
+[2026-12-17T21:34:33.818Z] [INFO]    Handle: Socket (fd=2)
+[2026-12-17T21:34:33.818Z] [INFO]    Handle: Socket (fd=1)
+[2026-12-17T21:34:33.819Z] [INFO]    Request: FSReqPromise
+[2026-12-17T21:34:33.823Z] [INFO] 📈 Resource usage (solve exit 0):
+[2026-12-17T21:34:33.823Z] [INFO]    CPU load: 0.08 0.04 0.00 (12 CPUs)
+[2026-12-17T21:34:33.823Z] [INFO]    Memory: 6.4 GB available / 7.7 GB total (1.3 GB used)
+[2026-12-17T21:34:33.823Z] [INFO]    Process RSS: 267 MB, V8 heap: 81 MB used of 1.0 GB limit (7.8%)
+[2026-12-17T21:34:33.823Z] [INFO]    Disk (/): 366.1 GB available / 452.1 GB total (13.9% used)
+[2026-12-17T21:34:33.823Z] [INFO]    Container memory (cgroup v2): 1.4 GB used of 1.9 GB limit, peak 1.9 GB; processes killed by the OOM killer so far: 0
+[2026-12-17T21:34:33.823Z] [INFO] 📈 [RESOURCES] phase=solve_exit ts=2026-12-17T21%3A34%3A33.820Z load1=0.08 load5=0.04 load15=0 cpuCount=12 memTotalBytes=8319238144 memAvailableBytes=6887174144 memUsedBytes=1432064000 processRssBytes=279564288 processHeapUsedBytes=84507456 processHeapTotalBytes=90107904 processExternalBytes=6039776 processHeapLimitBytes=1090256896 processHeapUsedPercent=7.751150789327363 diskPath=%2F diskTotalBytes=485473984512 diskAvailableBytes=393145688064 diskUsedBytes=67592339456 diskUsedPercent=13.922958101234617 mem=6.4%20GB%20available%20%2F%207.7%20GB%20total heap=81%20MB%20used%20of%201.0%20GB%20limit%20(7.8%25) disk=366.1%20GB%20available%20%2F%20452.1%20GB%20total cgroupVersion=2 cgroupMemLimitBytes=2079809536 cgroupMemCurrentBytes=1519886336 cgroupMemPeakBytes=2079809536 cgroupOomEvents=0 cgroupOomKills=0
+[2026-12-17T21:34:33.825Z] [INFO] 
+[2026-12-17T21:34:33.826Z] [INFO] ✅ Process completed
+[2026-12-17T21:34:33.826Z] [INFO] 📁 Full log file: /home/box/solve-2026-12-17T15-13-02-439Z.log
+[2026-12-17T21:34:33.828Z] [INFO] 🔍 Development log finalize: issue #294, PR #295, branch issue-294-a8fc05e5bc79, session 01a28584-ded1-7691-92d3-49de1bcb95bc, log slice from byte 1272534
