@@ -93,25 +93,9 @@ function printVersion(verbose = false) {
  * @returns {string|null} Version string or null if not installed
  */
 function getToolVersion(toolName, versionFlag, verbose = false) {
-  const isWindows = process.platform === 'win32';
-  const whichCmd = isWindows ? 'where' : 'which';
-
-  // First, check if the tool exists in PATH
-  try {
-    execSync(`${whichCmd} ${toolName}`, {
-      encoding: 'utf8',
-      timeout: 5000,
-      stdio: ['pipe', 'pipe', 'pipe'],
-    });
-  } catch {
-    // Tool not found in PATH
-    if (verbose) {
-      console.log(`[verbose] ${toolName}: not found in PATH`);
-    }
-    return null;
-  }
-
-  // Tool exists, try to get version using spawnSync
+  // spawnSync already searches PATH. Avoid a shell and a separate where/which
+  // process for every probe, including absent tools on Windows.
+  const started = Date.now();
   // This captures output regardless of exit code (some tools like older screen
   // versions return non-zero exit code even when showing version successfully)
   const result = spawnSync(toolName, [versionFlag], {
@@ -120,12 +104,25 @@ function getToolVersion(toolName, versionFlag, verbose = false) {
     shell: false,
   });
 
+  if (result.error) {
+    if (verbose) {
+      const reason =
+        result.error.code === 'ENOENT'
+          ? 'not found in PATH'
+          : result.error.message;
+      console.log(
+        `[verbose] ${toolName}: ${reason} (${Date.now() - started}ms)`
+      );
+    }
+    return null;
+  }
+
   // Combine stdout and stderr (some tools output version to stderr)
   const output = ((result.stdout || '') + (result.stderr || '')).trim();
 
   if (verbose) {
     console.log(
-      `[verbose] ${toolName} ${versionFlag}: exit=${result.status}, output="${output.substring(0, 100)}"`
+      `[verbose] ${toolName} ${versionFlag}: exit=${result.status}, elapsed=${Date.now() - started}ms, output="${output.substring(0, 100)}"`
     );
   }
 

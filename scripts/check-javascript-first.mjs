@@ -158,7 +158,14 @@ export function checkJavaScriptFirst(workflows) {
         }
         if (
           /\bnode\s+(?:\.\.\/)?(?:scripts|experiments|js)\//.test(step.run) ||
-          /\b(?:npm\s+(?:ci|install|run|audit)|npx)\b/.test(step.run)
+          (/\b(?:npm\s+(?:ci|install|run|audit)|npx)\b/.test(step.run) &&
+            !(
+              filename === 'security.yml' &&
+              name === 'npm-audit' &&
+              step['working-directory'] === 'js' &&
+              step.run ===
+                'npm audit --package-lock-only --ignore-scripts --audit-level=high'
+            ))
         ) {
           errors.push(`${filename}/${name}: run project JavaScript with Bun`);
         }

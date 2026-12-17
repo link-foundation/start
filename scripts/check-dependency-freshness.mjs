@@ -179,7 +179,11 @@ export function collectNpm(root = repoRoot) {
     'optionalDependencies',
     'overrides',
   ]) {
-    for (const [name, declared] of Object.entries(manifest[section] ?? {})) {
+    for (const [key, declared] of Object.entries(manifest[section] ?? {})) {
+      // An override can target a vulnerable version of a scoped or plain package.
+      const selector = key.indexOf('@', 1);
+      const name =
+        section === 'overrides' && selector > 0 ? key.slice(0, selector) : key;
       if (typeof declared !== 'string') {
         throw new Error(`${file}: ${section}.${name} must be a version string`);
       }
@@ -188,7 +192,7 @@ export function collectNpm(root = repoRoot) {
         name,
         declared,
         file,
-        line: lineOf(lines, (row) => row.includes(`"${name}":`)),
+        line: lineOf(lines, (row) => row.includes(`"${key}":`)),
         blocker: blockers[`npm:${name}`],
         locked: lockfiles.map(([lockFile, versions]) => ({
           file: lockFile,
@@ -364,11 +368,17 @@ export function lineDependencies(row, file, line, env = {}) {
   if (runtime) {
     deps.push(at({ kind: runtime[1], name: runtime[1], declared: runtime[2] }));
   }
-  for (const label of code.matchAll(
-    /\b(ubuntu-\d+\.\d+|macos-\d+|windows-\d{4})\b/g
-  )) {
-    if (/^(runs-on|os):/.test(code)) {
-      deps.push(at({ kind: 'runner', name: label[1], declared: label[1] }));
+  // Match flow and block matrix entries. Architecture variants of the
+  // same image share a release number, even inside a conditional expression.
+  if (
+    /^(runs-on|os):/.test(code) ||
+    /^\s*-\s+['"]?(?:ubuntu-|windows-|macos-|\$\{\{)/.test(row)
+  ) {
+    const labels = code
+      .split('#')[0]
+      .match(/\b(?:ubuntu-\d+\.\d+|macos-\d+|windows-\d{4})\b/g);
+    for (const label of new Set(labels)) {
+      deps.push(at({ kind: 'runner', name: label, declared: label }));
     }
   }
   return deps;

@@ -37,6 +37,65 @@ describe('JavaScript first CI gate', () => {
     assert.deepEqual(checkJavaScriptFirst(workflows()), []);
   });
 
+  it('requires real clink only in the database integration steps', () => {
+    const files = workflows();
+    for (const name of ['js.yml', 'rust.yml']) {
+      const steps = files[name].jobs.test.steps;
+      const database = steps.filter(
+        (step) => step.env?.START_REQUIRE_CLINK === '1'
+      );
+      assert.equal(database.length, 1);
+      assert.match(database[0].run, /clink --version/);
+      assert.match(database[0].run, /regression[-_]231/);
+      assert.match(database[0].run, /execution-store-clink|regression_253/);
+      assert.ok(!steps.some((step) => step.run?.includes('--global clink')));
+    }
+  });
+
+  it('keeps native macOS tests in both stages when ARM runners are scarce', () => {
+    const files = workflows();
+    for (const name of ['js.yml', 'rust.yml']) {
+      assert.deepEqual(files[name].jobs.test.strategy.matrix.os, [
+        'ubuntu-26.04',
+        "${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}",
+        'windows-2025',
+      ]);
+    }
+  });
+
+  it('bounds Rust compilation and execution separately before the job deadline', () => {
+    const job = workflows()['rust.yml'].jobs.test;
+    const compile = job.steps.find((step) => step.run?.includes('--no-run'));
+    const run = job.steps.find((step) => step.name === 'Run tests');
+    assert.ok(compile && run);
+    assert.ok(job.steps.indexOf(compile) < job.steps.indexOf(run));
+    assert.equal(compile.run, `${run.run} --no-run`);
+    assert.equal(run.run, 'cargo test --locked --all-features --verbose');
+    assert.ok(compile['timeout-minutes'] > 0 && run['timeout-minutes'] > 0);
+    assert.ok(
+      compile['timeout-minutes'] + run['timeout-minutes'] <
+        job['timeout-minutes']
+    );
+  });
+
+  it('compares the gated Rust findings against both main baselines', () => {
+    const steps = workflows()['rust.yml'].jobs['rust-codeql'].steps;
+    const analysis = steps.find(
+      (step) => step.uses === 'github/codeql-action/analyze@v4'
+    );
+    const upload = steps.find(
+      (step) => step.uses === 'github/codeql-action/upload-sarif@v4'
+    );
+    assert.ok(analysis && upload);
+    assert.notEqual(analysis.with?.upload, false);
+    assert.equal(upload.if, "github.event_name == 'pull_request'");
+    assert.equal(
+      upload.with.category,
+      '.github/workflows/security.yml:codeql/language:rust'
+    );
+    assert.ok(steps.indexOf(analysis) < steps.indexOf(upload));
+  });
+
   it('runs the dependency graph probe on pull requests and main pushes', () => {
     const dependencyReview =
       workflows()['security.yml'].jobs['dependency-review'];
@@ -68,7 +127,7 @@ describe('JavaScript first CI gate', () => {
             '403',
             0,
             'enabled=false',
-            '::warning::Skipping dependency review',
+            '::notice::Skipping dependency review',
           ],
           [
             'push',

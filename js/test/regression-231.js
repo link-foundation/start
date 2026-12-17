@@ -129,7 +129,11 @@ describe('issue #231: execution names', () => {
 
   // Issue #253: the rename used to reach only the lino store; clink 4.x
   // rejected every links query the store built.
-  it.skipIf(!isClinkInstalled())(
+  const clink = isClinkInstalled();
+  if (!clink && process.env.START_REQUIRE_CLINK === '1') {
+    throw new Error('The database integration step requires a working clink');
+  }
+  it.skipIf(!clink)(
     '--rename reaches the links database',
     () => {
       const { store } = sandbox();

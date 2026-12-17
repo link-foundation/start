@@ -90,6 +90,9 @@ describe('ExecutionStore.buildClinkCreateQuery (#253)', () => {
 
 describe('ExecutionStore links database with clink (#253)', () => {
   const clink = isClinkInstalled();
+  if (!clink && process.env.START_REQUIRE_CLINK === '1') {
+    throw new Error('The database integration step requires a working clink');
+  }
 
   it.skipIf(!clink)(
     'detects changed properties with the same UUID (#42)',

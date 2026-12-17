@@ -245,12 +245,10 @@ function applyEndTime(enriched, dockerState, footerFinishedAt) {
   enriched.observedAt = enriched.endTime;
 }
 
-function resolveDetachedStatus(record, logTail, probe = null) {
+function probeDetachedSession(record, probe) {
   if (hasActiveLaunch(record)) {
-    return record;
+    return null;
   }
-  const footer = parseFooterFromTail(logTail);
-  const footerExit = footer.exitCode;
   const dockerState = isDetachedDockerRecord(record)
     ? readDockerState(record, probe)
     : null;
@@ -259,6 +257,24 @@ function resolveDetachedStatus(record, logTail, probe = null) {
       ? null
       : dockerState.running
     : isDetachedSessionAlive(record);
+  return { alive, dockerState };
+}
+
+function resolveDetachedStatus(record, logTail, probe = null) {
+  return resolveSessionStatus(
+    record,
+    logTail,
+    probeDetachedSession(record, probe)
+  );
+}
+
+function resolveSessionStatus(record, logTail, session) {
+  if (!session) {
+    return record;
+  }
+  const { alive, dockerState } = session;
+  const footer = parseFooterFromTail(logTail);
+  const footerExit = footer.exitCode;
 
   // `oomKilled` is exposed alongside the status, but never decides it (#151).
   const oomKilled = resolveOomObservation(record, dockerState);
@@ -453,13 +469,13 @@ function enrichDetachedStatus(record) {
     record.cpuPenalty = cpuPenalty;
   }
 
-  const logTail = record
-    ? readAttemptLogTail(record, FATAL_MARKER_TAIL_BYTES)
-    : null;
+  // A session can write its footer and disappear during the liveness probe.
   const probe = dockerProbe();
+  const session = probeDetachedSession(record, probe);
+  const logTail = readAttemptLogTail(record, FATAL_MARKER_TAIL_BYTES);
   const resolved = pause.attachPauseState(
     attachContainerRemoval(
-      resolveDetachedStatus(record, logTail, probe),
+      resolveSessionStatus(record, logTail, session),
       probe
     ),
     probe

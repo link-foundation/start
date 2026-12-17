@@ -17,24 +17,43 @@ with tempfile.TemporaryDirectory(prefix='docker-207-') as root:
     (root / 'limit').write_text('4')
     (root / 'busy').write_text('1')
     docker = root / 'docker'
-    docker.write_text('''#!/usr/bin/env python3
-import json, os, pathlib, sys
-r = pathlib.Path(os.environ['START_CPU_FIXTURE'])
-a = sys.argv[1:]
-n = float((r / 'limit').read_text())
-if a[0] == 'inspect':
-    if '.HostConfig' in a[2]:
-        print(json.dumps({'CpuPeriod':200000,'CpuQuota':int(n*200000)} if os.environ['START_CPU_MODE']=='quota' else {'NanoCpus':int(n*1e9)}))
-    else: print('false' if (r / 'stop').exists() else 'true')
-elif a[0] == 'info': print('{"NCPU":6,"MemTotal":1073741824}')
-elif a[0] == 'stats':
-    assert len(a)==4
-    print(json.dumps({'Name':'cpu-task','CPUPerc':'400.00%' if (r / 'busy').read_text()=='1' else '20.00%'}))
-elif a[0] == 'update':
-    n = float(a[2]) if a[1]=='--cpus' else int(a[2].split('=')[1])/100000
-    (r / 'limit').write_text(str(n))
-    with (r / 'updates').open('a') as f: f.write(str(n)+'\\n')
-else: sys.exit(1)
+    # Four commands run per sample. Keep the hot path in shell builtins
+    # so interpreter startup does not dominate the 400 ms observation window.
+    docker.write_text(r'''#!/bin/sh
+set -eu
+cd "$START_CPU_FIXTURE"
+case "$1" in
+    inspect)
+        case "$3" in
+            *.HostConfig*)
+                read -r n < limit || test -n "$n"
+                if [ "$START_CPU_MODE" = quota ]; then
+                    printf '{"CpuPeriod":200000,"CpuQuota":%s}\n' "$((n * 200000))"
+                else
+                    printf '{"NanoCpus":%s}\n' "$((n * 1000000000))"
+                fi ;;
+            *) if [ -f stop ]; then echo false; else echo true; fi ;;
+        esac ;;
+    info) echo '{"NCPU":6,"MemTotal":1073741824}' ;;
+    stats)
+        test "$#" -eq 4
+        read -r busy < busy || test -n "$busy"
+        if [ "$busy" = 1 ]; then cpu=400; else cpu=20; fi
+        printf '{"Name":"cpu-task","CPUPerc":"%s.00%%"}\n' "$cpu" ;;
+    update)
+        # This fixture only uses whole CPU counts. Reject fractional updates.
+        if [ "$2" = --cpus ]; then
+            n=${3%.0}
+        else
+            n=${3#--cpu-quota=}
+            test "$((n % 100000))" -eq 0
+            n=$((n / 100000))
+        fi
+        test "$n" -gt 0
+        printf '%s' "$n" > limit
+        echo "$n" >> updates ;;
+    *) exit 1 ;;
+esac
 ''')
     docker.chmod(0o755)
     env = dict(os.environ, START_DOCKER_BIN=str(docker), START_CPU_FIXTURE=str(root), START_CPU_MODE=mode, START_DISABLE_TRACKING='true', START_DEBUG='1')
@@ -48,7 +67,8 @@ else: sys.exit(1)
             if child is not None and child.poll() is not None:
                 raise AssertionError('monitor exited: ' + description)
             time.sleep(.05)
-        raise AssertionError('no progress: ' + description)
+        tail = Path(log).read_text()[-1500:] if Path(log).is_file() else ''
+        raise AssertionError(f'no progress: {description}, state={state()}\n{tail}')
     def replace_with_directory(path):
         # The monitor republishes its state by renaming a temp file over it on
         # every tick, so it can recreate the file between unlink() and mkdir().

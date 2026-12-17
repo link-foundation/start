@@ -26,6 +26,9 @@ function instrumentSources(directory, instrumenter) {
     }
     const path = join(entry.parentPath, entry.name);
     const name = relative(sourceDir, path);
+    if (smoke && !smokeFiles.includes(name)) {
+      continue;
+    }
     const output = join(directory, 'instrumented', name);
     const contents = instrumenter.instrumentSync(
       readFileSync(path, 'utf8'),
@@ -81,6 +84,13 @@ function lcov(files) {
 }
 
 const [reportPath, ...testArgs] = process.argv.slice(2);
+// The nested plumbing test only needs one native module and one CLI module.
+// Keep the full CI denominator independent of inherited environment settings.
+const smoke = testArgs[0] === '--smoke';
+const smokeFiles = [join('lib', 'command-builder.js'), join('bin', 'cli.js')];
+if (smoke) {
+  testArgs.shift();
+}
 if (!reportPath) {
   console.error(
     'Usage: bun scripts/measure-js-coverage.mjs <report.lcov> [test options]'
@@ -115,6 +125,7 @@ try {
       env: {
         ...process.env,
         BUN_START_COVERAGE_DIR: workDir,
+        BUN_START_COVERAGE_FILES: smoke ? JSON.stringify(smokeFiles) : '',
         BUN_OPTIONS: [process.env.BUN_OPTIONS, childPreload]
           .filter(Boolean)
           .join(' '),
