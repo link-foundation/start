@@ -37,6 +37,21 @@ describe('JavaScript first CI gate', () => {
     assert.deepEqual(checkJavaScriptFirst(workflows()), []);
   });
 
+  it('requires real clink only in the database integration steps', () => {
+    const files = workflows();
+    for (const name of ['js.yml', 'rust.yml']) {
+      const steps = files[name].jobs.test.steps;
+      const database = steps.filter(
+        (step) => step.env?.START_REQUIRE_CLINK === '1'
+      );
+      assert.equal(database.length, 1);
+      assert.match(database[0].run, /clink --version/);
+      assert.match(database[0].run, /regression[-_]231/);
+      assert.match(database[0].run, /execution-store-clink|regression_253/);
+      assert.ok(!steps.some((step) => step.run?.includes('--global clink')));
+    }
+  });
+
   it('keeps native macOS tests in both stages when ARM runners are scarce', () => {
     const files = workflows();
     for (const name of ['js.yml', 'rust.yml']) {

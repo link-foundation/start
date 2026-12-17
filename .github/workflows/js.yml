@@ -311,30 +311,6 @@ jobs:
           "$TERMINALS/bin/tmux" -V
           echo "$TERMINALS/bin" >> "$GITHUB_PATH"
 
-      - name: Setup .NET for clink (Linux)
-        if: runner.os == 'Linux'
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Install clink (Linux)
-        if: runner.os == 'Linux'
-        run: dotnet tool install --global clink
-
-      - name: Setup .NET for clink (macOS)
-        if: runner.os == 'macOS'
-        uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Install clink (macOS)
-        if: runner.os == 'macOS'
-        run: dotnet tool install --global clink
-
-      - name: Add .NET tools to PATH
-        if: runner.os != 'Windows'
-        run: echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-
       - name: Install dependencies
         working-directory: js
         run: bun install --frozen-lockfile
@@ -349,6 +325,25 @@ jobs:
       - name: Run tests
         working-directory: js
         run: bun run test
+
+      # A global install adds several .NET processes to each tracked CLI
+      # invocation, including unrelated terminal and deadline tests.
+      - name: Setup .NET for clink
+        if: runner.os != 'Windows'
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Test the links database with clink
+        if: runner.os != 'Windows'
+        working-directory: js
+        env:
+          START_REQUIRE_CLINK: '1'
+        run: |
+          dotnet tool install --tool-path "$RUNNER_TEMP/clink" clink
+          export PATH="$RUNNER_TEMP/clink:$PATH"
+          clink --version
+          bun run test test/execution-store-clink.js test/regression-231.js -t 'links database'
 
       - name: Verify Docker memory reservation launch and resumes (Linux)
         if: runner.os == 'Linux'
