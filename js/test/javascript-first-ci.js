@@ -48,6 +48,24 @@ describe('JavaScript first CI gate', () => {
     }
   });
 
+  it('compares the gated Rust findings against both main baselines', () => {
+    const steps = workflows()['rust.yml'].jobs['rust-codeql'].steps;
+    const analysis = steps.find(
+      (step) => step.uses === 'github/codeql-action/analyze@v4'
+    );
+    const upload = steps.find(
+      (step) => step.uses === 'github/codeql-action/upload-sarif@v4'
+    );
+    assert.ok(analysis && upload);
+    assert.notEqual(analysis.with?.upload, false);
+    assert.equal(upload.if, "github.event_name == 'pull_request'");
+    assert.equal(
+      upload.with.category,
+      '.github/workflows/security.yml:codeql/language:rust'
+    );
+    assert.ok(steps.indexOf(analysis) < steps.indexOf(upload));
+  });
+
   it('runs the dependency graph probe on pull requests and main pushes', () => {
     const dependencyReview =
       workflows()['security.yml'].jobs['dependency-review'];
