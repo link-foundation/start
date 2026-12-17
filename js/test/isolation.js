@@ -39,19 +39,27 @@ for (const [launcher, args] of [
   ['native', []],
   ['command-stream', ['--use-command-stream']],
 ]) {
-  it.skipIf(process.platform === 'win32')(
-    `preserves SSH input, arguments and launch errors with the ${launcher} launcher`,
-    () => {
-      const fixture = fileURLToPath(
-        new URL('../../experiments/issue-289/ssh-argv.mjs', import.meta.url)
-      );
-      const result = spawnSync(process.execPath, [fixture, ...args], {
-        encoding: 'utf8',
-      });
-      assert.strictEqual(result.status, 0, result.stdout + result.stderr);
-    },
-    15_000
-  );
+  // Each scenario starts a real CLI and SSH client. Give each its own
+  // assertion so a slow launcher cannot consume the next scenario's budget.
+  for (const scenario of ['attached', 'detached', 'denied', 'failed']) {
+    it.skipIf(process.platform === 'win32')(
+      `checks SSH ${scenario} with the ${launcher} launcher`,
+      () => {
+        const fixture = fileURLToPath(
+          new URL('../../experiments/issue-289/ssh-argv.mjs', import.meta.url)
+        );
+        const result = spawnSync(process.execPath, [fixture, ...args], {
+          encoding: 'utf8',
+          env: { ...process.env, START_SSH_FIXTURE_CASE: scenario },
+        });
+        if (result.error) {
+          throw result.error;
+        }
+        assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+      },
+      15_000
+    );
+  }
 }
 
 it.skipIf(process.platform === 'win32')(
