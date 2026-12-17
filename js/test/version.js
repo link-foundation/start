@@ -7,6 +7,7 @@
 import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { execSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { performance } from 'node:perf_hooks';
@@ -53,6 +54,30 @@ function runCli(args) {
 }
 
 describe('Version Flag Tests', () => {
+  it.skipIf(process.platform === 'win32')(
+    'finds tools without a separate which executable',
+    () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'version-path-'));
+      try {
+        writeFileSync(
+          path.join(dir, 'screen'),
+          '#!/bin/sh\necho fixture-version >&2\nexit 1\n',
+          { mode: 0o755 }
+        );
+        const result = spawnSync(process.execPath, [cliPath, '--version'], {
+          env: { ...process.env, PATH: dir },
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        assert.strictEqual(result.status, 0, result.stderr);
+        assert.match(result.stdout, /screen: fixture-version/);
+        assert.match(result.stdout, /tmux: not installed/);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
   describe('Basic version flag', () => {
     it('should show version with --version', () => {
       const result = runCli(['--version']);
