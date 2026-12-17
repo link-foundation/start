@@ -179,7 +179,11 @@ export function collectNpm(root = repoRoot) {
     'optionalDependencies',
     'overrides',
   ]) {
-    for (const [name, declared] of Object.entries(manifest[section] ?? {})) {
+    for (const [key, declared] of Object.entries(manifest[section] ?? {})) {
+      // An override can target a vulnerable version of a scoped or plain package.
+      const selector = key.indexOf('@', 1);
+      const name =
+        section === 'overrides' && selector > 0 ? key.slice(0, selector) : key;
       if (typeof declared !== 'string') {
         throw new Error(`${file}: ${section}.${name} must be a version string`);
       }
@@ -188,7 +192,7 @@ export function collectNpm(root = repoRoot) {
         name,
         declared,
         file,
-        line: lineOf(lines, (row) => row.includes(`"${name}":`)),
+        line: lineOf(lines, (row) => row.includes(`"${key}":`)),
         blocker: blockers[`npm:${name}`],
         locked: lockfiles.map(([lockFile, versions]) => ({
           file: lockFile,

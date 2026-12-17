@@ -486,7 +486,10 @@ describe('collectAll', () => {
       writeFileSync(
         join(root, 'js/package.json'),
         JSON.stringify(
-          { dependencies: { a: '^1.0.0' }, overrides: { b: '^2.0.0' } },
+          {
+            dependencies: { a: '^1.0.0' },
+            overrides: { 'b@1.2.3': '^2.0.0', '@org/c@2': '3.0.0' },
+          },
           null,
           2
         )
@@ -524,6 +527,7 @@ describe('collectAll', () => {
       expect(deps).toEqual([
         'npm:a@js/package.json:3',
         'npm:b@js/package.json:6',
+        'npm:@org/c@js/package.json:7',
         'crate:serde@rust/Cargo.toml:2',
         'runner:ubuntu-26.04@.github/workflows/ci.yml:3',
         'action:actions/checkout@.github/workflows/ci.yml:5',
