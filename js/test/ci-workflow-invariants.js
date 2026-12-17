@@ -460,7 +460,11 @@ describe('CI workflow invariants', () => {
     const rust = readWorkflow('rust.yml');
     assert.ok(parseJobs(security).some((job) => job.name === 'npm-audit'));
     assert.ok(parseJobs(rust).some((job) => job.name === 'cargo-audit'));
-    assert.match(rust, /cargo audit/, 'cargo-audit job must run cargo audit');
+    assert.match(rust, /cargo audit --file Cargo.lock --deny warnings/);
+    assert.match(
+      security,
+      /npm audit --package-lock-only --ignore-scripts --audit-level=high/
+    );
     assert.match(
       security,
       /bun audit/,

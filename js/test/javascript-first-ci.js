@@ -68,7 +68,7 @@ describe('JavaScript first CI gate', () => {
             '403',
             0,
             'enabled=false',
-            '::warning::Skipping dependency review',
+            '::notice::Skipping dependency review',
           ],
           [
             'push',

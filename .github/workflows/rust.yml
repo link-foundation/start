@@ -903,7 +903,7 @@ jobs:
 
       - name: Audit committed Cargo.lock
         working-directory: rust
-        run: cargo audit --file Cargo.lock
+        run: cargo audit --file Cargo.lock --deny warnings
 
   rust-codeql:
     name: CodeQL (Rust)

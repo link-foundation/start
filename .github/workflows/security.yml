@@ -43,6 +43,10 @@ jobs:
         working-directory: js
         run: bun audit --audit-level=high
 
+      - name: Audit the secondary npm lockfile
+        working-directory: js
+        run: npm audit --package-lock-only --ignore-scripts --audit-level=high
+
   codeql:
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-26.04
@@ -96,7 +100,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # On PRs, the Bun audit still covers dependencies if GitHub denies access
+      # On PRs, both lockfile audits still cover dependencies if GitHub denies access
       # to the dependency graph. Main reports the repository setting as an error.
       - name: Check whether the dependency graph is enabled
         id: graph
@@ -114,7 +118,7 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           elif [ "$status" = "403" ] && [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Skipping dependency review because GitHub denied dependency graph access (HTTP 403). ${graph_help} The Bun audit still runs."
+            echo "::notice::Skipping dependency review because GitHub denied dependency graph access (HTTP 403). ${graph_help} Both lockfile audits still run."
           elif [ "$status" = "403" ]; then
             echo "::error::GitHub denied dependency graph access (HTTP 403). ${graph_help}"
             exit 1

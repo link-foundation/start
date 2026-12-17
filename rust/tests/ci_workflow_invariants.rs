@@ -649,9 +649,10 @@ fn audits_both_dependency_graphs_for_advisories() {
         .iter()
         .any(|job| job.name == "cargo-audit"));
     assert!(
-        rust.contains("cargo audit"),
+        rust.contains("cargo audit --file Cargo.lock --deny warnings"),
         "cargo-audit job must run cargo audit"
     );
+    assert!(security.contains("npm audit --package-lock-only --ignore-scripts --audit-level=high"));
     assert!(
         security.contains("bun audit"),
         "npm-audit job must audit the Bun lockfile"
