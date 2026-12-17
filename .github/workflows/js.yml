@@ -269,7 +269,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-26.04, macos-26, windows-2025]
+        # Hosted ARM64 capacity left PR #295 without a runner. Keep ARM64 on main.
+        os:
+          - ubuntu-26.04
+          - "${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}"
+          - windows-2025
     steps:
       - uses: actions/checkout@v7
         with:

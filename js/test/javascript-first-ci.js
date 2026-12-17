@@ -37,6 +37,17 @@ describe('JavaScript first CI gate', () => {
     assert.deepEqual(checkJavaScriptFirst(workflows()), []);
   });
 
+  it('keeps native macOS tests in both stages when ARM runners are scarce', () => {
+    const files = workflows();
+    for (const name of ['js.yml', 'rust.yml']) {
+      assert.deepEqual(files[name].jobs.test.strategy.matrix.os, [
+        'ubuntu-26.04',
+        "${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}",
+        'windows-2025',
+      ]);
+    }
+  });
+
   it('runs the dependency graph probe on pull requests and main pushes', () => {
     const dependencyReview =
       workflows()['security.yml'].jobs['dependency-review'];
