@@ -91,6 +91,15 @@ mod args_parser_integration_cases {
 mod version_tests {
     use std::process::Command;
 
+    #[test]
+    fn no_arguments_shows_usage_without_tool_probes() {
+        let output = Command::new(env!("CARGO_BIN_EXE_start")).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("Usage:"));
+        assert!(!stdout.contains("Isolation tools:"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn version_finds_tools_without_which() {

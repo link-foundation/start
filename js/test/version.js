@@ -41,8 +41,11 @@ function runCli(args) {
     });
   }
   if (result.error || result.signal) {
-    throw (
-      result.error ?? new Error(`Version subprocess killed by ${result.signal}`)
+    const reason = result.error?.message ?? `signal ${result.signal}`;
+    throw new Error(
+      `CLI failed after ${Math.round(performance.now() - start)}ms: ${reason}\n` +
+        `stdout: ${result.stdout?.slice(-500)}\nstderr: ${result.stderr?.slice(-500)}`,
+      { cause: result.error }
     );
   }
   return {
@@ -338,10 +341,11 @@ describe('Version Flag Tests', () => {
       );
     });
 
-    it('should error with "No command provided" for no args', () => {
+    it('should show usage for no args', () => {
       const result = runCli([]);
       assert.strictEqual(result.exitCode, 0, 'Should show usage and exit 0');
       assert.match(result.stdout, /Usage:/, 'Should show usage message');
+      assert.doesNotMatch(result.stdout, /Isolation tools:/);
     });
   });
 });

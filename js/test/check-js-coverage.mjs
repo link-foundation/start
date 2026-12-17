@@ -37,7 +37,9 @@ describe('check-js-coverage', () => {
           reportPath,
           '--smoke',
           '--test-name-pattern',
-          'forwards cleanup policy flags|should show version with --version$',
+          // Usage exercises the same CLI entry and exit hooks without invoking
+          // host-dependent screen, tmux or Docker probes inside instrumentation.
+          'forwards cleanup policy flags|should show usage for no args$',
           'test/command-builder-docker-cleanup.js',
           'test/version.js',
         ],
@@ -62,7 +64,7 @@ describe('check-js-coverage', () => {
             .find((record) => record.includes(`SF:src/${file}\n`))
             ?.match(/^LH:(\d+)$/m)?.[1]
         );
-      // The version subprocess loads the command builder but never calls it.
+      // The usage subprocess loads the command builder but never calls it.
       expect(coveredLines('lib/command-builder.js')).toBeGreaterThan(1);
       expect(coveredLines('bin/cli.js')).toBeGreaterThan(0);
     } finally {
