@@ -288,9 +288,28 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y screen tmux
 
-      - name: Install screen and tmux (macOS)
-        if: runner.os == 'macOS'
+      - name: Install screen and tmux (macOS Arm)
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: brew install screen tmux
+
+      # Homebrew no longer provides Intel macOS bottles for either tool.
+      - name: Install prebuilt screen and tmux (macOS Intel)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        id: terminals
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-name: terminals
+          create-args: -c conda-forge screen tmux
+          init-shell: none
+
+      - name: Verify the Intel terminal binaries
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        env:
+          TERMINALS: ${{ steps.terminals.outputs.environment-path }}
+        run: |
+          "$TERMINALS/bin/screen" -v
+          "$TERMINALS/bin/tmux" -V
+          echo "$TERMINALS/bin" >> "$GITHUB_PATH"
 
       - name: Setup .NET for clink (Linux)
         if: runner.os == 'Linux'
