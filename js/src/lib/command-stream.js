@@ -75,7 +75,7 @@ async function launchIsolationClient(
     return resolveChildExitCode(result.status, result.signal);
   }
   const { command, exec } = await getCommandStream();
-  if (DEBUG) {
+  if (DEBUG && !import.meta.main) {
     console.error(`[command-stream] Launching ${file}`);
   }
   const options = {
@@ -132,6 +132,11 @@ async function captureIsolationClient(file, args, { env, useCommandStream }) {
 
 /** Execute inside a caller-owned PTY, with the three terminal FDs inherited. */
 function multiplexerTerminalArgs(file, args, useCommandStream) {
+  // The helper inherits the private PTY on all three descriptors. Report
+  // launch selection here so the terminal cannot flush or render diagnostics.
+  if (DEBUG && canUseCommandStream(useCommandStream)) {
+    console.error(`[command-stream] Launching ${file}`);
+  }
   return useCommandStream
     ? [process.execPath, fileURLToPath(import.meta.url), file, ...args]
     : [file, ...args];

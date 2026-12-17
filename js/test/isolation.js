@@ -35,6 +35,27 @@ import {
   isScreenRunFinished,
 } from '../src/lib/screen-isolation.js';
 
+it.skipIf(
+  process.platform === 'win32' || !Bun.which('tmux') || !Bun.which('python3')
+)(
+  'keeps interactive tmux launcher diagnostics on caller stderr',
+  () => {
+    const fixture = fileURLToPath(
+      new URL('../../experiments/issue-280/tmux-stderr.py', import.meta.url)
+    );
+    const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
+    const result = spawnSync(
+      'python3',
+      ['-B', fixture, process.execPath, cli],
+      {
+        encoding: 'utf8',
+      }
+    );
+    assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+  },
+  35_000
+);
+
 for (const [launcher, args] of [
   ['native', []],
   ['command-stream', ['--use-command-stream']],
