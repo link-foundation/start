@@ -2297,6 +2297,7 @@
           "js/test/regression-209.js",
           "js/test/regression-225.js",
           "js/test/regression-226.js",
+          "js/test/regression-231.js",
           "js/test/regression-241.js",
           "js/test/regression-243.js",
           "js/test/regression-265.js",
@@ -2842,6 +2843,7 @@
         "tests": [
           "js/test/failure-handler.js",
           "js/test/log-sanitizer.js",
+          "js/test/regression-231.js",
           "js/test/status-query.js"
         ]
       },
