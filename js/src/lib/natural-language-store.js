@@ -203,6 +203,10 @@ function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
     `Target: ${receipt.target}`,
     `Endpoint: ${baseUrl || '(not configured)'}`,
   ];
+  if (agent) {
+    // The hard round cap this agent run honoured.
+    lines.push(`Round cap: ${agent.maxRounds ?? '(none)'}`);
+  }
   // System messages: written once, at the top of the log, before the prompts.
   for (const message of systemMessages) {
     lines.push('', '=== System message ===', ...indentedBlock(message.content));

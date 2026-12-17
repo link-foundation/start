@@ -2,11 +2,12 @@
  * Chat-completions request helpers for natural-language mode (issue #284).
  *
  * The client module exceeds the line budget with the plan-execute-feed loop,
- * the tool executors and the console narration, so the two request helpers
- * live here: one POST to a target's OpenAI-compatible chat completions
- * endpoint with a time and size limit, and a single-turn wrapper for the
- * plain question-answering path. Receipts are byte-identical to the shapes
- * built before the extraction; only their home module changed.
+ * the tool executors and the console narration, so the request helpers live
+ * here: one POST to a target's OpenAI-compatible chat completions endpoint
+ * with a time and size limit, a single-turn wrapper for the plain
+ * question-answering path, the tool-call argument parser and the per-target
+ * continuation nudge. Receipts are byte-identical to the shapes built before
+ * the extraction; only their home module changed.
  */
 
 const { AbortController, setTimeout, clearTimeout } = globalThis;
@@ -93,6 +94,29 @@ function postChatCompletion(baseUrl, target, request, options = {}) {
   return postChatMessages(baseUrl, target, messages, requestOptions);
 }
 
+// Parse a tool call's JSON arguments, tolerating malformed input.
+function parseToolCallArguments(call) {
+  try {
+    const parsed = JSON.parse(call?.function?.arguments ?? '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+// Continuation nudge after a tool round: formal-ai's planner matches its seeded
+// `agentic_continuation` cue as a whole message and restores the task from
+// history, so it gets the bare cue; other targets get the task restated so the
+// work to continue is unambiguous.
+function continuationNudge(target, request) {
+  if (target === 'formal-ai') {
+    return 'please continue';
+  }
+  return `The task is not complete yet. The task is: "${request}". Continue executing it with the tools until every part of the task has actually been done. When the whole task is finished, give the final answer.`;
+}
+
 /**
  * Display text for a target response: the chat message content when the body
  * is an OpenAI-shaped JSON reply, otherwise the raw body text.
@@ -118,6 +142,8 @@ function responseText(body) {
 export {
   DEFAULT_CHAT_PATH,
   MAX_RESPONSE_BYTES,
+  continuationNudge,
+  parseToolCallArguments,
   postChatCompletion,
   postChatMessages,
   responseText,

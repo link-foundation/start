@@ -33,12 +33,18 @@ const DEFAULT_AGENT_TARGETS = Object.freeze([]);
 const DEFAULT_TIMEOUT_MS = 300000;
 
 // Per-agent wall-clock ceiling for the plan-execute-feed loop. Each agent target
-// runs as many rounds as it needs until it stops planning or this budget
-// elapses — there is no round cap, so a long multi-step task is never cut off
-// by an arbitrary count. Twenty-four hours is a generous runaway guard, not a
-// practical bound (real tasks finish in minutes). Configurable (env / config
-// file) like the request timeout.
+// runs as many rounds as it needs until it stops planning, this budget elapses,
+// or the hard round cap (maxRounds, below) is reached. Twenty-four hours is a
+// generous runaway guard, not a practical bound (real tasks finish in minutes).
+// Configurable (env / config file) like the request timeout.
 const DEFAULT_AGENT_TIME_BUDGET_MS = 24 * 60 * 60 * 1000;
+
+// Hard cap on the rounds one agent target may plan in a single run: the loop
+// stops at this many rounds even when the target keeps planning, so a runaway
+// planner can never loop forever. Forty rounds is generous for real tasks
+// (they settle in a handful). Configurable via the `maxRounds` config key or
+// START_NL_MAX_ROUNDS.
+const DEFAULT_MAX_ROUNDS = 40;
 
 // Whether the next target's request carries a compact trace of what the
 // previous agent target did (executed tool calls, final answer, failures), so
@@ -402,7 +408,7 @@ function readFileConfig(file) {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, maxRounds: number, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(configFilePath(env));
@@ -434,6 +440,10 @@ function loadNaturalLanguageConfig(env = process.env) {
     agentTimeBudgetMs: parseTimeoutMs(
       env.START_NL_AGENT_TIME_BUDGET_MS,
       parseTimeoutMs(fileConfig.agentTimeBudgetMs, DEFAULT_AGENT_TIME_BUDGET_MS)
+    ),
+    maxRounds: parsePositiveInt(
+      env.START_NL_MAX_ROUNDS,
+      parsePositiveInt(fileConfig.maxRounds, DEFAULT_MAX_ROUNDS)
     ),
     executionMode: parseExecutionMode(
       env.START_NL_EXECUTION_MODE,
@@ -651,6 +661,7 @@ export {
   DEFAULT_AGENT_TARGETS,
   DEFAULT_TIMEOUT_MS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
+  DEFAULT_MAX_ROUNDS,
   DEFAULT_HANDOFF_TRACE,
   DEFAULT_TIMELINE_STYLE,
   DEFAULT_EMBED_JSON,

@@ -28,6 +28,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   DEFAULT_AGENT_TARGETS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
+  DEFAULT_MAX_ROUNDS,
   DEFAULT_AGENT_CONTEXT_BUDGET,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
@@ -47,6 +48,8 @@ import {
 } from './natural-language-console.js';
 // Chat-completions and trace handoff helpers live in sibling modules.
 import {
+  continuationNudge,
+  parseToolCallArguments,
   postChatCompletion,
   postChatMessages,
   responseText,
@@ -99,7 +102,8 @@ import {
   timestamp,
 } from './natural-language-store.js';
 
-// Agentic execution bounds: bounded by the wall-clock budget and command cap.
+// Agentic execution bounds: bounded by the wall-clock budget, the hard round
+// cap and the command timeout.
 const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
 const MAX_TOOL_OUTPUT_BYTES = 256 * 1024;
 
@@ -166,32 +170,6 @@ const EDIT_TOOL_NAMES = aliasSet(
 // Endpoint URL for a target (formal-ai / qwen), or null: the shared resolver
 // lives in the config module so the summarization chain resolves targets the
 // same way.
-
-// Continuation nudge after a tool round: formal-ai's planner matches its seeded
-// `agentic_continuation` cue as a whole message and restores the task from
-// history, so it gets the bare cue; other targets get the task restated so the
-// work to continue is unambiguous.
-function continuationNudge(target, request) {
-  if (target === 'formal-ai') {
-    return 'please continue';
-  }
-  return `The task is not complete yet. The task is: "${request}". Continue executing it with the tools until every part of the task has actually been done. When the whole task is finished, give the final answer.`;
-}
-
-// Display text for a target response lives in the chat module (shared with
-// the summarization chain).
-
-// Parse a tool call's JSON arguments, tolerating malformed input.
-function parseToolCallArguments(call) {
-  try {
-    const parsed = JSON.parse(call?.function?.arguments ?? '{}');
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed
-      : {};
-  } catch {
-    return {};
-  }
-}
 
 // Clamp tool output to the log-friendly byte cap, marking the cut.
 function clampToolOutput(text) {
@@ -447,8 +425,9 @@ function assistantMessageOf(body) {
 
 // Run the agentic loop for one agent target: post the task with the tool set
 // advertised, execute every planned tool call locally, feed the results back,
-// and continue until the target stops planning or the wall-clock budget
-// elapses. Options: {timeoutMs, commandTimeoutMs, timeBudgetMs, cwd, note,
+// and continue until the target stops planning, the wall-clock budget elapses,
+// or the hard round cap (`maxRounds`, default DEFAULT_MAX_ROUNDS) is reached.
+// Options: {timeoutMs, commandTimeoutMs, timeBudgetMs, maxRounds, cwd, note,
 // renderer, traceMessage, env, systemPrompt, contextBudget, agentCommander,
 // modelLimits}. Agent control routes through agent-commander when available
 // (resolved once and passed in, or resolved here); direct HTTP is only the
@@ -456,12 +435,13 @@ function assistantMessageOf(body) {
 // tightened to the target's opencode connected-model limit (qwen: context
 // 172032 / input 147456 / output 49152; formal-ai is uncapped), so a long
 // task never overflows the window. Returns {receipt, rounds, executed,
-// settled, progress}.
+// settled, stopReason, maxRounds, progress}.
 async function runAgentTarget(baseUrl, target, request, options = {}) {
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
     commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
     timeBudgetMs = DEFAULT_AGENT_TIME_BUDGET_MS,
+    maxRounds = DEFAULT_MAX_ROUNDS,
     cwd = process.cwd(),
     note: rawNote = () => {},
     renderer = createRenderers({}),
@@ -496,6 +476,8 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   let receipt;
   // Settled: ok receipt with no tool calls; else unsettled.
   let settled = false;
+  // Why the loop stopped without settling: 'time-budget', 'round-cap' or null.
+  let stopReason = null;
   const startedAt = Date.now();
   let roundNumber = 0;
   for (;;) {
@@ -612,6 +594,13 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     }
     // Keep planning until the task is done; continuationNudge fits each target.
     if (Date.now() - startedAt >= timeBudgetMs) {
+      stopReason = 'time-budget';
+      break;
+    }
+    // Hard round cap: the loop never exceeds maxRounds rounds, so a planner
+    // that never stops planning cannot loop forever.
+    if (roundNumber >= maxRounds) {
+      stopReason = 'round-cap';
       break;
     }
     messages.push({
@@ -624,6 +613,8 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     rounds,
     executed,
     settled,
+    stopReason,
+    maxRounds,
     progress: { okCalls, failedCalls, speech: finalSpeech },
     // Logged once at the top of the per-target log (full trace recoverable).
     systemMessages: messages.filter((entry) => entry.role === 'system'),
@@ -736,6 +727,7 @@ async function runNaturalLanguageMode(options) {
         agent = await runAgentTarget(baseUrl, target, request, {
           timeoutMs: config.timeoutMs,
           timeBudgetMs: config.agentTimeBudgetMs,
+          maxRounds: config.maxRounds,
           cwd,
           note: streamNote,
           renderer,
@@ -761,7 +753,9 @@ async function runNaturalLanguageMode(options) {
             const detail =
               agent?.settled === true
                 ? `settled after ${agent.rounds?.length ?? 0} round(s)`
-                : 'time budget elapsed without settling';
+                : agent?.stopReason === 'round-cap'
+                  ? `round cap of ${agent.maxRounds} reached without settling`
+                  : 'time budget elapsed without settling';
             // The verdict reflects actual work (agentVerdict).
             const verdict = agentVerdict(
               receipt?.ok === true,
@@ -877,6 +871,7 @@ async function runNaturalLanguageMode(options) {
         text: responseText(receipt.body),
         ranAsAgent: Boolean(receipt.agent),
         settled: receipt.agent?.settled ?? false,
+        maxRounds: receipt.agent?.maxRounds ?? null,
         executed: receipt.agent?.executed ?? [],
         progress: receipt.agent?.progress ?? null,
       });

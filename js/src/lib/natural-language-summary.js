@@ -399,9 +399,15 @@ function runRecordSections(results, rejected) {
       .map((call) => `- ${call.name} [${call.ok ? 'ok' : 'failed'}]`)
       .join('\n');
     const failure = result.error ? `failure: ${result.error}\n` : '';
+    // The hard round cap the agent loop honoured, when the target ran as agent.
+    const cap =
+      typeof result.maxRounds === 'number'
+        ? `round cap: ${result.maxRounds}\n`
+        : '';
     return [
       `### ${result.target}`,
       `status: ${result.ok ? 'ok' : 'failed'}`,
+      cap.trim(),
       failure.trim(),
       `final answer:\n${result.text?.trim() || '(no output)'}`,
       `executed tool calls:\n${calls || '(none)'}`,

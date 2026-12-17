@@ -8,6 +8,7 @@ import {
   DEFAULT_TARGETS,
   DEFAULT_TIMEOUT_MS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
+  DEFAULT_MAX_ROUNDS,
   DEFAULT_EXECUTION_MODE,
   DEFAULT_TIMELINE_STYLE,
   DEFAULT_EMBED_JSON,
@@ -52,6 +53,13 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
       DEFAULT_AGENT_TIME_BUDGET_MS
     );
     expect(DEFAULT_AGENT_TIME_BUDGET_MS).toBe(24 * 60 * 60 * 1000);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('defaults the hard round cap to forty', () => {
+    const { tmp, env } = isolatedEnv();
+    expect(loadNaturalLanguageConfig(env).maxRounds).toBe(DEFAULT_MAX_ROUNDS);
+    expect(DEFAULT_MAX_ROUNDS).toBe(40);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
@@ -184,6 +192,17 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
     });
     expect(loadNaturalLanguageConfig(bad.env).agentTimeBudgetMs).toBe(
       DEFAULT_AGENT_TIME_BUDGET_MS
+    );
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(bad.tmp, { recursive: true, force: true });
+  });
+
+  it('reads the round cap from env, falling back when invalid', () => {
+    const { tmp, env } = isolatedEnv({ START_NL_MAX_ROUNDS: '7' });
+    expect(loadNaturalLanguageConfig(env).maxRounds).toBe(7);
+    const bad = isolatedEnv({ START_NL_MAX_ROUNDS: 'not-a-number' });
+    expect(loadNaturalLanguageConfig(bad.env).maxRounds).toBe(
+      DEFAULT_MAX_ROUNDS
     );
     fs.rmSync(tmp, { recursive: true, force: true });
     fs.rmSync(bad.tmp, { recursive: true, force: true });
@@ -391,6 +410,7 @@ describe('natural-language-config summary output', () => {
       'qwenBaseUrl',
       'timeoutMs',
       'agentTimeBudgetMs',
+      'maxRounds',
       'executionMode',
       'handoffTrace',
       'summarize',

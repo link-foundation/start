@@ -1,4 +1,11 @@
-import { describe, it, expect, afterEach } from 'bun:test';
+import {
+  describe,
+  it,
+  expect,
+  afterEach,
+  afterAll,
+  beforeEach,
+} from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -29,6 +36,28 @@ function tempDir() {
 function cleanup(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
+
+// Hermetic guard: this file stubs globalThis.fetch for every agent round, but
+// resolveAgentCommander() would otherwise find a real commander on the host
+// (the bun wrapper at ~/.config/start-command/start-agent-bun) and dispatch
+// through live agents instead of the stub — rounds then time out and stray
+// agent processes accumulate. Pointing the configured bin at a missing path
+// makes resolveAgentCommander report unavailable, so every round falls back
+// to direct HTTP through the test's fetch stub.
+const originalCommanderEnv = process.env.START_NL_AGENT_COMMANDER;
+beforeEach(() => {
+  process.env.START_NL_AGENT_COMMANDER = path.join(
+    os.tmpdir(),
+    'absent-agent-commander-bin'
+  );
+});
+afterAll(() => {
+  if (originalCommanderEnv === undefined) {
+    delete process.env.START_NL_AGENT_COMMANDER;
+  } else {
+    process.env.START_NL_AGENT_COMMANDER = originalCommanderEnv;
+  }
+});
 
 const plainConfig = (logDir) => ({
   enabled: true,
@@ -524,6 +553,36 @@ describe('natural-language-mode runAgentTarget', () => {
     } finally {
       Date.now = realNow;
     }
+    cleanup(tmp);
+  });
+
+  it('stops at the hard round cap when the target never stops planning', async () => {
+    const tmp = tempDir();
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls += 1;
+      return toolCallResponse(`call-${calls}`, 'read_file', {
+        path: 'absent.txt',
+      });
+    };
+    // The planner never stops, so only the hard round cap ends the loop:
+    // exactly maxRounds rounds run, the loop stops unsettled with the
+    // round-cap reason recorded for the run record.
+    const agent = await runAgentTarget(
+      'http://example.test/v1',
+      'formal-ai',
+      'loop task',
+      {
+        cwd: tmp,
+        timeoutMs: 5000,
+        maxRounds: 3,
+      }
+    );
+    expect(calls).toBe(3);
+    expect(agent.rounds).toHaveLength(3);
+    expect(agent.maxRounds).toBe(3);
+    expect(agent.settled).toBe(false);
+    expect(agent.stopReason).toBe('round-cap');
     cleanup(tmp);
   });
 
