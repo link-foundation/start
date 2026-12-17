@@ -23,6 +23,37 @@ fn strings(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
+#[test]
+fn finishing_screen() {
+    // Limit the fake Screen on PATH to this test, even with parallel libtest.
+    let Some(log) = std::env::var_os("SCREEN_TEST_LOG") else {
+        let dir = tempfile::tempdir().unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "finishing_screen"])
+            .env("SCREEN_TEST_LOG", dir.path().join("output.log"))
+            .env(
+                "PATH",
+                concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../parity/fixtures/finishing-screen"
+                ),
+            )
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    };
+    let fixture = &fixtures()["finishing-screen"];
+    let mut data = fixture["record"].clone();
+    data["logPath"] = json!(log.to_str().unwrap());
+    let record = ExecutionRecord::from_json(&data).unwrap();
+    let output = start_command::enrich_detached_status(&record);
+    assert_eq!(output.status, start_command::ExecutionStatus::Executed);
+    assert_eq!(json!(output.exit_code), fixture["exitCode"]);
+    assert_eq!(json!(output.end_time_source), fixture["endTimeSource"]);
+}
+
 #[test]
 fn isolation_output_preserves_the_complete_username() {
     let fixture = &fixtures()["isolation-output"];

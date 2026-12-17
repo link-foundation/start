@@ -1,0 +1,4 @@
+#!/bin/sh
+# The session writes its final footer during the liveness probe.
+[ "$1" = -ls ] || exit 2
+printf '\n==================================================\nFinished: 2026-09-15 22:21:46.740\nExit Code: 7\n' >> "$SCREEN_TEST_LOG"

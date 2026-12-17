@@ -274,9 +274,6 @@ pub(crate) fn resolve_detached_status(record: &ExecutionRecord) -> ExecutionReco
     if crate::launch_owner::has_active_launch(record) {
         return record.clone();
     }
-    let tail = read_attempt_log_tail(record, FATAL_MARKER_TAIL_BYTES);
-    let footer = parse_footer_from_tail(tail.as_deref().unwrap_or(""));
-    let footer_exit = footer.exit_code;
     let is_detached_docker = is_detached_docker_record(record);
     let docker_state = if is_detached_docker {
         read_docker_state(record)
@@ -299,6 +296,11 @@ pub(crate) fn resolve_detached_status(record: &ExecutionRecord) -> ExecutionReco
     } else {
         is_detached_session_alive(record)
     };
+
+    // The session can write its footer and disappear during the probe.
+    let tail = read_attempt_log_tail(record, FATAL_MARKER_TAIL_BYTES);
+    let footer = parse_footer_from_tail(tail.as_deref().unwrap_or(""));
+    let footer_exit = footer.exit_code;
 
     let alive = match alive {
         Some(value) => value,

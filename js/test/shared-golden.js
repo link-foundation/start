@@ -39,6 +39,37 @@ describe('shared JavaScript and Rust golden contracts', () => {
       timeline
     );
   });
+  it.skipIf(process.platform === 'win32')(
+    'reads a footer written during the Screen liveness probe',
+    () => {
+      const fixture = fixtures['finishing-screen'];
+      const dir = mkdtempSync(join(tmpdir(), 'finishing-screen-'));
+      const original = process.env.PATH;
+      const previous = process.env.SCREEN_TEST_LOG;
+      try {
+        const logPath = join(dir, 'output.log');
+        process.env.SCREEN_TEST_LOG = logPath;
+        process.env.PATH = `${resolve(import.meta.dirname, '../../parity/fixtures/finishing-screen')}:${original}`;
+        const record = ExecutionRecord.fromObject({
+          ...fixture.record,
+          logPath,
+        });
+        const output = enrichDetachedStatus(record);
+        assert.equal(output.status, 'executed');
+        assert.equal(output.exitCode, fixture.exitCode);
+        assert.equal(output.endTimeSource, fixture.endTimeSource);
+      } finally {
+        process.env.PATH = original;
+        if (previous === undefined) {
+          delete process.env.SCREEN_TEST_LOG;
+        } else {
+          process.env.SCREEN_TEST_LOG = previous;
+        }
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
   for (const fixture of fixtures['attempt-status-output']) {
     it(`attempt diagnostics: ${fixture.name}`, () => {
       const record = ExecutionRecord.fromObject(fixture.record);
