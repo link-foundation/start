@@ -9,6 +9,7 @@ import assert from 'node:assert';
 import { execSync, spawnSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
+import { performance } from 'node:perf_hooks';
 
 // Path to the CLI
 const cliPath = path.resolve(import.meta.dirname, '../src/bin/cli.js');
@@ -17,32 +18,38 @@ const cliPath = path.resolve(import.meta.dirname, '../src/bin/cli.js');
  * Helper to run the CLI command
  */
 function runCli(args) {
-  try {
-    // Use '--' separator to ensure args are passed to the script, not consumed by bun
-    // This is important for testing edge cases like passing '--' as an argument
-    const result = spawnSync('bun', [cliPath, '--', ...args], {
-      encoding: 'utf8',
-      timeout: 5000,
-      env: {
-        ...process.env,
-        START_DISABLE_AUTO_ISSUE: '1',
-        START_DISABLE_LOG_UPLOAD: '1',
-      },
+  // Use '--' separator to ensure args are passed to the script, not consumed by bun
+  // This is important for testing edge cases like passing '--' as an argument
+  const start = performance.now();
+  const result = spawnSync(process.execPath, [cliPath, '--', ...args], {
+    encoding: 'utf8',
+    timeout: 5000,
+    env: {
+      ...process.env,
+      START_DISABLE_AUTO_ISSUE: '1',
+      START_DISABLE_LOG_UPLOAD: '1',
+    },
+  });
+  if (process.env.START_VERBOSE === '1') {
+    console.error('Version subprocess', {
+      elapsedMs: performance.now() - start,
+      coverage: Boolean(process.env.BUN_START_COVERAGE_DIR),
+      status: result.status,
+      signal: result.signal,
+      error: result.error?.code,
     });
-    return {
-      stdout: result.stdout || '',
-      stderr: result.stderr || '',
-      exitCode: result.status,
-      error: result.error,
-    };
-  } catch (error) {
-    return {
-      stdout: '',
-      stderr: error.message,
-      exitCode: 1,
-      error,
-    };
   }
+  if (result.error || result.signal) {
+    throw (
+      result.error ?? new Error(`Version subprocess killed by ${result.signal}`)
+    );
+  }
+  return {
+    stdout: result.stdout || '',
+    stderr: result.stderr || '',
+    exitCode: result.status,
+    error: result.error,
+  };
 }
 
 describe('Version Flag Tests', () => {
@@ -275,7 +282,7 @@ describe('Version Flag Tests', () => {
     });
 
     it('should show verbose output with START_VERBOSE=1', () => {
-      const result = spawnSync('bun', [cliPath, '--version'], {
+      const result = spawnSync(process.execPath, [cliPath, '--version'], {
         encoding: 'utf8',
         timeout: 5000,
         env: {

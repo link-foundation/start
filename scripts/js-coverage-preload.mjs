@@ -5,9 +5,14 @@ import { join, resolve, sep } from 'node:path';
 const coverageDir = process.env.BUN_START_COVERAGE_DIR;
 const sourceDir = resolve(import.meta.dir, '../js/src') + sep;
 const report = join(coverageDir, 'hits', randomUUID());
-const sourceFile = new RegExp(
-  ['^', RegExp.escape(sourceDir), '.*\\.js$'].join('')
-);
+const selected = process.env.BUN_START_COVERAGE_FILES;
+const sourceFile = selected
+  ? new RegExp(
+      `^(${JSON.parse(selected)
+        .map((name) => RegExp.escape(join(sourceDir, name)))
+        .join('|')})$`
+    )
+  : new RegExp(['^', RegExp.escape(sourceDir), '.*\\.js$'].join(''));
 
 Bun.plugin({
   name: 'Start source coverage',
