@@ -67,3 +67,11 @@ Both implementations emitted the debug message from the helper inside the privat
 ## Registry changes during verification
 
 [Run 50115072240](https://github.com/link-foundation/start/actions/runs/50115072240) passed the full JavaScript matrix, including both the existing and new tmux probes on macOS and Linux. Only freshness failed (freshF295 lines 206–208). The registry moved minimatch from 11.0.13 to 11.0.14 and then 11.0.15 while the run completed. Refresh both locks to 11.0.15 and @isaacs/nonrecursive-glob-match 1.1.4. See checkH295 for both audits and the focused tests.
+
+## December 17 restart after the Rust stage cancellation
+
+The six 50126*.zip archives contain the available Actions logs for 50ad500 and 084ff4e. Run 50126613272 started at 18:29 UTC and was superseded at 18:31. Its JavaScript Stage lines 240–249 reject cancelled checks. The replacement run 50126965195 passed JavaScript. No runtime or workflow code changed since green f839485.
+
+At 18:43:45 the Intel macOS job started. See mac-job.json for step timestamps. Setup finished at 18:44:18. Run tests never reported completion. GitHub recorded a 30-minute deadline violation (mac-annotations.json) and closed the job at 19:18:45. The job log endpoint returned HTTP 404 BlobNotFound and the archive lacks that job. At 19:19:03 stage.log.gz lines 265–269 identify the only failed prerequisite as the cancelled test matrix. Preserve that gate. No specific test, compiler hang or runner outage can be inferred from these data.
+
+To reproduce the workload on macOS, run cargo test --locked --all-features --verbose in rust. Run 50117363599 took 5m07s to compile and about 3m06s to execute on Intel. Separate [Cargo compilation](https://doc.rust-lang.org/cargo/commands/cargo-test.html#option-cargo-test---no-run) from execution with 13 and 10 minute step limits inside the same 30 minutes. Limit concurrent macOS test cases to two to reduce simultaneous child processes. Enable Actions debug logging for Rust backtraces. [Nextest](https://nexte.st/docs/features/slow-tests/) offers per-test slow reporting but would change the harness. Keep Cargo and all test targets. The workflow regression fails on the combined step (mac-red295) and passes after splitting it (mac-green295). See mac-check295 for lint and formatting.

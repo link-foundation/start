@@ -63,6 +63,21 @@ describe('JavaScript first CI gate', () => {
     }
   });
 
+  it('bounds Rust compilation and execution separately before the job deadline', () => {
+    const job = workflows()['rust.yml'].jobs.test;
+    const compile = job.steps.find((step) => step.run?.includes('--no-run'));
+    const run = job.steps.find((step) => step.name === 'Run tests');
+    assert.ok(compile && run);
+    assert.ok(job.steps.indexOf(compile) < job.steps.indexOf(run));
+    assert.equal(compile.run, `${run.run} --no-run`);
+    assert.equal(run.run, 'cargo test --locked --all-features --verbose');
+    assert.ok(compile['timeout-minutes'] > 0 && run['timeout-minutes'] > 0);
+    assert.ok(
+      compile['timeout-minutes'] + run['timeout-minutes'] <
+        job['timeout-minutes']
+    );
+  });
+
   it('compares the gated Rust findings against both main baselines', () => {
     const steps = workflows()['rust.yml'].jobs['rust-codeql'].steps;
     const analysis = steps.find(

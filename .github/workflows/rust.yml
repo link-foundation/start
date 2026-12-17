@@ -340,9 +340,23 @@ jobs:
             sudo apt-get install -y screen tmux
           fi
 
-      - name: Run tests
+      # Job cancellation lost the entire macOS log in run 50126965195.
+      # Leave time for the runner to report which phase stalled.
+      - name: Compile tests
+        timeout-minutes: 13
         working-directory: rust
-        run: cargo test --all-features --verbose
+        run: cargo test --locked --all-features --verbose --no-run
+
+      - name: Limit simultaneous process-heavy fixtures on macOS
+        if: runner.os == 'macOS'
+        run: echo "RUST_TEST_THREADS=2" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        timeout-minutes: 10
+        working-directory: rust
+        env:
+          RUST_BACKTRACE: ${{ runner.debug == '1' && '1' || '0' }}
+        run: cargo test --locked --all-features --verbose
 
       - name: Test the links database with clink
         if: runner.os == 'Linux'
