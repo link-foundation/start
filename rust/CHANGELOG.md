@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.0.2] - 2026-12-17
+
+Detect isolation tool versions directly even when the which utility is absent. Use the maintained sad-chrono fork for timestamps.
+
+Read the final log footer after checking detached session liveness so status retains the exit code when a session finishes during the check.
+
 ## [1.0.1] - 2026-12-14
 
 Ignore fatal error text quoted in Codex and Claude tool events. Attribute SIGTERM and SIGKILL exits to a timely operator stop when there is no evidence of a main-process OOM kill.
