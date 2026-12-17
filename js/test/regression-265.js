@@ -570,8 +570,10 @@ describe('Docker hardening, environment and deadlines', () => {
         const inspectFormat =
           '{{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} {{.HostConfig.ReadonlyRootfs}} {{.Config.User}} {{.HostConfig.PidsLimit}}';
         for (const container of [name, resumed]) {
-          expect(docker('inspect', '-f', inspectFormat, container).out).toBe(
-            '[ALL] [CAP_CHOWN] [no-new-privileges] true 12345:12345 32'
+          // Docker daemons differ in whether inspect echoes the CAP_ prefix a
+          // capability was given with; both forms preserve the setting.
+          expect(docker('inspect', '-f', inspectFormat, container).out).toMatch(
+            /^\[ALL\] \[(CAP_)?CHOWN\] \[no-new-privileges\] true 12345:12345 32$/
           );
         }
       } finally {

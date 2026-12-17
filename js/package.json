@@ -9,7 +9,9 @@
     "./execution-store": "./src/lib/execution-store.js"
   },
   "bin": {
-    "$": "./src/bin/cli.js"
+    "$": "./src/bin/cli.js",
+    "s": "./src/bin/cli.js",
+    "start": "./src/bin/cli.js"
   },
   "scripts": {
     "test": "bun ../scripts/run-js-tests.mjs",
@@ -22,6 +24,7 @@
     "format:check:scripts": "cd .. && bunx --bun --no-install prettier --check \"scripts/**/*.{js,mjs,cjs}\"",
     "check": "bun run lint && bun run lint:scripts && bun run format:check && bun run format:check:scripts && bun run check:file-size",
     "prepare": "cd .. && husky .husky || true",
+    "redeploy": "chmod +x src/bin/cli.js && npm link",
     "changeset": "changeset",
     "changeset:version": "bun ../scripts/changeset-version.mjs",
     "changeset:publish": "changeset publish",

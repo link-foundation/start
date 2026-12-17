@@ -1,5 +1,77 @@
 {
   "schemaVersion": 1,
+  "natural-language-mode": {
+    "argv": [
+      "cat fixture.txt; cat fixture.txt > observed.txt"
+    ],
+    "fileContents": "natural-language-read-fixture",
+    "taskName": "cat-fixture-txt-cat-fixture-txt-observed-txt",
+    "readTool": {
+      "request": "show contents of snippet.mjs",
+      "path": "snippet.mjs",
+      "taskName": "show-contents-of-snippet-mjs"
+    },
+    "endpoints": {
+      "formal-ai": {
+        "status": 503,
+        "body": "formal-ai fixture receipt"
+      },
+      "qwen": {
+        "status": 200,
+        "body": "qwen fixture receipt"
+      }
+    },
+    "cases": [
+      {
+        "name": "environment disables an enabled file",
+        "enabled": true,
+        "mode": "0",
+        "expectedTargets": [],
+        "expectedRoot": "pr"
+      },
+      {
+        "name": "environment enables Formal AI and overrides the file targets",
+        "enabled": false,
+        "mode": " yes ",
+        "targets": [
+          "qwen"
+        ],
+        "envTargets": " unknown, Formal-AI ",
+        "logDir": "receipts",
+        "expectedTargets": [
+          "formal-ai"
+        ],
+        "expectedRoot": "pr/receipts"
+      },
+      {
+        "name": "CLI override enables Qwen only",
+        "enabled": true,
+        "mode": "no",
+        "flag": true,
+        "targets": [
+          "QWEN",
+          "qwen",
+          "unknown"
+        ],
+        "expectedTargets": [
+          "qwen"
+        ],
+        "expectedRoot": "pr"
+      },
+      {
+        "name": "enabled file defaults to both and uses a standalone log directory",
+        "enabled": true,
+        "envTargets": "unknown",
+        "standalone": true,
+        "logDir": "receipts",
+        "expectedTargets": [
+          "formal-ai",
+          "qwen"
+        ],
+        "expectedRoot": "receipts"
+      }
+    ]
+  },
   "isolation-output": {
     "diagnostics": [
       "[Isolation] Environment: screen, Mode: attached",
@@ -15,25 +87,51 @@
   },
   "command-stream": {
     "cases": [
-      { "options": ["--use-command-stream"], "environment": "0" },
-      { "options": [], "environment": "1" }
+      {
+        "options": [
+          "--use-command-stream"
+        ],
+        "environment": "0"
+      },
+      {
+        "options": [],
+        "environment": "1"
+      }
     ],
-    "command": ["--", "sh", "-c", "cat; echo err-253 >&2; exit 7"],
+    "command": [
+      "--",
+      "sh",
+      "-c",
+      "cat; echo err-253 >&2; exit 7"
+    ],
     "stdin": "input-253\n",
     "stderr": "err-253\n",
     "exitCode": 7,
     "executionMode": "command-stream",
     "multiplexers": {
-      "backends": ["screen", "tmux"],
+      "backends": [
+        "screen",
+        "tmux"
+      ],
       "diagnosticPrefix": "[command-stream] Launching ",
       "cases": [
-        { "options": [], "environment": "0", "selected": false },
         {
-          "options": ["--use-command-stream"],
+          "options": [],
+          "environment": "0",
+          "selected": false
+        },
+        {
+          "options": [
+            "--use-command-stream"
+          ],
           "environment": "0",
           "selected": true
         },
-        { "options": [], "environment": "1", "selected": true }
+        {
+          "options": [],
+          "environment": "1",
+          "selected": true
+        }
       ],
       "script": "test -t 1 || exit 13; printf '%s\\n' \"headless 'child' & kept\"; exit 7",
       "output": "headless 'child' & kept",
@@ -56,89 +154,6 @@
       "diagnostic": "[command-stream] Launching ssh"
     }
   },
-  "shadow-mode": {
-    "argv": [
-      "cat fixture.txt; cat fixture.txt > observed.txt"
-    ],
-    "fileContents": "shadow-read-fixture",
-    "taskName": "cat-fixture-txt-cat-fixture-txt-observed-txt",
-    "readTool": {
-      "request": "show contents of snippet.mjs",
-      "path": "snippet.mjs",
-      "taskName": "show-contents-of-snippet-mjs"
-    },
-    "endpoints": {
-      "formal-ai": {
-        "status": 503,
-        "body": "formal-ai fixture receipt"
-      },
-      "qwen": {
-        "status": 200,
-        "body": "qwen fixture receipt"
-      }
-    },
-    "cases": [
-      {
-        "name": "environment disables an enabled file",
-        "config": "shadow:\n  # Shadow settings\n  enabled true\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
-        "mode": "0",
-        "expectedTargets": [],
-        "expectedRoot": "pr"
-      },
-      {
-        "name": "environment enables Formal AI and overrides the file targets",
-        "config": "shadow:\n  # Shadow settings\n  enabled false\n  targets:\n    \"qwen\"\n  logDir \"receipts\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
-        "mode": " yes ",
-        "envTargets": " unknown, Formal-AI ",
-        "expectedTargets": ["formal-ai"],
-        "expectedRoot": "pr/receipts"
-      },
-      {
-        "name": "CLI override enables Qwen only",
-        "config": "shadow:\n  # Shadow settings\n  enabled true\n  targets:\n    \"QWEN\"\n    \"qwen\"\n    \"unknown\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
-        "mode": "no",
-        "flag": true,
-        "expectedTargets": ["qwen"],
-        "expectedRoot": "pr"
-      },
-      {
-        "name": "enabled file defaults to both and uses a standalone log directory",
-        "config": "shadow:\n  # Shadow settings\n  enabled true\n  logDir \"receipts\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
-        "envTargets": "unknown",
-        "expectedTargets": ["formal-ai", "qwen"],
-        "expectedRoot": "receipts"
-      },
-      {
-        "name": "legacy JSON configuration is ignored",
-        "config": "",
-        "expectedTargets": [],
-        "expectedRoot": ".start-shadow"
-      },
-      {
-        "name": "a malformed Links Notation file falls back to defaults",
-        "config": "shadow:\n  enabled true extra\n",
-        "verbose": true,
-        "expectedDiagnostic": "[shadow] invalid shadow.lino; expected a shadow: definition",
-        "expectedTargets": [],
-        "expectedRoot": ".start-shadow"
-      },
-      {
-        "name": "invalid UTF-8 cannot enable shadow mode",
-        "config": "shadow:\n  enabled true\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n  # comment: ",
-        "trailingBytes": [255],
-        "verbose": true,
-        "expectedDiagnostic": "[shadow] could not read shadow.lino",
-        "expectedTargets": [],
-        "expectedRoot": ".start-shadow"
-      },
-      {
-        "name": "duplicate keys cannot enable shadow mode",
-        "config": "shadow:\n  enabled false\n  enabled true\n",
-        "expectedTargets": [],
-        "expectedRoot": ".start-shadow"
-      }
-    ]
-  },
   "substitutions": [
     {
       "name": "indented aliases preserve punctuation and shell quoting",
@@ -155,7 +170,9 @@
     {
       "name": "invalid UTF-8 cannot activate aliases",
       "config": "rule:\n  \"show sample\"\n  \"printf changed\"\n# comment: ",
-      "trailingBytes": [255],
+      "trailingBytes": [
+        255
+      ],
       "input": "show sample",
       "expected": "show sample"
     }
@@ -175,7 +192,10 @@
         "hello"
       ],
       "command": "echo hello",
-      "rawCommand": ["echo", "hello"],
+      "rawCommand": [
+        "echo",
+        "hello"
+      ],
       "options": {
         "session": "box-run",
         "isolated": "docker",
@@ -195,7 +215,10 @@
         "hello"
       ],
       "command": "echo hello",
-      "rawCommand": ["echo", "hello"],
+      "rawCommand": [
+        "echo",
+        "hello"
+      ],
       "options": {
         "isolated": "ssh",
         "image": null,
@@ -204,18 +227,30 @@
     },
     {
       "name": "Links Notation backend placeholder is rejected",
-      "argv": ["--isolated", "(_)", "--", "echo", "hello"],
+      "argv": [
+        "--isolated",
+        "(_)",
+        "--",
+        "echo",
+        "hello"
+      ],
       "error": "Links Notation isolation sequences require a backend at every level"
     },
     {
       "name": "malformed Links Notation option is rejected",
-      "argv": ["--isolation", "(screen (docker))", "--", "echo", "hello"],
+      "argv": [
+        "--isolation",
+        "(screen (docker))",
+        "--",
+        "echo",
+        "hello"
+      ],
       "error": "Expected a non-empty, flat Links Notation sequence"
     },
     {
-      "name": "shadow wrapper flag",
+      "name": "natural-language wrapper flag",
       "argv": [
-        "--shadow",
+        "--natural-language",
         "--",
         "echo",
         "hello"
@@ -226,22 +261,22 @@
         "hello"
       ],
       "options": {
-        "shadow": true
+        "naturalLanguage": true
       }
     },
     {
-      "name": "shadow as a command argument",
+      "name": "natural-language as a command argument",
       "argv": [
         "echo",
-        "--shadow"
+        "--natural-language"
       ],
-      "command": "echo --shadow",
+      "command": "echo --natural-language",
       "rawCommand": [
         "echo",
-        "--shadow"
+        "--natural-language"
       ],
       "options": {
-        "shadow": false
+        "naturalLanguage": false
       }
     },
     {
@@ -263,9 +298,23 @@
     },
     {
       "name": "implicit command boundary preserves child options and separator",
-      "argv": ["-i", "(screen)", "echo", "--detached", "--", "a b", ""],
+      "argv": [
+        "-i",
+        "(screen)",
+        "echo",
+        "--detached",
+        "--",
+        "a b",
+        ""
+      ],
       "command": "echo --detached -- 'a b' ''",
-      "rawCommand": ["echo", "--detached", "--", "a b", ""],
+      "rawCommand": [
+        "echo",
+        "--detached",
+        "--",
+        "a b",
+        ""
+      ],
       "options": {
         "isolated": "screen",
         "detached": false
@@ -273,9 +322,24 @@
     },
     {
       "name": "explicit command boundary preserves the child's separator",
-      "argv": ["-i", "(screen)", "--", "echo", "--detached", "--", "a b", ""],
+      "argv": [
+        "-i",
+        "(screen)",
+        "--",
+        "echo",
+        "--detached",
+        "--",
+        "a b",
+        ""
+      ],
       "command": "echo --detached -- 'a b' ''",
-      "rawCommand": ["echo", "--detached", "--", "a b", ""],
+      "rawCommand": [
+        "echo",
+        "--detached",
+        "--",
+        "a b",
+        ""
+      ],
       "options": {
         "isolated": "screen",
         "detached": false
@@ -862,7 +926,10 @@
         "--keep-container-on-fail"
       ],
       "attached": true,
-      "dockerFlags": ["--init", "--keep-container-on-fail"],
+      "dockerFlags": [
+        "--init",
+        "--keep-container-on-fail"
+      ],
       "command": "printf '%s\\n' \"$START_SESSION_NAME\"; exit 7",
       "levels": [
         {
@@ -939,7 +1006,12 @@
           "endpoint": null,
           "session": null
         },
-        { "isolated": "tmux", "image": null, "endpoint": null, "session": null }
+        {
+          "isolated": "tmux",
+          "image": null,
+          "endpoint": null,
+          "session": null
+        }
       ]
     }
   ],
@@ -1178,7 +1250,10 @@
     "text": "Execution Status\n==================================================\nUUID:              123e4567-e89b-42d3-a456-426614174000\nStatus:            executed\nCommand:           echo hello\nExit Code:         0\nPID:               12345\nWorking Directory: /workspace\nShell:             /bin/sh\nPlatform:          linux\nStart Time:        2026-10-10T00:00:00Z\nEnd Time:          2026-10-10T00:00:01Z\nLog Path:          /tmp/start-golden.log"
   },
   "list-container-removal": {
-    "firstListFormats": [null, "json"],
+    "firstListFormats": [
+      null,
+      "json"
+    ],
     "containerState": "removed"
   },
   "status-nested-options": {
@@ -1624,7 +1699,10 @@
       {
         "name": "ordinary failure after quoted Codex and Claude tool output",
         "exitCode": 1,
-        "log": ["codex", "claude"],
+        "log": [
+          "codex",
+          "claude"
+        ],
         "legacy": {
           "exitReason": "memory-exhaustion (v8-heap-limit)",
           "memoryExhaustedLine": "codex"
@@ -1634,7 +1712,11 @@
       {
         "name": "genuine stderr after quoted tool output",
         "exitCode": 1,
-        "log": ["codex", "go", "claude"],
+        "log": [
+          "codex",
+          "go",
+          "claude"
+        ],
         "expected": {
           "exitReason": "memory-exhaustion (go-runtime)",
           "memoryExhausted": true,
@@ -1645,7 +1727,9 @@
         "name": "operator stop by SIGTERM with a plain marker",
         "exitCode": 143,
         "stopRequestedAt": "2026-12-10T12:00:00.000Z",
-        "log": ["v8"],
+        "log": [
+          "v8"
+        ],
         "legacy": {
           "exitReason": "stopped by request (SIGTERM)",
           "memoryExhaustedLine": "v8"
@@ -1659,7 +1743,10 @@
         "exitCode": 137,
         "stopRequestedAt": "2026-12-10T12:00:00.000Z",
         "oomKilled": true,
-        "log": ["codex", "v8"],
+        "log": [
+          "codex",
+          "v8"
+        ],
         "expected": {
           "exitReason": "stopped by request (SIGKILL)"
         }
@@ -1668,7 +1755,9 @@
         "name": "stop after the container finished",
         "exitCode": 137,
         "stopRequestedAt": "2026-12-10T12:00:02.000Z",
-        "log": ["v8"],
+        "log": [
+          "v8"
+        ],
         "expected": {
           "exitReason": "memory-exhaustion (v8-heap-limit)",
           "memoryExhausted": true,
@@ -1680,7 +1769,10 @@
         "exitCode": 137,
         "stopRequestedAt": "2026-12-10T12:00:00.000Z",
         "oomKilled": true,
-        "log": ["claude", "mainOom"],
+        "log": [
+          "claude",
+          "mainOom"
+        ],
         "expected": {
           "exitReason": "memory-exhaustion (cgroup-oom-killer)",
           "memoryExhausted": true,

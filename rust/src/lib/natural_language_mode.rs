@@ -1,5 +1,5 @@
-//! Per-task shadow prompts and target receipts. Mirrors js/src/lib/shadow-mode.js.
-use crate::shadow_config::ShadowConfig;
+//! Per-task natural-language prompts and target receipts. Mirrors js/src/lib/natural-language-mode.js.
+use crate::natural_language_config::NaturalLanguageConfig;
 use chrono::Utc;
 use serde_json::json;
 use std::{
@@ -15,20 +15,23 @@ use uuid::Uuid;
 
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 const SEPARATOR: &str = "==================================================";
+const SLUG_BYTE_LIMIT: usize = 255;
+const TRUNCATION_MARKER: &str = "-_-";
 
 fn timestamp() -> String {
     Utc::now().format("%Y-%m-%d %H:%M:%S%.3f").to_string()
 }
 
 fn slugify_request(request: &str) -> String {
-    let folded = request.to_lowercase();
-    let mut slug = folded
+    let slug = request
+        .to_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join("-");
-    slug.truncate(60);
-    slug.truncate(slug.trim_end_matches('-').len());
+    if slug.is_empty() {
+        return "task".to_owned();
+    }
     let reserved = matches!(slug.as_str(), "con" | "prn" | "aux" | "nul")
         || (slug.len() == 4
             && (slug.starts_with("com") || slug.starts_with("lpt"))
@@ -36,22 +39,42 @@ fn slugify_request(request: &str) -> String {
     if reserved {
         return format!("task-{slug}");
     }
-    match slug.len() {
-        0 => "task".to_owned(),
-        1 | 2 => {
-            slug.insert_str(1, "-_-");
-            slug
-        }
-        _ => slug,
+    if slug.len() <= SLUG_BYTE_LIMIT {
+        return slug;
     }
+    slug_truncated(&slug)
 }
 
-fn log_dir(config: &ShadowConfig) -> io::Result<PathBuf> {
+/// Shorten an over-long slug to the 255-byte filename limit by keeping the
+/// leading and trailing words and omitting the middle, marked with '-_-'.
+fn slug_truncated(slug: &str) -> String {
+    let words: Vec<&str> = slug.split('-').collect();
+    let mut keep = words.len() / 2;
+    while keep > 0 {
+        let candidate = format!(
+            "{}{TRUNCATION_MARKER}{}",
+            words[..keep].join("-"),
+            words[words.len() - keep..].join("-")
+        );
+        if candidate.len() <= SLUG_BYTE_LIMIT {
+            return candidate;
+        }
+        keep -= 1;
+    }
+    let limit = SLUG_BYTE_LIMIT - TRUNCATION_MARKER.len();
+    let mut end = limit.min(slug.len());
+    while end > 0 && !slug.is_char_boundary(end) {
+        end -= 1;
+    }
+    slug[..end].to_owned()
+}
+
+fn log_dir(config: &NaturalLanguageConfig) -> io::Result<PathBuf> {
     match (&config.pr_dir, &config.log_dir) {
         (Some(pr), Some(log)) if !log.is_absolute() => Ok(pr.join(log)),
         (_, Some(log)) => Ok(log.clone()),
         (Some(pr), None) => Ok(pr.clone()),
-        (None, None) => Ok(env::current_dir()?.join(".start-shadow")),
+        (None, None) => Ok(env::current_dir()?.join(".start-nl")),
     }
 }
 
@@ -108,9 +131,10 @@ fn post_chat_completion(
     base_url: &str,
     target: &str,
     request: &str,
+    timeout: Duration,
 ) -> Result<(u16, String), ureq::Error> {
     let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(30)))
+        .timeout_global(Some(timeout))
         .http_status_as_error(false)
         .max_redirects(20)
         .proxy(None)
@@ -142,7 +166,24 @@ fn post_chat_completion(
     Ok((status, String::from_utf8_lossy(bytes).into_owned()))
 }
 
-struct ShadowRun<'a> {
+/// Display text for a target response: the chat message content when the body
+/// is an OpenAI-shaped JSON reply, otherwise the raw body text.
+fn response_text(body: &str) -> String {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(body) {
+        if let Some(content) = value["choices"][0]["message"]["content"].as_str() {
+            return content.trim().to_owned();
+        }
+    }
+    body.trim().to_owned()
+}
+
+/// What one natural-language run produced, for the caller to report.
+pub(crate) struct NaturalLanguageSummary {
+    pub task_dir: Option<PathBuf>,
+    pub outcomes: Vec<(String, String)>,
+}
+
+struct NaturalLanguageRun<'a> {
     task_dir: &'a Path,
     task_name: &'a str,
     request: &'a str,
@@ -154,21 +195,36 @@ struct TargetReceipt<'a> {
     target: &'a str,
     endpoint: Option<&'a str>,
     text: String,
+    response: String,
+}
+
+fn endpoint_for<'a>(target: &str, config: &'a NaturalLanguageConfig) -> Option<&'a str> {
+    match target {
+        "formal-ai" => config.formal_ai_base_url.as_deref(),
+        "qwen" => config.qwen_base_url.as_deref(),
+        _ => None,
+    }
 }
 
 fn receive_target<'a>(
     target: &'a str,
     endpoint: Option<&'a str>,
     request: &str,
+    timeout: Duration,
 ) -> TargetReceipt<'a> {
-    let text = match endpoint {
-        None => "Error: endpoint not configured\n".to_owned(),
+    let (text, response) = match endpoint {
+        None => ("Error: endpoint not configured\n".to_owned(), String::new()),
         Some(url) => {
-            eprintln!("[shadow] {target}: {url}");
-            match post_chat_completion(url, target, request) {
-                Ok((status, body)) if body.is_empty() => format!("Status: {status}\n"),
-                Ok((status, body)) => format!("Status: {status}\n\n{body}\n"),
-                Err(error) => format!("Error: {error}\n"),
+            eprintln!("[natural-language] {target}: {url}");
+            match post_chat_completion(url, target, request, timeout) {
+                Ok((status, body)) if body.is_empty() => {
+                    (format!("Status: {status}\n"), String::new())
+                }
+                Ok((status, body)) => (
+                    format!("Status: {status}\n\n{body}\n"),
+                    response_text(&body),
+                ),
+                Err(error) => (format!("Error: {error}\n"), String::new()),
             }
         }
     };
@@ -176,15 +232,17 @@ fn receive_target<'a>(
         target,
         endpoint,
         text,
+        response,
     }
 }
 
-impl ShadowRun<'_> {
+impl NaturalLanguageRun<'_> {
     fn save_target_log(&self, receipt: TargetReceipt<'_>) -> io::Result<()> {
         let TargetReceipt {
             target,
             endpoint,
             text,
+            ..
         } = receipt;
         let target_dir = self.task_dir.join(target);
         fs::create_dir_all(&target_dir)?;
@@ -194,78 +252,91 @@ impl ShadowRun<'_> {
         let started_at = &self.started_at;
         let url = endpoint.unwrap_or("(not configured)");
         let log = format!(
-            "=== Start Command Shadow Log ===\nTimestamp: {started_at}\nTask: {task}\nTarget: {target}\nRequest: {request}\nEndpoint: {url}\n{SEPARATOR}\n\n{text}\n{SEPARATOR}\nFinished: {}\n",
+            "=== Start Command Natural Language Log ===\nTimestamp: {started_at}\nTask: {task}\nTarget: {target}\nRequest: {request}\nEndpoint: {url}\n{SEPARATOR}\n\n{text}\n{SEPARATOR}\nFinished: {}\n",
             timestamp()
         );
         publish_new_file(&target_dir, &path, &log)
     }
 }
 
-pub(crate) fn run_shadow_mode(
-    config: &ShadowConfig,
+pub(crate) fn run_natural_language_mode(
+    config: &NaturalLanguageConfig,
     request: &str,
     wait_for_command: Receiver<()>,
-) -> io::Result<()> {
+) -> io::Result<NaturalLanguageSummary> {
     let started_at = timestamp();
     let stamp = format!(
         "{}-{}",
         Utc::now().format("%Y-%m-%dT%H-%M-%S-%3fZ"),
         Uuid::new_v4()
     );
-    let receipts: Vec<_> = thread::scope(|scope| {
-        let handles: Vec<_> = config
-            .targets
-            .iter()
-            .map(|&target| {
-                let endpoint = match target {
-                    "formal-ai" => config.formal_ai_base_url.as_deref(),
-                    "qwen" => config.qwen_base_url.as_deref(),
-                    _ => None,
-                };
-                thread::Builder::new()
-                    .spawn_scoped(scope, move || receive_target(target, endpoint, request))
-            })
-            .collect();
-        handles
-            .into_iter()
-            .filter_map(|handle| {
-                let result = handle.and_then(|worker| {
-                    worker
-                        .join()
-                        .map_err(|_| io::Error::other("shadow target worker stopped unexpectedly"))
-                });
-                if let Err(error) = &result {
-                    eprintln!("[shadow] could not get target receipt: {error}");
-                }
-                result.ok()
-            })
-            .collect()
-    });
+    let timeout = config.timeout();
+    let receipts: Vec<TargetReceipt<'_>> = if config.execution_mode == "parallel" {
+        thread::scope(|scope| {
+            let handles: Vec<_> = config
+                .targets
+                .iter()
+                .map(|&target| {
+                    let endpoint = endpoint_for(target, config);
+                    thread::Builder::new().spawn_scoped(scope, move || {
+                        receive_target(target, endpoint, request, timeout)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .filter_map(|handle| {
+                    let result = handle.and_then(|worker| {
+                        worker.join().map_err(|_| {
+                            io::Error::other("natural-language target worker stopped unexpectedly")
+                        })
+                    });
+                    if let Err(error) = &result {
+                        eprintln!("[natural-language] could not get target receipt: {error}");
+                    }
+                    result.ok()
+                })
+                .collect()
+        })
+    } else {
+        // Sequential is the default: each target answers in order (Formal AI
+        // first, then Qwen double-checks), so the operational order always holds.
+        let mut receipts = Vec::new();
+        for &target in &config.targets {
+            let endpoint = endpoint_for(target, config);
+            receipts.push(receive_target(target, endpoint, request, timeout));
+        }
+        receipts
+    };
 
-    // Keep the command's workspace free of shadow writes until it finishes.
+    // Keep the command's workspace free of natural-language writes until it finishes.
     if wait_for_command.recv().is_err() {
-        return Ok(());
+        return Ok(NaturalLanguageSummary {
+            task_dir: None,
+            outcomes: Vec::new(),
+        });
     }
     let root = log_dir(config)?;
     fs::create_dir_all(&root)?;
     let (task_dir, task_name) = claim_task_dir(&root, request)?;
-    let run = ShadowRun {
+    let run = NaturalLanguageRun {
         task_dir: &task_dir,
         task_name: &task_name,
         request,
         started_at,
         stamp,
     };
-    let mut saved = 0;
+    let mut outcomes = Vec::new();
     for receipt in receipts {
+        let target = receipt.target.to_owned();
+        let response = receipt.response.clone();
         match run.save_target_log(receipt) {
-            Ok(()) => saved += 1,
-            Err(error) => eprintln!("[shadow] could not write target log: {error}"),
+            Ok(()) => outcomes.push((target, response)),
+            Err(error) => eprintln!("[natural-language] could not write target log: {error}"),
         }
     }
-    println!(
-        "[shadow] logged {saved} target(s) into {}",
-        task_dir.display()
-    );
-    Ok(())
+    Ok(NaturalLanguageSummary {
+        task_dir: Some(task_dir),
+        outcomes,
+    })
 }

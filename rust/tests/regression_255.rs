@@ -819,10 +819,10 @@ mod cli {
     }
 
     #[test]
-    fn structured_read_completes_with_global_shadow_mode() {
+    fn structured_read_completes_with_global_natural_language_mode() {
         let fixtures: Value =
             serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
-        let contract = &fixtures["shadow-mode"];
+        let contract = &fixtures["natural-language-mode"];
         let tool = &contract["readTool"];
         let request = tool["request"].as_str().unwrap();
         let contents = contract["fileContents"].as_str().unwrap();
@@ -830,14 +830,14 @@ mod cli {
         let sandbox = Sandbox::new();
         let cwd = sandbox.cwd.path();
         fs::write(cwd.join(tool["path"].as_str().unwrap()), contents).unwrap();
-        let log_dir = cwd.join(".start-shadow");
+        let log_dir = cwd.join(".start-nl");
         let output = sandbox
             .command(&["--use-formal-ai", "--", request], &runtime.env())
             .env("XDG_CONFIG_HOME", sandbox.root.path().join("config"))
-            .env("START_SHADOW_MODE", "1")
-            .env("START_SHADOW_TARGETS", "qwen")
-            .env("START_SHADOW_LOG_DIR", &log_dir)
-            .env_remove("START_SHADOW_QWEN_BASE_URL")
+            .env("START_NL_MODE", "1")
+            .env("START_NL_TARGETS", "qwen")
+            .env("START_NL_LOG_DIR", &log_dir)
+            .env_remove("START_NL_QWEN_BASE_URL")
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));

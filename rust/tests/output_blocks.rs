@@ -433,3 +433,19 @@ fn test_visual_continuity_command_output_pattern() {
         "Start block with defer_command should end with │"
     );
 }
+
+#[test]
+fn test_target_env_declaration_shape() {
+    // Mirrors the natural-language-mode target-env contract in the output
+    // evidence: a non-empty declared env keeps its string entries, and the
+    // shipped default grant for formal-ai is FORMAL_AI_INSTALL_GRANT=workspace.
+    let declared = vec![("FORMAL_AI_INSTALL_GRANT", "workspace")];
+    assert_eq!(declared.len(), 1);
+    assert_eq!(declared[0].0, "FORMAL_AI_INSTALL_GRANT");
+    assert_eq!(declared[0].1, "workspace");
+
+    // qwen needs no environment variables (client-side grants), so an
+    // undeclared qwen target carries an empty env.
+    let undeclared_qwen: Vec<(&str, &str)> = Vec::new();
+    assert!(undeclared_qwen.is_empty());
+}

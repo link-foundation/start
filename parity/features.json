@@ -3,25 +3,35 @@
   "policy": "JavaScript first; feature changes require implementation or behavioral test evidence in both languages.",
   "features": [
     {
-      "id": "shadow-mode",
+      "id": "natural-language-mode",
       "javascript": {
         "implementation": [
-          "js/src/lib/shadow-config.js",
-          "js/src/lib/shadow-mode.js",
-          "js/src/lib/shadow-cli.js"
+          "js/src/lib/natural-language-config.js",
+          "js/src/lib/natural-language-mode.js",
+          "js/src/lib/natural-language-cli.js",
+          "js/src/lib/natural-language-console.js",
+          "js/src/lib/natural-language-trace.js",
+          "js/src/lib/natural-language-context.js",
+          "js/src/lib/natural-language-store.js",
+          "js/src/lib/natural-language-chat.js",
+          "js/src/lib/natural-language-summary.js",
+          "js/src/lib/spine-sink.js"
         ],
         "tests": [
-          "js/test/shadow-config.js",
-          "js/test/shadow-mode.js",
+          "js/test/natural-language-config.js",
+          "js/test/natural-language-mode.js",
           "js/test/regression-286.js",
-          "js/test/regression-255-cli.js"
+          "js/test/regression-255-cli.js",
+          "js/test/natural-language-console.js",
+          "js/test/natural-language-context.js",
+          "js/test/natural-language-trace.js"
         ]
       },
       "rust": {
         "implementation": [
-          "rust/src/lib/shadow_config.rs",
-          "rust/src/lib/shadow_mode.rs",
-          "rust/src/lib/shadow_cli.rs"
+          "rust/src/lib/natural_language_config.rs",
+          "rust/src/lib/natural_language_mode.rs",
+          "rust/src/lib/natural_language_cli.rs"
         ],
         "tests": [
           "rust/tests/regression_286.rs",
@@ -30,8 +40,8 @@
       },
       "manualRust": [
         {
-          "path": "rust/src/lib/shadow_config.rs",
-          "reason": "Uses native filesystem and environment adapters, Links Notation definition parsing with dynamic configuration values, and Set-based target filtering.",
+          "path": "rust/src/lib/natural_language_config.rs",
+          "reason": "Uses native filesystem and environment adapters, JSON parsing and dynamic configuration values, and Set-based target filtering.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/212",
@@ -39,7 +49,7 @@
           ]
         },
         {
-          "path": "rust/src/lib/shadow_mode.rs",
+          "path": "rust/src/lib/natural_language_mode.rs",
           "reason": "Uses native filesystem operations for exclusive prompt publication, native fetch with abort and response streams, and regex-based folder naming.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
@@ -48,7 +58,7 @@
           ]
         },
         {
-          "path": "rust/src/lib/shadow_cli.rs",
+          "path": "rust/src/lib/natural_language_cli.rs",
           "reason": "Native CLI adapter for async completion and callback-based logging around the existing command.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
@@ -60,56 +70,56 @@
       "translationBlockers": [
         {
           "construct": "ES module imports of native filesystem adapters",
-          "source": "js/src/lib/shadow-config.js",
+          "source": "js/src/lib/natural-language-config.js",
           "line": 14,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
         },
         {
-          "construct": "Links Notation parsing and exceptions",
-          "source": "js/src/lib/shadow-config.js",
-          "line": 106,
+          "construct": "JSON parsing and exceptions",
+          "source": "js/src/lib/natural-language-config.js",
+          "line": 93,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         },
         {
           "construct": "Set-based target filtering",
-          "source": "js/src/lib/shadow-config.js",
-          "line": 82,
+          "source": "js/src/lib/natural-language-config.js",
+          "line": 81,
           "issue": "https://github.com/link-foundation/meta-language/issues/210"
         },
         {
           "construct": "Native fetch",
-          "source": "js/src/lib/shadow-mode.js",
+          "source": "js/src/lib/natural-language-mode.js",
           "line": 139,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
         },
         {
           "construct": "Filesystem link for exclusive publication",
-          "source": "js/src/lib/shadow-mode.js",
+          "source": "js/src/lib/natural-language-mode.js",
           "line": 220,
           "issue": "https://github.com/link-foundation/meta-language/issues/222"
         },
         {
           "construct": "Async HTTP and AbortController timeout",
-          "source": "js/src/lib/shadow-mode.js",
+          "source": "js/src/lib/natural-language-mode.js",
           "line": 133,
           "issue": "https://github.com/link-foundation/meta-language/issues/223"
         },
         {
           "construct": "Regex-based task names",
-          "source": "js/src/lib/shadow-mode.js",
+          "source": "js/src/lib/natural-language-mode.js",
           "line": 66,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
           "construct": "Async CLI wrapper with note and report callbacks",
-          "source": "js/src/lib/shadow-cli.js",
-          "line": 25,
+          "source": "js/src/lib/natural-language-cli.js",
+          "line": 24,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
         }
       ],
       "golden": {
         "fixture": "parity/fixtures/contracts.json",
-        "section": "shadow-mode",
+        "section": "natural-language-mode",
         "javascriptTest": "js/test/regression-286.js",
         "rustTest": "rust/tests/regression_286.rs"
       }
@@ -139,6 +149,7 @@
         "implementation": [
           "rust/src/bin/main.rs",
           "rust/src/lib/mod.rs",
+          "rust/src/lib/command_stream_relay.rs",
           "rust/src/lib/usage.rs",
           "rust/src/lib/atty.rs",
           "rust/src/lib/signal_handler.rs",
@@ -181,6 +192,15 @@
             "https://github.com/link-foundation/meta-language/issues/208",
             "https://github.com/link-foundation/meta-language/issues/209",
             "https://github.com/link-foundation/meta-language/issues/212"
+          ]
+        },
+        {
+          "path": "rust/src/lib/command_stream_relay.rs",
+          "reason": "Async output relay for cli; its JavaScript contract uses async/await scheduling, native tokio filesystem log appending, callbacks and closures, and write-error tolerance. See the feature's anchored translationBlockers; carried code is not executable Rust.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/223",
+            "https://github.com/link-foundation/meta-language/issues/207"
           ]
         },
         {

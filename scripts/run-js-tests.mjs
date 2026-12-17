@@ -129,14 +129,14 @@ function run() {
   const testFiles = hasPattern(userArgs) ? [] : collectTests(testDir);
   const bun = process.versions.bun ? process.execPath : 'bun';
   // The suite exercises the shell-command contract, so it must not mirror tasks
-  // through the user's global shadow config (issue #284): mirroring would add a
+  // through the user's global natural-language config (issue #284): mirroring would add a
   // network round-trip per CLI invocation and write test tasks into the shared
-  // shadow-data folder. Shadow mode itself is covered by the shadow unit tests,
+  // natural-language-data folder. Natural-language mode itself is covered by its unit tests,
   // which isolate their own configuration via XDG_CONFIG_HOME.
   const result = spawnSync(bun, ['test', ...effectiveUserArgs, ...testFiles], {
     cwd: jsDir,
     stdio: 'inherit',
-    env: { ...process.env, START_SHADOW_MODE: '0' },
+    env: { ...process.env, START_NL_MODE: '0' },
   });
 
   if (result.error) {

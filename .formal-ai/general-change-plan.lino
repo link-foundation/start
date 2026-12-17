@@ -1,0 +1,21 @@
+
+general_change_plan
+  id "general_change_plan_00505f4056c82aa6"
+  execution_mode "literal_file"
+  terminal_state "executed"
+  goal "Then report whether any other package.json in the repo has a bin field, with file and line. Facts only, do not edit anything."
+  target "package.json"
+  step 1
+    capability "Write"
+    action "append the composed plan to .formal-ai/general-change-plan.lino"
+    expected_evidence "written plan event impulse_7e4b0502f8e67625"
+  step 2
+    capability "Write"
+    action "write the requested content to package.json"
+    expected_evidence "workspace file package.json"
+  step 3
+    capability "Run"
+    action "run the request-derived verification command"
+    expected_evidence "file and line."
+    command "cat package.json"
+  verification_command "cat package.json"

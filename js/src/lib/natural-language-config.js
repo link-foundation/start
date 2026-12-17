@@ -1,0 +1,681 @@
+/**
+ * Global natural-language-mode configuration for start-command (issue #284).
+ *
+ * Natural language mode is the multi-agent form of `$`: each task is passed to
+ * the configured AI targets (formal-ai and/or qwen) with a saved log per target,
+ * into a configurable folder that can be turned into a pull request. It is
+ * configured globally — through a config file and/or environment — rather than
+ * as a one-time per-call flag, so the user does not retype symbols on every
+ * invocation.
+ *
+ * Precedence: environment variables win over the config file, which wins over
+ * the built-in defaults.
+ */
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+const KNOWN_TARGETS = Object.freeze(['formal-ai', 'qwen']);
+const DEFAULT_TARGETS = Object.freeze(['formal-ai', 'qwen']);
+// Which targets execute the task instead of only answering it. Agent targets
+// get the agentic tool set advertised: the target plans tool calls that
+// natural language mode runs in the working directory and feeds back, so
+// `$ <task>` does the work. Opt-in (empty default) because the shared golden
+// contract pins the plain question-answering request shape; operators enable
+// execution via the `agentTargets` config key or START_NL_AGENT_TARGETS.
+// Plain targets (e.g. Qwen) answer and double-check the result.
+const DEFAULT_AGENT_TARGETS = Object.freeze([]);
+// A generous request ceiling for both targets. The old 30s bound aborted qwen
+// (~19s baseline) and any complex agentic task before it could answer, so the
+// comparison stayed partial. Five minutes lets complex tasks finish; it stays
+// configurable (env / config file) for operators who want a tighter bound.
+const DEFAULT_TIMEOUT_MS = 300000;
+
+// Per-agent wall-clock ceiling for the plan-execute-feed loop. Each agent target
+// runs as many rounds as it needs until it stops planning or this budget
+// elapses — there is no round cap, so a long multi-step task is never cut off
+// by an arbitrary count. Twenty-four hours is a generous runaway guard, not a
+// practical bound (real tasks finish in minutes). Configurable (env / config
+// file) like the request timeout.
+const DEFAULT_AGENT_TIME_BUDGET_MS = 24 * 60 * 60 * 1000;
+
+// Whether the next target's request carries a compact trace of what the
+// previous agent target did (executed tool calls, final answer, failures), so
+// it does not recheck work already done. Off by default: the shared golden
+// contract pins the plain request shape; operators enable it via the
+// `handoffTrace` config key or START_NL_HANDOFF_TRACE. Only agent-target
+// traces are handed off; plain receipts stay as they are.
+const DEFAULT_HANDOFF_TRACE = false;
+
+// Whether the completed run is followed by a summary of the work done (what
+// ran, the results, and any failures), so the caller gets a short recap without
+// reading every receipt. Off by default; operators enable it via the
+// `summarize` config key or START_NL_SUMMARIZE.
+const DEFAULT_SUMMARIZE = false;
+
+// How the final summary prints. 'plain' (default) is plain text: no markdown
+// formatting and no timeline spine prefix, so every summary line is two
+// symbols shorter than the spine-prefixed rendering. 'markdown' keeps the
+// markdown formatting of the summary text. Configurable via the `summaryFormat`
+// config key or START_NL_SUMMARY_FORMAT.
+const SUMMARY_FORMATS = Object.freeze(['plain', 'markdown']);
+const DEFAULT_SUMMARY_FORMAT = 'plain';
+
+// Whether the summary lines carry the timeline spine prefix (`│ `). Off by
+// default so the summary prints as bare lines; operators opt in via the
+// `summarySpine` config key or START_NL_SUMMARY_SPINE.
+const DEFAULT_SUMMARY_SPINE = false;
+
+// Safe input budget (characters) for one summarization request. The recursive
+// map-reduce summarization keeps every request under this budget so the
+// summarizing agent never fails on big content: content over the budget is
+// split into parts at whole message and command boundaries and each part is
+// summarized separately. Twelve thousand characters stays well under the
+// agent context window even with the instruction and system prompt overhead.
+// Configurable via the `summaryInputBudget` config key or
+// START_NL_SUMMARY_INPUT_BUDGET.
+const DEFAULT_SUMMARY_INPUT_BUDGET = 12000;
+
+// Safe request budget (characters) for one executing-agent round. The agent
+// loop resends the whole dialog every round, so a long task grows the request
+// until the target refuses it: one qwen round failed at 196917 tokens against
+// its 196608-token limit. The assembled request is kept under this budget —
+// older tool results are compacted and older reasoning dropped, the system
+// message, the handoff trace, the task prompt and the most recent rounds are
+// never dropped. At roughly three to four characters per token, 240000
+// characters is about 60000–80000 tokens: comfortably under a typical
+// 200k-token window with room for the tool schemas and the target's answer.
+// Configurable via the `agentContextBudget` config key or
+// START_NL_AGENT_CONTEXT_BUDGET.
+const DEFAULT_AGENT_CONTEXT_BUDGET = 240000;
+
+// Base part count for the map step: content over the budget splits into 2
+// parts by default, escalating to 4 parts when the content is over four
+// budgets and 8 parts when it is over eight budgets. Configurable via the
+// `summaryParts` config key or START_NL_SUMMARY_PARTS.
+const DEFAULT_SUMMARY_PARTS = 2;
+
+// How the console timeline is drawn. 'single' (default) is the current
+// one-layer timeline built on the output-blocks.js helpers; 'nested' restores
+// the git-log-graph style renderer: a bar spine with branch connectors, the
+// session header on the bar, tool call lines on a branch, each result one
+// level deeper under a nested connector, speech indented, and an elbow
+// footer carrying the verdict. Rendering only — receipts and logs are the
+// same either way.
+const TIMELINE_STYLES = Object.freeze(['single', 'nested']);
+const DEFAULT_TIMELINE_STYLE = 'single';
+
+// Whether console call/result lines embed raw JSON. False (default) renders
+// human-readable lines with no raw JSON: shell calls show the command string,
+// file calls the path, other tools their most meaningful argument value, and
+// results the plain first line of stdout/stderr from the JSON receipt (the
+// exit-code note stays on failure), truncated near 200 characters. True keeps
+// the raw JSON rendering. Receipts, log files and handoff behavior are
+// byte-identical either way.
+const DEFAULT_EMBED_JSON = false;
+
+// Per-target environment variables. Each target may declare an `env` object of
+// environment variables (for example formal-ai granting workspace permissions
+// via FORMAL_AI_INSTALL_GRANT=workspace), sent to the target with its chat
+// request so the target's server-side work runs with those permissions.
+// Validated: every key must be a non-empty string and every value a string;
+// invalid entries are dropped rather than sent. The config-level default is
+// empty; the shipped operational defaults live in DEFAULT_TARGET_GRANTS: even
+// with no config file present, formal-ai is granted full workspace permissions
+// per the mandate that both agents get all permissions by default, and qwen
+// needs no environment variables because its tool permissions are granted
+// client-side. A target that declares its own env replaces its default grant
+// entirely with the declared values.
+const DEFAULT_TARGET_ENV = Object.freeze({});
+
+// Per-target shipped default grants, applied by targetEnvFor when the config
+// declares no entry for the target. Frozen and exported so tests pin it.
+const DEFAULT_TARGET_GRANTS = Object.freeze({
+  'formal-ai': Object.freeze({ FORMAL_AI_INSTALL_GRANT: 'workspace' }),
+});
+
+// Configurable system prompts for the agents. Each target (formal-ai and
+// qwen) may declare an `executing` system prompt (sent when the target runs
+// the task) and a `summarizing` system prompt (sent when the target
+// summarizes in the summarization chain), via the `agentSystemPrompts`
+// config structure:
+//   agentSystemPrompts: {
+//     formalAi: { executing: '...', summarizing: '...' },
+//     qwen: { executing: '...', summarizing: '...' },
+//   }
+// Environment overrides (env wins over the config file):
+//   START_NL_FORMAL_AI_EXECUTING_SYSTEM_PROMPT
+//   START_NL_FORMAL_AI_SUMMARIZING_SYSTEM_PROMPT
+//   START_NL_QWEN_EXECUTING_SYSTEM_PROMPT
+//   START_NL_QWEN_SUMMARIZING_SYSTEM_PROMPT
+// Defaults are empty strings, so with nothing declared the request shape is
+// byte-identical to before (no system message is sent).
+const DEFAULT_AGENT_SYSTEM_PROMPTS = Object.freeze({
+  formalAi: Object.freeze({ executing: '', summarizing: '' }),
+  qwen: Object.freeze({ executing: '', summarizing: '' }),
+});
+
+// Slug conventions shared by the config module (the truncation marker) and the
+// mode module's task-folder naming, kept together so the two stay pinned to
+// the same convention.
+const SLUG_BYTE_LIMIT = 255;
+const TRUNCATION_MARKER = '-_-';
+
+// How the configured targets are run. Sequential is the default so the
+// operational order holds (Formal AI answers first, then Qwen double-checks the
+// same task); parallel is opt-in for operators who want both at once.
+const EXECUTION_MODES = Object.freeze(['sequential', 'parallel']);
+const DEFAULT_EXECUTION_MODE = 'sequential';
+
+const TRUTHY = new Set(['1', 'true', 'on', 'yes', 'enabled']);
+const FALSY = new Set(['0', 'false', 'off', 'no', 'disabled']);
+
+/**
+ * Directory holding the global natural-language configuration.
+ * @param {object} env - Environment (process.env)
+ * @returns {string}
+ */
+function configDirectory(env) {
+  const base = env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
+  return path.join(base, 'start-command');
+}
+
+/**
+ * Path of the global natural-language configuration file.
+ * @param {object} env - Environment (process.env)
+ * @returns {string}
+ */
+function configFilePath(env) {
+  return path.join(configDirectory(env), 'natural-language.json');
+}
+
+/**
+ * Interpret a boolean-ish value, falling back when it is absent or unknown.
+ * @param {unknown} value - Raw value (string or boolean)
+ * @param {boolean} fallback - Value used when `value` is absent/unknown
+ * @returns {boolean}
+ */
+function parseEnabled(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  if (typeof value === 'boolean') {
+    return value;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (TRUTHY.has(normalized)) {
+    return true;
+  }
+  if (FALSY.has(normalized)) {
+    return false;
+  }
+  return fallback;
+}
+
+/**
+ * Interpret a comma/space-separated target list, keeping only known targets.
+ * @param {unknown} value - Raw value (array or string)
+ * @param {string[]} fallback - Targets used when `value` is absent/unknown
+ * @returns {string[]}
+ */
+function parseTargets(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const list = Array.isArray(value) ? value : String(value).split(/[,\\s]+/);
+  const targets = list
+    .filter((target) => typeof target === 'string')
+    .map((target) => target.trim().toLowerCase());
+  const known = [
+    ...new Set(targets.filter((target) => KNOWN_TARGETS.includes(target))),
+  ];
+  return known.length > 0 ? known : fallback;
+}
+
+/**
+ * Interpret a positive whole number (character counts, part counts), falling
+ * back when it is absent or not a positive finite number.
+ * @param {unknown} value - Raw value (string or number)
+ * @param {number} fallback - Value used when `value` is absent/invalid
+ * @returns {number}
+ */
+function parsePositiveInt(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return fallback;
+  }
+  return Math.floor(parsed);
+}
+
+/**
+ * Interpret a positive request timeout in milliseconds, falling back when it is
+ * absent or not a positive finite number.
+ * @param {unknown} value - Raw value (string or number)
+ * @param {number} fallback - Value used when `value` is absent/invalid
+ * @returns {number}
+ */
+function parseTimeoutMs(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed <= 0) {
+    return fallback;
+  }
+  return Math.floor(parsed);
+}
+
+/**
+ * Interpret an execution mode, falling back when it is absent or unknown.
+ * @param {unknown} value - Raw value (string)
+ * @param {string} fallback - Mode used when `value` is absent/unknown
+ * @returns {string} 'sequential' or 'parallel'
+ */
+function parseExecutionMode(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  return EXECUTION_MODES.includes(normalized) ? normalized : fallback;
+}
+
+/**
+ * Interpret a timeline style, falling back when it is absent or unknown.
+ * @param {unknown} value - Raw value (string)
+ * @param {string} fallback - Style used when `value` is absent/unknown
+ * @returns {string} 'single' or 'nested'
+ */
+function parseTimelineStyle(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  return TIMELINE_STYLES.includes(normalized) ? normalized : fallback;
+}
+
+/**
+ * Validate a per-target `env` declaration: an object of string keys to string
+ * values. Keys are trimmed and kept in declaration order; entries that are not
+ * a non-empty string key paired with a string value are dropped. Absent or
+ * invalid declarations fall back to the given default (empty).
+ * @param {unknown} value - Raw declaration (object, or undefined/null)
+ * @param {object} [fallback] - Value used when `value` is absent/invalid
+ * @returns {object} The validated environment variable map
+ */
+function parseTargetEnv(value, fallback = DEFAULT_TARGET_ENV) {
+  if (value === undefined || value === null || typeof value !== 'object') {
+    return fallback;
+  }
+  if (Array.isArray(value)) {
+    return fallback;
+  }
+  const env = {};
+  let accepted = 0;
+  for (const [rawKey, rawValue] of Object.entries(value)) {
+    const key = String(rawKey ?? '').trim();
+    if (key === '' || typeof rawValue !== 'string') {
+      continue;
+    }
+    env[key] = rawValue;
+    accepted += 1;
+  }
+  return accepted > 0 ? env : { ...fallback };
+}
+
+/**
+ * Interpret a summary format, falling back when it is absent or unknown.
+ * @param {unknown} value - Raw value (string)
+ * @param {string} fallback - Format used when `value` is absent/unknown
+ * @returns {string} 'plain' or 'markdown'
+ */
+function parseSummaryFormat(value, fallback) {
+  if (value === undefined || value === null || value === '') {
+    return fallback;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  return SUMMARY_FORMATS.includes(normalized) ? normalized : fallback;
+}
+
+/**
+ * Normalize the `agentSystemPrompts` declaration: formalAi and qwen each
+ * paired with an object of `executing` and `summarizing` prompt strings.
+ * Non-string prompts fall back to the empty default; a target whose
+ * declaration is not an object contributes the empty defaults. Absent or
+ * invalid declarations fall back entirely to the empty defaults.
+ * @param {unknown} value - Raw `agentSystemPrompts` declaration
+ * @returns {object} Map of config key (formalAi/qwen) to its prompts
+ */
+function parseAgentSystemPrompts(value) {
+  const prompts = {};
+  const declared =
+    value !== undefined &&
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value)
+      ? value
+      : {};
+  for (const key of Object.keys(DEFAULT_AGENT_SYSTEM_PROMPTS)) {
+    const entry = declared[key];
+    const source =
+      entry !== null && typeof entry === 'object' && !Array.isArray(entry)
+        ? entry
+        : {};
+    prompts[key] = {
+      executing:
+        typeof source.executing === 'string'
+          ? source.executing
+          : DEFAULT_AGENT_SYSTEM_PROMPTS[key].executing,
+      summarizing:
+        typeof source.summarizing === 'string'
+          ? source.summarizing
+          : DEFAULT_AGENT_SYSTEM_PROMPTS[key].summarizing,
+    };
+  }
+  return prompts;
+}
+
+/**
+ * Read the optional JSON config file, tolerating a missing or malformed file.
+ * @param {string} file - Config file path
+ * @returns {object} Parsed config, or an empty object
+ */
+function readFileConfig(file) {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+    ) {
+      return parsed;
+    }
+  } catch {
+    // A missing or malformed config file simply contributes no overrides.
+  }
+  return {};
+}
+
+/**
+ * Load the effective natural-language-mode configuration.
+ * @param {object} [env] - Environment (process.env)
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
+ */
+function loadNaturalLanguageConfig(env = process.env) {
+  const fileConfig = readFileConfig(configFilePath(env));
+  const setting = (key, fileKey) =>
+    env[key] ||
+    (typeof fileConfig[fileKey] === 'string' && fileConfig[fileKey]) ||
+    null;
+  return {
+    enabled: parseEnabled(
+      env.START_NL_MODE,
+      parseEnabled(fileConfig.enabled, false)
+    ),
+    targets: parseTargets(
+      env.START_NL_TARGETS,
+      parseTargets(fileConfig.targets, DEFAULT_TARGETS)
+    ),
+    agentTargets: parseTargets(
+      env.START_NL_AGENT_TARGETS,
+      parseTargets(fileConfig.agentTargets, DEFAULT_AGENT_TARGETS)
+    ),
+    logDir: setting('START_NL_LOG_DIR', 'logDir'),
+    prDir: setting('START_NL_PR_DIR', 'prDir'),
+    formalAiBaseUrl: setting('START_NL_FORMAL_AI_BASE_URL', 'formalAiBaseUrl'),
+    qwenBaseUrl: setting('START_NL_QWEN_BASE_URL', 'qwenBaseUrl'),
+    timeoutMs: parseTimeoutMs(
+      env.START_NL_TIMEOUT_MS,
+      parseTimeoutMs(fileConfig.timeoutMs, DEFAULT_TIMEOUT_MS)
+    ),
+    agentTimeBudgetMs: parseTimeoutMs(
+      env.START_NL_AGENT_TIME_BUDGET_MS,
+      parseTimeoutMs(fileConfig.agentTimeBudgetMs, DEFAULT_AGENT_TIME_BUDGET_MS)
+    ),
+    executionMode: parseExecutionMode(
+      env.START_NL_EXECUTION_MODE,
+      parseExecutionMode(fileConfig.executionMode, DEFAULT_EXECUTION_MODE)
+    ),
+    handoffTrace: parseEnabled(
+      env.START_NL_HANDOFF_TRACE,
+      parseEnabled(fileConfig.handoffTrace, DEFAULT_HANDOFF_TRACE)
+    ),
+    summarize: parseEnabled(
+      env.START_NL_SUMMARIZE,
+      parseEnabled(fileConfig.summarize, DEFAULT_SUMMARIZE)
+    ),
+    summaryFormat: parseSummaryFormat(
+      env.START_NL_SUMMARY_FORMAT,
+      parseSummaryFormat(fileConfig.summaryFormat, DEFAULT_SUMMARY_FORMAT)
+    ),
+    summarySpine: parseEnabled(
+      env.START_NL_SUMMARY_SPINE,
+      parseEnabled(fileConfig.summarySpine, DEFAULT_SUMMARY_SPINE)
+    ),
+    agentContextBudget: parsePositiveInt(
+      env.START_NL_AGENT_CONTEXT_BUDGET,
+      parsePositiveInt(
+        fileConfig.agentContextBudget,
+        DEFAULT_AGENT_CONTEXT_BUDGET
+      )
+    ),
+    summaryInputBudget: parsePositiveInt(
+      env.START_NL_SUMMARY_INPUT_BUDGET,
+      parsePositiveInt(
+        fileConfig.summaryInputBudget,
+        DEFAULT_SUMMARY_INPUT_BUDGET
+      )
+    ),
+    summaryParts: parsePositiveInt(
+      env.START_NL_SUMMARY_PARTS,
+      parsePositiveInt(fileConfig.summaryParts, DEFAULT_SUMMARY_PARTS)
+    ),
+    timelineStyle: parseTimelineStyle(
+      env.START_NL_TIMELINE_STYLE,
+      parseTimelineStyle(fileConfig.timelineStyle, DEFAULT_TIMELINE_STYLE)
+    ),
+    embedJson: parseEnabled(
+      env.START_NL_EMBED_JSON,
+      parseEnabled(fileConfig.embedJson, DEFAULT_EMBED_JSON)
+    ),
+    targetEnv: parseTargetEnvMap(fileConfig.targetEnv),
+    agentSystemPrompts: resolveAgentSystemPrompts(
+      env,
+      fileConfig.agentSystemPrompts
+    ),
+  };
+}
+
+/**
+ * Turn a task into a kebab-case folder name ('list me files' -> 'list-me-files').
+ * The name is kept in full unless it would exceed the 255-byte filename limit;
+ * then the leading and trailing words are kept, the middle is omitted, and the
+ * omission is marked with '-_-'.
+ * @param {string} request - Task text
+ * @returns {string}
+ */
+function slugifyRequest(request) {
+  const text = request === undefined || request === null ? '' : String(request);
+  const slug = text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  if (slug.length === 0) {
+    return 'task';
+  }
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(slug)) {
+    return `task-${slug}`;
+  }
+  if (Buffer.byteLength(slug, 'utf8') <= SLUG_BYTE_LIMIT) {
+    return slug;
+  }
+  return slugTruncated(slug);
+}
+
+/**
+ * Shorten an over-long slug to the 255-byte filename limit by keeping the
+ * leading and trailing words and omitting the middle, marked with '-_-'.
+ * @param {string} slug - kebab-case slug over the byte limit
+ * @returns {string} the shortened slug
+ */
+function slugTruncated(slug) {
+  const words = slug.split('-');
+  for (let keep = Math.floor(words.length / 2); keep > 0; keep -= 1) {
+    const candidate = `${words.slice(0, keep).join('-')}${TRUNCATION_MARKER}${words.slice(words.length - keep).join('-')}`;
+    if (Buffer.byteLength(candidate, 'utf8') <= SLUG_BYTE_LIMIT) {
+      return candidate;
+    }
+  }
+  const limit = SLUG_BYTE_LIMIT - TRUNCATION_MARKER.length;
+  return Buffer.from(slug, 'utf8').subarray(0, limit).toString('utf8');
+}
+
+/**
+ * Normalize the config file's per-target env map: a target name paired with an
+ * object of environment variables. Targets whose declaration is not an object
+ * are dropped, and each kept declaration is validated entry by entry.
+ * @param {unknown} value - Raw `targetEnv` declaration (object or anything else)
+ * @returns {object} Map of target name to its validated environment variables
+ */
+function parseTargetEnvMap(value) {
+  if (value === undefined || value === null || typeof value !== 'object') {
+    return {};
+  }
+  if (Array.isArray(value)) {
+    return {};
+  }
+  const map = {};
+  for (const [rawTarget, declared] of Object.entries(value)) {
+    const target = String(rawTarget ?? '')
+      .trim()
+      .toLowerCase();
+    if (target === '') {
+      continue;
+    }
+    map[target] = parseTargetEnv(declared);
+  }
+  return map;
+}
+
+/**
+ * Resolve the effective agent system prompts: the config-file declaration
+ * (validated) with the per-field environment overrides applied on top (env
+ * wins over the config file). A non-empty environment string replaces the
+ * declared prompt for that target and role; an absent one keeps it.
+ * @param {object} env - Environment (process.env)
+ * @param {unknown} fileValue - Raw `agentSystemPrompts` config-file value
+ * @returns {object} Map of config key (formalAi/qwen) to its prompts
+ */
+function resolveAgentSystemPrompts(env, fileValue) {
+  const prompts = parseAgentSystemPrompts(fileValue);
+  const overrides = [
+    ['formalAi', 'executing', 'START_NL_FORMAL_AI_EXECUTING_SYSTEM_PROMPT'],
+    ['formalAi', 'summarizing', 'START_NL_FORMAL_AI_SUMMARIZING_SYSTEM_PROMPT'],
+    ['qwen', 'executing', 'START_NL_QWEN_EXECUTING_SYSTEM_PROMPT'],
+    ['qwen', 'summarizing', 'START_NL_QWEN_SUMMARIZING_SYSTEM_PROMPT'],
+  ];
+  for (const [key, role, variable] of overrides) {
+    const value = env[variable];
+    if (typeof value === 'string' && value !== '') {
+      prompts[key][role] = value;
+    }
+  }
+  return prompts;
+}
+
+/**
+ * The system prompt one target declares for one role ('executing' or
+ * 'summarizing'), or the empty string when the target declares none. The
+ * target names map to the config keys: formal-ai -> formalAi, qwen -> qwen.
+ * @param {string} target - Target name
+ * @param {string} role - 'executing' or 'summarizing'
+ * @param {object} config - Natural-language configuration
+ * @returns {string} The declared system prompt (possibly empty)
+ */
+function agentSystemPromptFor(target, role, config) {
+  const key = target === 'formal-ai' ? 'formalAi' : 'qwen';
+  const prompts = config?.agentSystemPrompts;
+  const entry =
+    prompts !== undefined && prompts !== null && typeof prompts === 'object'
+      ? prompts[key]
+      : null;
+  const prompt = entry?.[role];
+  return typeof prompt === 'string' ? prompt : '';
+}
+
+/**
+ * The validated environment variables one target declares, empty when the
+ * target declares none. Only the config file declares target env (it is not an
+ * environment-variable override), so no target ever inherits the host's
+ * environment implicitly.
+ * @param {string} target - Target name
+ * @param {object} config - Natural-language configuration
+ * @returns {object} The target's environment variables (possibly empty)
+ */
+function targetEnvFor(target, config) {
+  const declared = config?.targetEnv;
+  if (
+    declared === undefined ||
+    declared === null ||
+    typeof declared !== 'object' ||
+    !Object.prototype.hasOwnProperty.call(declared, target)
+  ) {
+    return { ...(DEFAULT_TARGET_GRANTS[target] || {}) };
+  }
+  return parseTargetEnv(declared[target]);
+}
+
+/**
+ * Endpoint URL for a target (formal-ai / qwen), or null when unconfigured.
+ * Shared by the execution and summarization chains so both resolve the
+ * target the same way.
+ * @param {string} target - Target name
+ * @param {object} config - Natural-language configuration
+ * @returns {string|null} The base URL, or null
+ */
+function targetBaseUrl(target, config) {
+  if (target === 'formal-ai') {
+    return config.formalAiBaseUrl;
+  }
+  return target === 'qwen' ? config.qwenBaseUrl : null;
+}
+
+export {
+  KNOWN_TARGETS,
+  SLUG_BYTE_LIMIT,
+  TRUNCATION_MARKER,
+  DEFAULT_TARGETS,
+  DEFAULT_AGENT_TARGETS,
+  DEFAULT_TIMEOUT_MS,
+  DEFAULT_AGENT_TIME_BUDGET_MS,
+  DEFAULT_HANDOFF_TRACE,
+  DEFAULT_TIMELINE_STYLE,
+  DEFAULT_EMBED_JSON,
+  DEFAULT_TARGET_ENV,
+  DEFAULT_TARGET_GRANTS,
+  SUMMARY_FORMATS,
+  DEFAULT_SUMMARY_FORMAT,
+  DEFAULT_SUMMARY_SPINE,
+  DEFAULT_SUMMARY_INPUT_BUDGET,
+  DEFAULT_SUMMARY_PARTS,
+  DEFAULT_AGENT_CONTEXT_BUDGET,
+  DEFAULT_AGENT_SYSTEM_PROMPTS,
+  TIMELINE_STYLES,
+  EXECUTION_MODES,
+  DEFAULT_EXECUTION_MODE,
+  configDirectory,
+  configFilePath,
+  parseTargetEnv,
+  parseTargetEnvMap,
+  parseAgentSystemPrompts,
+  resolveAgentSystemPrompts,
+  agentSystemPromptFor,
+  loadNaturalLanguageConfig,
+  slugifyRequest,
+  slugTruncated,
+  targetBaseUrl,
+  targetEnvFor,
+};
