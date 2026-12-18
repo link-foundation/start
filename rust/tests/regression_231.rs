@@ -177,6 +177,11 @@ fn rename_sets_the_display_name_and_keeps_the_old_one_resolving() {
 #[test]
 fn rename_reaches_the_links_database() {
     if !is_clink_installed() {
+        assert_ne!(
+            std::env::var("START_REQUIRE_CLINK").as_deref(),
+            Ok("1"),
+            "The database integration step requires a working clink"
+        );
         eprintln!("clink not installed; skipping");
         return;
     }

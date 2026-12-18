@@ -7,8 +7,10 @@
 import { describe, it } from 'bun:test';
 import assert from 'node:assert';
 import { execSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { performance } from 'node:perf_hooks';
 
 // Path to the CLI
 const cliPath = path.resolve(import.meta.dirname, '../src/bin/cli.js');
@@ -17,35 +19,68 @@ const cliPath = path.resolve(import.meta.dirname, '../src/bin/cli.js');
  * Helper to run the CLI command
  */
 function runCli(args) {
-  try {
-    // Use '--' separator to ensure args are passed to the script, not consumed by bun
-    // This is important for testing edge cases like passing '--' as an argument
-    const result = spawnSync('bun', [cliPath, '--', ...args], {
-      encoding: 'utf8',
-      timeout: 5000,
-      env: {
-        ...process.env,
-        START_DISABLE_AUTO_ISSUE: '1',
-        START_DISABLE_LOG_UPLOAD: '1',
-      },
+  // Use '--' separator to ensure args are passed to the script, not consumed by bun
+  // This is important for testing edge cases like passing '--' as an argument
+  const start = performance.now();
+  const result = spawnSync(process.execPath, [cliPath, '--', ...args], {
+    encoding: 'utf8',
+    timeout: 5000,
+    env: {
+      ...process.env,
+      START_DISABLE_AUTO_ISSUE: '1',
+      START_DISABLE_LOG_UPLOAD: '1',
+    },
+  });
+  if (process.env.START_VERBOSE === '1') {
+    console.error('Version subprocess', {
+      elapsedMs: performance.now() - start,
+      coverage: Boolean(process.env.BUN_START_COVERAGE_DIR),
+      status: result.status,
+      signal: result.signal,
+      error: result.error?.code,
     });
-    return {
-      stdout: result.stdout || '',
-      stderr: result.stderr || '',
-      exitCode: result.status,
-      error: result.error,
-    };
-  } catch (error) {
-    return {
-      stdout: '',
-      stderr: error.message,
-      exitCode: 1,
-      error,
-    };
   }
+  if (result.error || result.signal) {
+    const reason = result.error?.message ?? `signal ${result.signal}`;
+    throw new Error(
+      `CLI failed after ${Math.round(performance.now() - start)}ms: ${reason}\n` +
+        `stdout: ${result.stdout?.slice(-500)}\nstderr: ${result.stderr?.slice(-500)}`,
+      { cause: result.error }
+    );
+  }
+  return {
+    stdout: result.stdout || '',
+    stderr: result.stderr || '',
+    exitCode: result.status,
+    error: result.error,
+  };
 }
 
 describe('Version Flag Tests', () => {
+  it.skipIf(process.platform === 'win32')(
+    'finds tools without a separate which executable',
+    () => {
+      const dir = mkdtempSync(path.join(os.tmpdir(), 'version-path-'));
+      try {
+        writeFileSync(
+          path.join(dir, 'screen'),
+          '#!/bin/sh\necho fixture-version >&2\nexit 1\n',
+          { mode: 0o755 }
+        );
+        const result = spawnSync(process.execPath, [cliPath, '--version'], {
+          env: { ...process.env, PATH: dir },
+          encoding: 'utf8',
+          timeout: 5000,
+        });
+        assert.strictEqual(result.status, 0, result.stderr);
+        assert.match(result.stdout, /screen: fixture-version/);
+        assert.match(result.stdout, /tmux: not installed/);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+
   describe('Basic version flag', () => {
     it('should show version with --version', () => {
       const result = runCli(['--version']);
@@ -275,7 +310,7 @@ describe('Version Flag Tests', () => {
     });
 
     it('should show verbose output with START_VERBOSE=1', () => {
-      const result = spawnSync('bun', [cliPath, '--version'], {
+      const result = spawnSync(process.execPath, [cliPath, '--version'], {
         encoding: 'utf8',
         timeout: 5000,
         env: {
@@ -306,10 +341,11 @@ describe('Version Flag Tests', () => {
       );
     });
 
-    it('should error with "No command provided" for no args', () => {
+    it('should show usage for no args', () => {
       const result = runCli([]);
       assert.strictEqual(result.exitCode, 0, 'Should show usage and exit 0');
       assert.match(result.stdout, /Usage:/, 'Should show usage message');
+      assert.doesNotMatch(result.stdout, /Isolation tools:/);
     });
   });
 });

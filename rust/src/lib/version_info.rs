@@ -1,7 +1,7 @@
 //! `start --version`: the version of start and of the isolation tools it
 //! can use. Moved out of the binary to keep it under the file-size limit.
 
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 /// Print version information
 pub fn print_version(verbose: bool) {
@@ -76,26 +76,21 @@ fn platform_version() -> Option<String> {
 
 /// Get version of an installed tool
 fn get_tool_version(tool_name: &str, version_flag: &str, verbose: bool) -> Option<String> {
-    let which_cmd = if cfg!(windows) { "where" } else { "which" };
-
-    // Check if tool exists
-    let exists = Command::new(which_cmd)
-        .arg(tool_name)
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false);
-
-    if !exists {
-        if verbose {
-            println!("[verbose] {}: not found in PATH", tool_name);
+    let started = std::time::Instant::now();
+    let output = match Command::new(tool_name).arg(version_flag).output() {
+        Ok(output) => output,
+        Err(error) => {
+            if verbose {
+                let reason = if error.kind() == std::io::ErrorKind::NotFound {
+                    "not found in PATH".to_string()
+                } else {
+                    error.to_string()
+                };
+                println!("[verbose] {tool_name}: {reason} ({:?})", started.elapsed());
+            }
+            return None;
         }
-        return None;
-    }
-
-    // Get version
-    let output = Command::new(tool_name).arg(version_flag).output().ok()?;
+    };
 
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -103,11 +98,12 @@ fn get_tool_version(tool_name: &str, version_flag: &str, verbose: bool) -> Optio
 
     if verbose {
         println!(
-            "[verbose] {} {}: exit={}, output=\"{}\"",
+            "[verbose] {} {}: exit={}, elapsed={:?}, output=\"{}\"",
             tool_name,
             version_flag,
             output.status.code().unwrap_or(-1),
-            &combined[..100.min(combined.len())]
+            started.elapsed(),
+            combined.chars().take(100).collect::<String>()
         );
     }
 

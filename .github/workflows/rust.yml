@@ -281,7 +281,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-26.04, macos-26, windows-2025]
+        # Hosted ARM64 capacity left PR #295 without a runner. Keep ARM64 on main.
+        os:
+          - ubuntu-26.04
+          - "${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}"
+          - windows-2025
     steps:
       - uses: actions/checkout@v7
         with:
@@ -314,12 +318,6 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
-      - name: Install clink (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          dotnet tool install --global clink
-          echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
-
       - name: Cache cargo registry
         uses: actions/cache@v6
         with:
@@ -342,9 +340,34 @@ jobs:
             sudo apt-get install -y screen tmux
           fi
 
-      - name: Run tests
+      # Job cancellation lost the entire macOS log in run 50126965195.
+      # Leave time for the runner to report which phase stalled.
+      - name: Compile tests
+        timeout-minutes: 13
         working-directory: rust
-        run: cargo test --all-features --verbose
+        run: cargo test --locked --all-features --verbose --no-run
+
+      - name: Limit simultaneous process-heavy fixtures on macOS
+        if: runner.os == 'macOS'
+        run: echo "RUST_TEST_THREADS=2" >> "$GITHUB_ENV"
+
+      - name: Run tests
+        timeout-minutes: 10
+        working-directory: rust
+        env:
+          RUST_BACKTRACE: ${{ runner.debug == '1' && '1' || '0' }}
+        run: cargo test --locked --all-features --verbose
+
+      - name: Test the links database with clink
+        if: runner.os == 'Linux'
+        working-directory: rust
+        env:
+          START_REQUIRE_CLINK: '1'
+        run: |
+          dotnet tool install --tool-path "$RUNNER_TEMP/clink" clink
+          export PATH="$RUNNER_TEMP/clink:$PATH"
+          clink --version
+          cargo test --all-features --test regression_231 --test regression_253 link
 
       - name: Run doc tests
         working-directory: rust
@@ -897,13 +920,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
         with:
           tool: cargo-audit@0.23.0
 
       - name: Audit committed Cargo.lock
         working-directory: rust
-        run: cargo audit --file Cargo.lock
+        run: cargo audit --file Cargo.lock --deny warnings
 
   rust-codeql:
     name: CodeQL (Rust)
@@ -934,6 +957,23 @@ jobs:
 
       - name: Analyze
         uses: github/codeql-action/analyze@v4
+        with:
+          output: ${{ runner.temp }}/rust-analysis
+
+      # Main retains a second baseline from before Rust moved out of security.yml.
+      # Keep the normal upload and compare the same findings against that baseline
+      # on PRs only. Embedded automation IDs take precedence over the action input.
+      - name: Prepare Rust comparison with the previous Security workflow
+        if: github.event_name == 'pull_request'
+        run: |
+          jq -e 'del(.runs[].automationDetails)' "$RUNNER_TEMP/rust-analysis/rust.sarif" > "$RUNNER_TEMP/rust-comparison.sarif"
+
+      - name: Compare Rust findings with the previous Security workflow
+        if: github.event_name == 'pull_request'
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: ${{ runner.temp }}/rust-comparison.sarif
+          category: .github/workflows/security.yml:codeql/language:rust
 
   # === PIPELINE STATUS ===
   # Aggregates every job so a run cannot look green while a job failed or was

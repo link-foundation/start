@@ -92,6 +92,34 @@ mod version_tests {
     use std::process::Command;
 
     #[test]
+    fn no_arguments_shows_usage_without_tool_probes() {
+        let output = Command::new(env!("CARGO_BIN_EXE_start")).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("Usage:"));
+        assert!(!stdout.contains("Isolation tools:"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn version_finds_tools_without_which() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let screen = dir.path().join("screen");
+        std::fs::write(&screen, "#!/bin/sh\necho fixture-version >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&screen, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let output = Command::new(env!("CARGO_BIN_EXE_start"))
+            .arg("--version")
+            .env("PATH", dir.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("screen: fixture-version"));
+        assert!(stdout.contains("tmux: not installed"));
+    }
+
+    #[test]
     fn version_flag_reports_the_host_os_version_with_a_separator() {
         let output = Command::new(env!("CARGO_BIN_EXE_start"))
             .args(["--version", "--"])

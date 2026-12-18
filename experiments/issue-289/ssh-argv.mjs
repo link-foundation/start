@@ -78,12 +78,32 @@ process.exit(result.exitCode === 0 && checkInput ? 7 : result.exitCode);
       env: { ...env, ...environment },
       stdin,
     });
+  const selected = process.env.START_SSH_FIXTURE_CASE;
+  const report = {};
+  const checkLauncher = (result) => {
+    report.usedCommandStream = result.stderr.toString().includes(contract.diagnostic);
+    assert.equal(report.usedCommandStream, streaming);
+  };
+  if (!selected || selected === 'attached') {
   const attached = run(
     '--attached',
     'argv-attached',
     { START_TEST_SSH_STDIN: '1' },
     Buffer.from(contract.attachedInput)
   );
+    const stdout = attached.stdout.toString();
+    const stderr = attached.stderr.toString();
+    report.attached = attached.exitCode;
+    report.attachedOutput = stdout.includes(contract.output);
+    report.forwardedInput = stdout.includes(contract.attachedInput);
+    report.forwardedStderr = stderr.includes(contract.attachedStderr);
+    assert.equal(report.attached, contract.attachedExitCode, stderr);
+    assert.ok(report.attachedOutput);
+    assert.ok(report.forwardedInput);
+    assert.ok(report.forwardedStderr);
+    checkLauncher(attached);
+  }
+  if (!selected || selected === 'detached') {
   const detached = run('--detached', 'argv-detached');
   let output;
   for (let poll = 0; poll < 40 && !output; poll++) {
@@ -98,47 +118,27 @@ process.exit(result.exitCode === 0 && checkInput ? 7 : result.exitCode);
       await Bun.sleep(50);
     }
   }
-  // Make opening the remote log fail without changing system permissions.
-  await mkdir(join(remote, 'argv-denied.log'));
-  const denied = run('--detached', 'argv-denied');
-  const failed = run('--detached', 'argv-failed', {
-    START_TEST_SSH_FAILURE: '1',
-  });
-  const attachedOutput = attached.stdout.toString();
-  const attachedStderr = attached.stderr.toString();
-  const usedCommandStream = [attached, detached].every((result) =>
-    result.stderr.toString().includes(contract.diagnostic)
-  );
-  console.log(
-    JSON.stringify({
-      attached: attached.exitCode,
-      attachedOutput: attachedOutput.includes(contract.output),
-      forwardedInput: attachedOutput.includes(contract.attachedInput),
-      forwardedStderr: attachedStderr.includes(contract.attachedStderr),
-      detached: detached.exitCode,
-      detachedOutput: output,
-      denied: denied.exitCode,
-      failed: failed.exitCode,
-      usedCommandStream,
-    })
-  );
-  assert.equal(attached.exitCode, contract.attachedExitCode, attachedStderr);
-  assert.ok(attachedOutput.includes(contract.output));
-  assert.ok(attachedOutput.includes(contract.attachedInput));
-  assert.ok(attachedStderr.includes(contract.attachedStderr));
-  assert.equal(
-    detached.exitCode,
-    contract.detachedExitCode,
-    detached.stderr.toString()
-  );
-  assert.equal(output, contract.output);
-  assert.ok(denied.exitCode > 0);
-  assert.equal(
-    failed.exitCode,
-    contract.connectionFailureExitCode,
-    failed.stderr.toString()
-  );
-  assert.equal(usedCommandStream, streaming);
+    report.detached = detached.exitCode;
+    report.detachedOutput = output;
+    assert.equal(report.detached, contract.detachedExitCode, detached.stderr.toString());
+    assert.equal(output, contract.output);
+    checkLauncher(detached);
+  }
+  if (!selected || selected === 'denied') {
+    // Make opening the remote log fail without changing system permissions.
+    await mkdir(join(remote, 'argv-denied.log'), { recursive: true });
+    report.denied = run('--detached', 'argv-denied').exitCode;
+    assert.ok(report.denied > 0);
+  }
+  if (!selected || selected === 'failed') {
+    const failed = run('--detached', 'argv-failed', {
+      START_TEST_SSH_FAILURE: '1',
+    });
+    report.failed = failed.exitCode;
+    assert.equal(report.failed, contract.connectionFailureExitCode, failed.stderr.toString());
+  }
+  assert.ok(Object.keys(report).length, `Unknown SSH scenario: ${selected}`);
+  console.log(JSON.stringify(report));
 } finally {
   await rm(root, { force: true, recursive: true });
 }

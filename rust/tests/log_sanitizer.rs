@@ -420,19 +420,16 @@ fn fails_closed_with_value_free_codes() {
     );
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let failing = dir.path().join("failing-sanitizer");
-        let failing_env = test_env(&[(OVERRIDE, failing.to_str().unwrap())]).unwrap();
-        fs::write(
-            &failing,
-            "#!/bin/sh\necho \"secret-from-stderr (ERR_WORKER)\" >&2\nexit 2\n",
-        )
-        .unwrap();
-        fs::set_permissions(&failing, fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(attempt(&source, failing_env.clone()), message("ERR_WORKER"));
-        // A sanitizer that succeeds without writing the output blocks too.
-        fs::write(&failing, "#!/bin/sh\nexit 0\n").unwrap();
-        assert_eq!(attempt(&source, failing_env), message("ERR_OUTPUT"));
+        // A concurrent fork can retain a writable descriptor for a freshly
+        // created script and make exec fail with ETXTBSY on Linux.
+        let worker = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/sanitizer-worker.sh"
+        );
+        let failing = test_env(&[(OVERRIDE, worker)]).unwrap();
+        assert_eq!(attempt(&source, failing), message("ERR_WORKER"));
+        let empty = test_env(&[(OVERRIDE, worker), ("MOCK_EMPTY_OUTPUT", "1")]).unwrap();
+        assert_eq!(attempt(&source, empty), message("ERR_OUTPUT"));
     }
 }
 

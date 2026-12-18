@@ -1,6 +1,6 @@
 {
   "repository": "https://github.com/link-foundation/meta-language.git",
-  "revision": "bf0b8463ce1140aafd26ada3962afd6bd2df6861",
+  "revision": "1510a75117a7ae634a431a72387ed21718bb7c4d",
   "generated": [
     {
       "javascript": "scripts/parity-threshold.mjs",

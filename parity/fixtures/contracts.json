@@ -1200,6 +1200,24 @@
       ]
     }
   ],
+  "finishing-screen": {
+    "record": {
+      "uuid": "finishing-screen",
+      "workingDirectory": "/workspace",
+      "shell": "/bin/sh",
+      "platform": "linux",
+      "command": "exit 7",
+      "startTime": "2026-09-15T22:21:40.000Z",
+      "status": "executing",
+      "options": {
+        "isolated": "screen",
+        "isolationMode": "detached",
+        "sessionName": "finishing-screen"
+      }
+    },
+    "exitCode": 7,
+    "endTimeSource": "log-footer"
+  },
   "status-output": {
     "record": {
       "uuid": "123e4567-e89b-42d3-a456-426614174000",

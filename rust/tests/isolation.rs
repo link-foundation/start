@@ -14,18 +14,21 @@ fn preserves_ssh_input_arguments_and_launch_errors() {
         return;
     }
     for args in [&[][..], &["--use-command-stream"][..]] {
-        let output = std::process::Command::new("bun")
-            .arg(&fixture)
-            .arg(env!("CARGO_BIN_EXE_start"))
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
+        for scenario in ["attached", "detached", "denied", "failed"] {
+            let output = std::process::Command::new("bun")
+                .env("START_SSH_FIXTURE_CASE", scenario)
+                .arg(&fixture)
+                .arg(env!("CARGO_BIN_EXE_start"))
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{scenario} {args:?}: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
     }
 }
 

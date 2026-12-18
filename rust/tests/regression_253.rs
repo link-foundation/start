@@ -208,6 +208,11 @@ fn create_query_is_one_balanced_group_with_record_scoped_links() {
 #[test]
 fn links_database_saves_updates_and_deletes_records_that_share_values() {
     if !is_clink_installed() {
+        assert_ne!(
+            std::env::var("START_REQUIRE_CLINK").as_deref(),
+            Ok("1"),
+            "The database integration step requires a working clink"
+        );
         eprintln!("clink not installed; skipping");
         return;
     }
@@ -252,6 +257,11 @@ fn links_database_saves_updates_and_deletes_records_that_share_values() {
 #[test]
 fn linked_record_verification_detects_property_changes_with_the_same_uuid() {
     if !is_clink_installed() {
+        assert_ne!(
+            std::env::var("START_REQUIRE_CLINK").as_deref(),
+            Ok("1"),
+            "The database integration step requires a working clink"
+        );
         eprintln!("clink not installed; skipping");
         return;
     }

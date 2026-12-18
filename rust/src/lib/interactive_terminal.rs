@@ -476,6 +476,13 @@ pub fn run_multiplexer(
     let Some(launcher) = launcher else {
         return run(command, None, Some(frame_log));
     };
+    // The helper's stderr belongs to the private PTY, not the caller.
+    if crate::isolation::is_debug() {
+        crate::eprintln!(
+            "[command-stream] Launching {}",
+            command.get_program().to_string_lossy()
+        );
+    }
     let mut client = std::process::Command::new(launcher);
     client
         .arg(MULTIPLEXER_CLIENT_FLAG)
@@ -500,9 +507,6 @@ pub fn multiplexer_client(mut args: impl Iterator<Item = std::ffi::OsString>) ->
     let Some(file) = args.next() else {
         return 2;
     };
-    if crate::isolation::is_debug() {
-        crate::eprintln!("[command-stream] Launching {}", file.to_string_lossy());
-    }
     match CommandBuilder::new(file)
         .args(args)
         .stdin(StdinOption::Inherit)

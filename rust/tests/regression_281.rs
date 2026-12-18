@@ -13,6 +13,24 @@ fn available(binary: &str, version: &str) -> bool {
 }
 
 #[test]
+fn interactive_tmux_launcher_diagnostic_uses_caller_stderr() {
+    if !available("python3", "--version") || !available("tmux", "-V") {
+        return;
+    }
+    let output = Command::new("python3")
+        .arg("-B")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("../experiments/issue-280/tmux-stderr.py"))
+        .arg(env!("CARGO_BIN_EXE_start"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn detached_tmux_launch_recovers_from_a_dropped_server_connection() {
     if !available("python3", "--version") || !available("tmux", "-V") {
         eprintln!("Skipping tmux startup probe: python3 or tmux unavailable");
