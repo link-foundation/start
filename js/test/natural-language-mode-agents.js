@@ -1,6 +1,6 @@
 // Agent-target integration scenarios for natural-language mode: the full
 // loop across configured targets, authority verdicts and transcript logs.
-// Shared helpers live in ./fixtures/nl-mode-helpers.js; the unit-level
+// Shared helpers live in ./natural-language-mode-helpers.js; the unit-level
 // scenarios stay in natural-language-mode.js.
 import {
   describe,
@@ -22,7 +22,7 @@ import {
   stopResponse,
   tempDir,
   toolCallResponse,
-} from './fixtures/nl-mode-helpers.js';
+} from './natural-language-mode-helpers.js';
 
 // Hermetic guard: this file stubs globalThis.fetch for every agent round, but
 // resolveAgentCommander() would otherwise find a real commander on the host
