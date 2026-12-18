@@ -28,14 +28,15 @@ import {
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
 } from '../src/lib/natural-language-mode.js';
-
-function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'nl-mode-'));
-}
-
-function cleanup(dir) {
-  fs.rmSync(dir, { recursive: true, force: true });
-}
+import {
+  agentConfig,
+  cleanup,
+  plainConfig,
+  posix,
+  stopResponse,
+  tempDir,
+  toolCallResponse,
+} from './natural-language-mode-helpers.js';
 
 // Hermetic guard: this file stubs globalThis.fetch for every agent round, but
 // resolveAgentCommander() would otherwise find a real commander on the host
@@ -58,62 +59,6 @@ afterAll(() => {
     process.env.START_NL_AGENT_COMMANDER = originalCommanderEnv;
   }
 });
-
-const plainConfig = (logDir) => ({
-  enabled: true,
-  logDir,
-  formalAiBaseUrl: null,
-  qwenBaseUrl: null,
-});
-
-// Shared config for the two-target integration scenarios: both agent targets
-// configured, logs in the given folder, bounded request timeouts.
-const agentConfig = (logDir, targets = ['formal-ai', 'qwen']) => ({
-  enabled: true,
-  targets,
-  agentTargets: targets,
-  logDir,
-  formalAiBaseUrl: 'http://formal-ai.test/v1',
-  qwenBaseUrl: 'http://qwen.test/v1',
-  timeoutMs: 5000,
-});
-
-// A single-tool-call chat response: one assistant message planning one call.
-const jsonResponse = (body) =>
-  new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { 'content-type': 'application/json' },
-  });
-const toolCallResponse = (id, name, args, content = '') =>
-  jsonResponse({
-    choices: [
-      {
-        message: {
-          role: 'assistant',
-          content,
-          tool_calls: [
-            {
-              id,
-              type: 'function',
-              function: { name, arguments: JSON.stringify(args) },
-            },
-          ],
-        },
-        finish_reason: 'tool_calls',
-      },
-    ],
-  });
-
-// A stop-round chat response: the assistant's final answer, no tool calls.
-const stopResponse = (content) =>
-  jsonResponse({
-    choices: [
-      { message: { role: 'assistant', content }, finish_reason: 'stop' },
-    ],
-  });
-
-// Shell runs via `/bin/sh`, absent on Windows: POSIX tests skip there.
-const posix = process.platform === 'win32' ? describe.skip : describe;
 
 describe('natural-language-mode slugifyRequest', () => {
   it('kebab-cases, lowercases and collapses separator runs', () => {
