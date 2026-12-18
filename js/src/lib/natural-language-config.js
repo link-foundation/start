@@ -39,12 +39,13 @@ const DEFAULT_TIMEOUT_MS = 300000;
 // Configurable (env / config file) like the request timeout.
 const DEFAULT_AGENT_TIME_BUDGET_MS = 24 * 60 * 60 * 1000;
 
-// Hard cap on the rounds one agent target may plan in a single run: the loop
-// stops at this many rounds even when the target keeps planning, so a runaway
-// planner can never loop forever. Forty rounds is generous for real tasks
-// (they settle in a handful). Configurable via the `maxRounds` config key or
-// START_NL_MAX_ROUNDS.
-const DEFAULT_MAX_ROUNDS = 40;
+// Optional hard cap on the rounds one agent target may plan in a single run.
+// By default it is unlimited (null): the loop keeps planning until the target
+// settles or the wall-clock budget elapses, and auto-compaction bounds context
+// growth, so a long task can continue indefinitely. Operators can still set a
+// finite cap via the `maxRounds` config key or START_NL_MAX_ROUNDS to bound a
+// runaway planner; when set, the loop stops at that many rounds.
+const DEFAULT_MAX_ROUNDS = null;
 
 // Whether the next target's request carries a compact trace of what the
 // previous agent target did (executed tool calls, final answer, failures), so
@@ -408,7 +409,7 @@ function readFileConfig(file) {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, maxRounds: number, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, maxRounds: number|null, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(configFilePath(env));

@@ -425,8 +425,10 @@ function assistantMessageOf(body) {
 
 // Run the agentic loop for one agent target: post the task with the tool set
 // advertised, execute every planned tool call locally, feed the results back,
-// and continue until the target stops planning, the wall-clock budget elapses,
-// or the hard round cap (`maxRounds`, default DEFAULT_MAX_ROUNDS) is reached.
+// and continue until the target stops planning or the wall-clock budget elapses.
+// An optional hard round cap (`maxRounds`, default DEFAULT_MAX_ROUNDS = null =
+// unlimited) bounds a runaway planner only when a finite value is configured;
+// auto-compaction bounds context growth so a long task can continue.
 // Options: {timeoutMs, commandTimeoutMs, timeBudgetMs, maxRounds, cwd, note,
 // renderer, traceMessage, env, systemPrompt, contextBudget, agentCommander,
 // modelLimits}. Agent control routes through agent-commander when available
@@ -597,9 +599,10 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       stopReason = 'time-budget';
       break;
     }
-    // Hard round cap: the loop never exceeds maxRounds rounds, so a planner
-    // that never stops planning cannot loop forever.
-    if (roundNumber >= maxRounds) {
+    // Optional hard round cap: only enforced when a finite maxRounds is set.
+    // By default maxRounds is null (unlimited), so the loop relies on the
+    // target settling and auto-compaction to bound context growth.
+    if (Number.isFinite(maxRounds) && roundNumber >= maxRounds) {
       stopReason = 'round-cap';
       break;
     }

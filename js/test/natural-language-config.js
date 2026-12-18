@@ -56,10 +56,10 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it('defaults the hard round cap to forty', () => {
+  it('defaults the round cap to unlimited', () => {
     const { tmp, env } = isolatedEnv();
     expect(loadNaturalLanguageConfig(env).maxRounds).toBe(DEFAULT_MAX_ROUNDS);
-    expect(DEFAULT_MAX_ROUNDS).toBe(40);
+    expect(DEFAULT_MAX_ROUNDS).toBe(null);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
