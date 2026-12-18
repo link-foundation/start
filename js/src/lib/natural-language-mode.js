@@ -914,7 +914,7 @@ async function runNaturalLanguageMode(options) {
       rejected: rejectedTargets,
       taskDir,
       stamp,
-      logDir,
+      datasetTaskDir,
       cliOutput: cliOutputLog,
       cliOutputPath: cliOutputLog.path,
       renderer,

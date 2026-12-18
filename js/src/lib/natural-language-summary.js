@@ -582,7 +582,7 @@ async function runSummarizationChain({
   rejected,
   taskDir,
   stamp,
-  logDir,
+  datasetTaskDir = null,
   cliOutput,
   cliOutputPath,
   renderer,
@@ -738,12 +738,14 @@ async function runSummarizationChain({
   writeSections(promptSectionsOf(recordPrompts));
   recordLog.close();
   // CLI: the final summary, then an empty line separator followed by exactly
-  // one line added by the command itself: `Full log:` followed by the folder
-  // path where all logs are written (including the full CLI output logs used
-  // for summarization). The footer carries no timeline spine prefix: it reads
-  // exactly `Full log: <path>`. The summary is plain text by default: no
-  // markdown formatting and no timeline spine prefix (summaryFormat /
-  // summarySpine configure that).
+  // one line added by the command itself: `Full log:` followed by the exact
+  // folder where this run's recording lies. When a prDir dataset is configured
+  // the recording is accumulated there (datasetTaskDir), so the footer points
+  // at the dataset task folder that gets committed and pushed; otherwise it
+  // points at the local per-command task folder. The footer carries no timeline
+  // spine prefix: it reads exactly `Full log: <path>`. The summary is plain
+  // text by default: no markdown formatting and no timeline spine prefix
+  // (summaryFormat / summarySpine configure that).
   const finalSummary = qwenSummary.ok ? qwenSummary.text : formalSummary.text;
   if (finalSummary.trim() !== '') {
     for (const line of renderSummaryLines(finalSummary, config)) {
@@ -753,7 +755,7 @@ async function runSummarizationChain({
   const separator =
     typeof renderer?.separator === 'function' ? renderer.separator() : '';
   note(separator);
-  note(`Full log: ${logDir ?? taskDir}`);
+  note(`Full log: ${datasetTaskDir ?? taskDir}`);
 }
 export {
   BOUNDARY_LINE,

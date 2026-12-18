@@ -332,6 +332,7 @@ describe('natural-language-summary chain integration', () => {
       rejected: [],
       taskDir: tmp,
       logDir: path.join(tmp, 'logs'),
+      datasetTaskDir: path.join(tmp, 'dataset-logs'),
       stamp: 'test',
       renderer: createRenderers({}),
       note: (line) => notes.push(line),
@@ -339,9 +340,10 @@ describe('natural-language-summary chain integration', () => {
 
     const lastLine = notes.at(-1);
     const penultimate = notes.at(-2);
-    // The final line reads exactly `Full log:` followed by the log folder
-    // path, with no timeline spine prefix.
-    expect(lastLine).toBe(`Full log: ${path.join(tmp, 'logs')}`);
+    // The final line reads exactly `Full log:` followed by the recording
+    // folder (the dataset task folder when a prDir is configured), with no
+    // timeline spine prefix.
+    expect(lastLine).toBe(`Full log: ${path.join(tmp, 'dataset-logs')}`);
     expect(lastLine.startsWith('│')).toBe(false);
     expect(lastLine.includes('│')).toBe(false);
     // An empty line separates the footer from the summary content above it.
