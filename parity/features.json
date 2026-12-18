@@ -8,6 +8,7 @@
         "implementation": [
           "js/src/lib/natural-language-config.js",
           "js/src/lib/natural-language-mode.js",
+          "js/src/lib/natural-language-agent-commander.js",
           "js/src/lib/natural-language-cli.js",
           "js/src/lib/natural-language-console.js",
           "js/src/lib/natural-language-trace.js",
@@ -20,6 +21,7 @@
         "tests": [
           "js/test/natural-language-config.js",
           "js/test/natural-language-mode.js",
+          "js/test/natural-language-agent-commander.js",
           "js/test/natural-language-mode-agents.js",
           "js/test/natural-language-mode-bounding.js",
           "js/test/regression-286.js",
