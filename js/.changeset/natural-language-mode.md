@@ -13,7 +13,10 @@ Configured agent targets (`agentTargets` / `START_NL_AGENT_TARGETS`) receive
 the task with the agentic tool set advertised: the target plans tool calls
 (read_file, write_file, run_shell_command) that natural language mode executes
 in the working directory and feeds back until the target stops planning, so
-`$ <task>` does the work, not just describes it. Every round and every
+`$ <task>` does the work, not just describes it. The loop is also bounded by a
+hard round cap (`maxRounds` / `START_NL_MAX_ROUNDS`, default 40) so a planner
+that never stops planning cannot loop forever; the round cap is reported in the
+agent log, the run record and the CLI detail line. Every round and every
 executed call is logged byte-exact, and the CLI reports the client-side
 execution record. The command succeeds when the final agent authority settles:
 an ok receipt with a final answer instead of an exhausted time budget, and

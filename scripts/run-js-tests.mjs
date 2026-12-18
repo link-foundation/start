@@ -133,10 +133,23 @@ function run() {
   // network round-trip per CLI invocation and write test tasks into the shared
   // natural-language-data folder. Natural-language mode itself is covered by its unit tests,
   // which isolate their own configuration via XDG_CONFIG_HOME.
+  // The suite stubs the chat endpoint, so agent-commander must never intercept
+  // a test round with the real CLI on hosts where it is installed (the bun
+  // wrapper or a PATH lookup would spawn live agents and stall every round).
+  // An absent override path resolves to unavailable, forcing the direct-HTTP
+  // fallback the stubbed tests assume.
+  const absentAgentCommander = join(
+    root,
+    'definitely-not-installed-start-agent'
+  );
   const result = spawnSync(bun, ['test', ...effectiveUserArgs, ...testFiles], {
     cwd: jsDir,
     stdio: 'inherit',
-    env: { ...process.env, START_NL_MODE: '0' },
+    env: {
+      ...process.env,
+      START_NL_MODE: '0',
+      START_NL_AGENT_COMMANDER: absentAgentCommander,
+    },
   });
 
   if (result.error) {
