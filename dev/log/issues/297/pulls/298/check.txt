@@ -1,0 +1,14 @@
+$ bun run lint && bun run lint:scripts && bun run format:check && bun run format:check:scripts && bun run check:file-size
+$ bunx --bun --no-install eslint . --max-warnings 0
+$ cd .. && bunx --bun --no-install eslint . --max-warnings 0
+$ bunx --bun --no-install prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+$ cd .. && bunx --bun --no-install prettier --check "scripts/**/*.{js,mjs,cjs}"
+Checking formatting...
+All matched files use Prettier code style!
+$ cd .. && bun scripts/check-file-size.mjs
+
+Checking JavaScript and Rust files for maximum 1000 lines...
+
+✓ All files are within the line limit

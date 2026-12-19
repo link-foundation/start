@@ -35,58 +35,54 @@ const getChangedChangesetFiles = (changesetDir) => {
   const headSha = process.env.GITHUB_HEAD_SHA;
 
   if (!baseSha || !headSha) {
+    if (process.env.GITHUB_EVENT_NAME === 'pull_request') {
+      throw new Error('PR changeset validation needs both commit SHAs');
+    }
     return null;
   }
 
   const normalizedChangesetDir = toGitPath(changesetDir).replace(/\/$/, '');
 
-  try {
-    const output = execFileSync(
-      'git',
-      [
-        'diff',
-        '--name-only',
-        '--diff-filter=AMR',
-        `${baseSha}...${headSha}`,
-        '--',
-        normalizedChangesetDir,
-      ],
-      { encoding: 'utf8' }
-    );
+  const output = execFileSync(
+    'git',
+    [
+      'diff',
+      '--name-only',
+      '--diff-filter=AMR',
+      `${baseSha}...${headSha}`,
+      '--',
+      normalizedChangesetDir,
+    ],
+    { encoding: 'utf8' }
+  );
 
-    console.log(
-      `Using PR diff ${baseSha.slice(0, 7)}...${headSha.slice(0, 7)} for changeset validation`
-    );
+  console.log(
+    `Using PR diff ${baseSha.slice(0, 7)}...${headSha.slice(0, 7)} for changeset validation`
+  );
 
-    return [
-      ...new Set(
-        output
-          .split(/\r?\n/)
-          .map((filePath) => {
-            const normalizedPath = toGitPath(filePath.trim());
-            const prefix = `${normalizedChangesetDir}/`;
+  return [
+    ...new Set(
+      output
+        .split(/\r?\n/)
+        .map((filePath) => {
+          const normalizedPath = toGitPath(filePath.trim());
+          const prefix = `${normalizedChangesetDir}/`;
 
-            if (!normalizedPath.startsWith(prefix)) {
-              return null;
-            }
+          if (!normalizedPath.startsWith(prefix)) {
+            return null;
+          }
 
-            const file = normalizedPath.slice(prefix.length);
+          const file = normalizedPath.slice(prefix.length);
 
-            if (file.includes('/') || !isChangesetFile(file)) {
-              return null;
-            }
+          if (file.includes('/') || !isChangesetFile(file)) {
+            return null;
+          }
 
-            return file;
-          })
-          .filter(Boolean)
-      ),
-    ];
-  } catch (error) {
-    console.warn(
-      `Could not determine PR changesets from git diff (${error.message}); falling back to scanning ${changesetDir}`
-    );
-    return null;
-  }
+          return file;
+        })
+        .filter(Boolean)
+    ),
+  ];
 };
 
 try {

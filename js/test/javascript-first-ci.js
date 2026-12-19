@@ -10,6 +10,10 @@ import {
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { YAML } from 'bun';
+import {
+  checkGraph,
+  probeGraph,
+} from '../../scripts/check-dependency-graph.mjs';
 import { spawnSync } from 'node:child_process';
 import { checkJavaScriptFirst } from '../../scripts/check-javascript-first.mjs';
 import {
@@ -18,6 +22,7 @@ import {
   featureChangePaths,
 } from '../../scripts/check-feature-parity.mjs';
 
+const { Response } = globalThis;
 const root = resolve(import.meta.dirname, '../..');
 function workflows() {
   return Object.fromEntries(
@@ -63,6 +68,15 @@ describe('JavaScript first CI gate', () => {
     }
   });
 
+  it('installs the Intel terminal binaries without running package scripts', () => {
+    const steps = workflows()['js.yml'].jobs.test.steps;
+    const terminals = steps.find((step) => step.id === 'terminals');
+    assert.equal(
+      YAML.parse(terminals.with.condarc).skip_run_link_scripts,
+      true
+    );
+  });
+
   it('bounds Rust compilation and execution separately before the job deadline', () => {
     const job = workflows()['rust.yml'].jobs.test;
     const compile = job.steps.find((step) => step.run?.includes('--no-run'));
@@ -80,6 +94,21 @@ describe('JavaScript first CI gate', () => {
 
   it('compares the gated Rust findings against both main baselines', () => {
     const steps = workflows()['rust.yml'].jobs['rust-codeql'].steps;
+    const init = steps.find(
+      (step) => step.uses === 'github/codeql-action/init@v4'
+    );
+    assert.equal(init.with['build-mode'], 'none');
+    const config = YAML.parse(
+      readFileSync(resolve(root, init.with['config-file']), 'utf8')
+    );
+    const snapshots = config['paths-ignore'].filter((path) =>
+      path.endsWith('.rs')
+    );
+    assert.equal(snapshots.length, 3);
+    for (const path of snapshots) {
+      assert.match(path, /^docs\/case-studies\//);
+      assert.ok(readFileSync(resolve(root, path)).length);
+    }
     const analysis = steps.find(
       (step) => step.uses === 'github/codeql-action/analyze@v4'
     );
@@ -96,80 +125,104 @@ describe('JavaScript first CI gate', () => {
     assert.ok(steps.indexOf(analysis) < steps.indexOf(upload));
   });
 
-  it('runs the dependency graph probe on pull requests and main pushes', () => {
-    const dependencyReview =
-      workflows()['security.yml'].jobs['dependency-review'];
+  it('requires the graph probe on every Security run and reviews enabled PRs', () => {
+    const jobs = workflows()['security.yml'].jobs;
+    const job = jobs['dependency-review'];
+    assert.equal(job.if, undefined);
+    const probe = job.steps.find((step) => step.id === 'graph');
+    assert.equal(probe.run, 'bun scripts/check-dependency-graph.mjs');
+    assert.match(probe.env.COMPARE_BASE, /github.event.before \|\| github.sha/);
     assert.equal(
-      dependencyReview.if,
-      "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+      job.steps.at(-1).if,
+      "github.event_name == 'pull_request' && steps.graph.outputs.enabled == 'true'"
+    );
+    assert.match(
+      jobs['pipeline-status'].steps.at(-1).run,
+      /--required [^ ]*dependency-review/
     );
   });
 
-  it.skipIf(process.platform === 'win32')(
-    'explains a dependency graph skip on pull requests and a failure on main',
-    () => {
-      const dependencyReview =
-        workflows()['security.yml'].jobs['dependency-review'];
-      const probe = dependencyReview.steps.find((step) => step.id === 'graph');
-      assert.ok(probe, 'dependency review must check graph access');
-      const fakeApi = `gh() {
-      printf 'HTTP/2.0 %s\n' "$MOCK_HTTP_STATUS"
-      test "$MOCK_HTTP_STATUS" = 200
-    }`;
-      const directory = mkdtempSync(resolve(tmpdir(), 'start-graph-test-'));
-      const workflowOutput = resolve(directory, 'output');
-      try {
-        for (const [event, http, expectedStatus, output, message] of [
-          ['pull_request', '200', 0, 'enabled=true', ''],
-          ['push', '200', 0, 'enabled=true', ''],
-          [
-            'pull_request',
-            '403',
-            0,
-            'enabled=false',
-            '::notice::Skipping dependency review',
-          ],
-          [
-            'push',
-            '403',
-            1,
-            '',
-            '::error::GitHub denied dependency graph access',
-          ],
-          [
-            'pull_request',
-            '503',
-            1,
-            '',
-            '::error::Dependency graph API failed',
-          ],
-        ]) {
-          writeFileSync(workflowOutput, '');
-          const result = spawnSync('bash', ['-c', `${fakeApi}\n${probe.run}`], {
-            encoding: 'utf8',
-            env: {
-              ...process.env,
-              GITHUB_EVENT_NAME: event,
-              GITHUB_OUTPUT: workflowOutput,
-              GITHUB_REPOSITORY: 'owner/repo',
-              MOCK_HTTP_STATUS: http,
-            },
-          });
-          assert.equal(result.status, expectedStatus, result.output?.join(''));
-          assert.equal(readFileSync(workflowOutput, 'utf8').trim(), output);
-          assert.ok(result.stdout.includes(message), result.stdout);
-          if (http === '403') {
-            assert.match(
-              result.stdout,
-              /Enable Dependency graph under Settings > Advanced Security for owner\/repo using a repository administrator account, then re-run the Security workflow/
-            );
-          }
-        }
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
+  it('only skips a confirmed disabled graph on PRs and directs main to an administrator', async () => {
+    const directory = mkdtempSync(resolve(tmpdir(), 'start-graph-test-'));
+    const output = resolve(directory, 'output');
+    const env = {
+      GITHUB_OUTPUT: output,
+      GITHUB_REPOSITORY: 'owner/repo',
+      GITHUB_EVENT_NAME: 'pull_request',
+    };
+    const denied = (message) => () =>
+      Response.json({ message }, { status: 403 });
+    try {
+      const disabled = denied(
+        'Dependency graph is disabled for this repository.'
+      );
+      // Capture the workflow command so a simulated denial cannot annotate CI.
+      const notices = [];
+      await checkGraph(env, disabled, (message) => notices.push(message));
+      assert.equal(notices.length, 1);
+      assert.match(notices[0], /^::notice::Skipping dependency review/);
+      assert.match(notices[0], /Both lockfile audits still run/);
+      assert.equal(readFileSync(output, 'utf8'), 'enabled=false\n');
+      writeFileSync(output, '');
+      await assert.rejects(
+        checkGraph(env, denied('Resource not accessible by integration')),
+        /HTTP 403/
+      );
+      await assert.rejects(
+        checkGraph({ ...env, GITHUB_EVENT_NAME: 'push' }, disabled),
+        /administrator must enable Dependency graph/
+      );
+      assert.equal(readFileSync(output, 'utf8'), '');
+      await checkGraph(env, () => Response.json([]));
+      assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
-  );
+  });
+
+  it('retries transient graph failures and fails closed on inconclusive responses', async () => {
+    for (const request of [
+      () =>
+        Response.json({ message: 'API rate limit exceeded' }, { status: 403 }),
+      () => Response.json({}, { status: 429 }),
+      () =>
+        Response.json(
+          { message: 'Dependency graph is disabled' },
+          { status: 503 }
+        ),
+      () => new Response('bad gateway'),
+      () => Response.json([{}]),
+      () => {
+        throw new Error('reset');
+      },
+    ]) {
+      const waits = [];
+      await assert.rejects(
+        probeGraph(request, (ms) => waits.push(ms)),
+        /Dependency graph API failed/
+      );
+      assert.equal(waits.length, 2);
+    }
+    const replies = [
+      Response.json({}, { status: 429, headers: { 'retry-after': '7' } }),
+      Response.json([
+        {
+          change_type: 'added',
+          manifest: 'package.json',
+          ecosystem: 'npm',
+          name: 'test',
+          version: '1',
+        },
+      ]),
+    ];
+    assert.equal(
+      await probeGraph(
+        () => replies.shift(),
+        (ms) => assert.equal(ms, 7000)
+      ),
+      'enabled'
+    );
+  });
 
   for (const [name, mutate] of [
     [
@@ -339,6 +392,58 @@ describe('JavaScript first CI gate', () => {
     });
   }
 
+  it.skipIf(process.platform === 'win32')(
+    'rejects cancelled, missing and skipped link and workflow checks',
+    () => {
+      for (const name of ['links.yml', 'workflows.yml']) {
+        const gate = workflows()[name].jobs['pipeline-status'];
+        const run = (result) =>
+          spawnSync('bash', ['-c', gate.steps.at(-1).run], {
+            cwd: root,
+            env: {
+              ...process.env,
+              NEEDS_JSON: JSON.stringify(
+                Object.fromEntries(gate.needs.map((job) => [job, { result }]))
+              ),
+            },
+          }).status;
+        assert.equal(run('success'), 0);
+        for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+          assert.equal(run(result), 1);
+        }
+      }
+    }
+  );
+
+  it('requires Rust version and fragment evidence on PRs and a successful main build', () => {
+    const gate = workflows()['rust.yml'].jobs['pipeline-status'];
+    const run = (main, changed, version, changelog, build) => {
+      const needs = Object.fromEntries(
+        gate.needs.map((job) => [job, { result: 'success' }])
+      );
+      needs['detect-changes'].outputs = { 'any-rust-code-changed': changed };
+      needs['version-check'].result = version;
+      needs.changelog.result = changelog;
+      needs.build.result = build;
+      const args = gate.steps.at(-1).run.replaceAll("'", '').split(/\s+/);
+      return spawnSync(process.execPath, args.slice(1), {
+        cwd: root,
+        env: {
+          ...process.env,
+          IS_MAIN: String(main),
+          IS_PULL_REQUEST: String(!main),
+          NEEDS_JSON: JSON.stringify(needs),
+        },
+      }).status;
+    };
+    assert.equal(run(false, 'false', 'success', 'skipped', 'skipped'), 0);
+    assert.equal(run(false, 'true', 'success', 'skipped', 'skipped'), 1);
+    assert.equal(run(false, 'true', 'skipped', 'success', 'skipped'), 1);
+    assert.equal(run(false, undefined, 'success', 'success', 'skipped'), 1);
+    assert.equal(run(true, 'false', 'skipped', 'skipped', 'skipped'), 1);
+    assert.equal(run(true, 'false', 'skipped', 'skipped', 'success'), 0);
+  });
+
   it('opens the gate only after all required checks succeed', () => {
     const check = spawnSync(
       process.execPath,
@@ -386,6 +491,7 @@ describe('JavaScript first CI gate', () => {
           },
         }
       ).status;
+    assert.equal(required(undefined, 'success', 'skipped'), 1);
     assert.equal(required('true', 'success', 'success'), 0);
     assert.equal(required('false', 'success', 'skipped'), 0);
     assert.equal(required('true', 'success', 'skipped'), 1);
