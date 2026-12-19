@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.0.3] - 2026-12-19
+
+Keep live and unverified detached Docker tasks out of stale cleanup. Recover cgroup OOM evidence for the current and previous attempts in status and list output while preserving stop and Docker restart evidence.
+
 ## [1.0.2] - 2026-12-17
 
 Detect isolation tool versions directly even when the which utility is absent. Use the maintained sad-chrono fork for timestamps.
