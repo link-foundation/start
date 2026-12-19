@@ -221,6 +221,19 @@ it('finalizes and preserves Docker event attribution after the log is removed', 
     expect(enrichDetachedStatus(current).memoryExhausted).toBe(true);
     current.options.exitEvidence = { mainOom: false, daemonRestart: false };
     expect(enrichDetachedStatus(current).memoryExhausted).toBeUndefined();
+    current.cgroupMemory = { limitBytes: 1024, peakBytes: 1024, oomKills: 1 };
+    expect(enrichDetachedStatus(current).memoryExhausted).toBe(true);
+    fs.writeFileSync(logPath, evidence.DAEMON_RESTART_API);
+    const restarted = enrichDetachedStatus(current);
+    expect(restarted.memoryExhausted).toBeUndefined();
+    expect(restarted.exitReason).toBe('killed (docker daemon restart)');
+    expect(restarted.options.exitEvidence).toEqual({
+      mainOom: false,
+      daemonRestart: true,
+      daemonRestartSource: 'api',
+    });
+    fs.writeFileSync(logPath, evidence.DOCKER_OOM);
+    delete current.cgroupMemory;
     current.options.exitEvidence = stored;
     const message = buildAttachedDockerKeptMessage({
       containerName: 'task',

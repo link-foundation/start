@@ -47,17 +47,56 @@ pub fn enrich_detached_status(record: &ExecutionRecord) -> ExecutionRecord {
     }
     read_attempt_activity(&mut enriched);
     enriched.attempt_history = enrich_attempt_history(record);
-    let tail = crate::exit_evidence::record_tail(
-        &enriched,
-        read_attempt_log_tail(&enriched, FATAL_MARKER_TAIL_BYTES),
-    );
-    attach_exit_diagnostics(enriched, tail.as_deref())
+    let tail = read_attempt_log_tail(&enriched, FATAL_MARKER_TAIL_BYTES);
+    attach_exit_diagnostics(enriched, tail)
 }
 
-fn attach_exit_diagnostics(mut enriched: ExecutionRecord, tail: Option<&str>) -> ExecutionRecord {
+/// Recover a missed exit-time delta on the displayed attempt only. Read the
+/// actual log before record_tail appends the stored evidence marker.
+fn reconcile_exit_evidence(record: &mut ExecutionRecord, tail: Option<&str>) {
+    let Some(sample) = record.cgroup_memory else {
+        return;
+    };
+    let stored = record.options.get("exitEvidence");
+    if record.exit_code != Some(137)
+        || record.oom_killed != Some(true)
+        || sample.oom_kills.unwrap_or_default() == 0
+        || stored.is_some_and(|e| e["daemonRestart"] == true || e["mainOom"] == true)
+    {
+        return;
+    }
+    let restart = crate::exit_evidence::from_log(tail).1;
+    let stopped = record
+        .options
+        .get("stopRequestedAt")
+        .and_then(Value::as_str)
+        .is_some_and(|at| !at.is_empty());
+    let below_limit = matches!((sample.limit_bytes, sample.peak_bytes),
+        (Some(limit), Some(peak)) if peak > 0 && peak < limit);
+    if !restart && (stopped || below_limit) {
+        return;
+    }
+    let mut evidence = stored
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    evidence.insert("mainOom".into(), Value::Bool(!restart));
+    evidence.insert("daemonRestart".into(), Value::Bool(restart));
+    if let Some(source) = crate::exit_evidence::daemon_restart_source(tail) {
+        evidence.insert("daemonRestartSource".into(), source.into());
+    }
+    record
+        .options
+        .insert("exitEvidence".into(), Value::Object(evidence));
+}
+
+fn attach_exit_diagnostics(mut enriched: ExecutionRecord, tail: Option<String>) -> ExecutionRecord {
     if !enriched.status.is_terminal() {
         return enriched;
     }
+    reconcile_exit_evidence(&mut enriched, tail.as_deref());
+    let tail = crate::exit_evidence::record_tail(&enriched, tail);
+    let tail = tail.as_deref();
     // A record finalized before #180 may carry the cgroup OOM reason for an
     // ordinary exit (the sticky flag was blamed for exit 0/1): re-derive it.
     if let Some(reason) = resolve_record_exit_reason(&enriched, tail) {
@@ -140,9 +179,11 @@ fn enrich_attempt_history(record: &ExecutionRecord) -> Vec<Value> {
                         end,
                     )
                 });
-            let tail = crate::exit_evidence::record_tail(&historical, tail);
-            let enriched = attach_exit_diagnostics(historical, tail.as_deref()).to_json();
+            let enriched = attach_exit_diagnostics(historical, tail).to_json();
             let mut output = attempt.clone();
+            if let Some(evidence) = enriched["options"].get("exitEvidence") {
+                output["exitEvidence"] = evidence.clone();
+            }
             for key in ["exitReason", "memoryExhausted", "memoryExhaustedReason"] {
                 if let Some(object) = output.as_object_mut() {
                     object.remove(key);
