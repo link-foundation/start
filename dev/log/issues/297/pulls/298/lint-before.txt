@@ -1,0 +1,23 @@
+$ bun run lint && bun run lint:scripts && bun run format:check && bun run format:check:scripts && bun run check:file-size
+$ bunx --bun --no-install eslint . --max-warnings 0
+$ cd .. && bunx --bun --no-install eslint . --max-warnings 0
+
+/tmp/gh-issue-solver-1797704860399/scripts/check-dependency-graph.mjs
+  50:49  error  Expected { after 'if' condition  curly
+  61:55  error  Expected { after 'if' condition  curly
+  67:62  error  Expected { after 'if' condition  curly
+  72:9   error  Expected { after 'if' condition  curly
+  74:22  error  Expected { after 'if' condition  curly
+  99:51  error  Expected { after 'if' condition  curly
+
+/tmp/gh-issue-solver-1797704860399/scripts/check-stage-status.mjs
+  11:13  error  Expected { after 'if' condition  curly
+  16:15  error  Expected { after 'if' condition  curly
+  19:29  error  Expected { after 'if' condition  curly
+  20:35  error  Expected { after 'if' condition  curly
+
+✖ 10 problems (10 errors, 0 warnings)
+  10 errors and 0 warnings potentially fixable with the `--fix` option.
+
+error: script "lint:scripts" exited with code 1
+error: script "check" exited with code 1

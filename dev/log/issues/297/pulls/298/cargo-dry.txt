@@ -1,0 +1,8 @@
+    Updating crates.io index
+     Locking 5 packages to highest compatible versions
+    Updating block-buffer v0.12.2 -> v0.12.3
+    Updating cc v1.14.0 -> v1.15.0
+    Updating openssl v0.10.82 -> v0.10.83
+    Updating openssl-sys v0.9.118 -> v0.9.119
+    Updating smallvec v1.16.6 -> v1.16.7
+warning: not updating lockfile due to dry run

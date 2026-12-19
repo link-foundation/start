@@ -1,0 +1,16 @@
+ad2664ed711fbdbbb777242bd347ea339188bafc
+The dependency graph is enabled.
+exit 0
+enabled=true
+state=enabled
+73cf342af3746784fd4605865765c9b97d1e9574
+Dependency graph probe 1/1 was inconclusive (unexpected API response).
+::error::Dependency graph availability is unknown after retries. Check GitHub API connectivity, permissions and rate limits. Set DEPENDENCY_GRAPH_DEBUG=1 to see raw responses.
+exit 1
+state=unknown
+enabled=false
+d22a817e26884b15314a2244057d44caa358c09f
+Dependency graph is enabled.
+exit 0
+enabled=true
+state=enabled

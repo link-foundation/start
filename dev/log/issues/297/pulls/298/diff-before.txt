@@ -1,0 +1,43 @@
+bun test v1.4.5 (a7733435c)
+
+js/test/change-detection.mjs:
+28 |     const head=commit('notes.md');
+29 |     const pr=run('pull_request',base,head);
+30 |     assert.equal(pr.status,0,pr.stderr);
+31 |     assert.match(pr.stdout,/any-js-code-changed=false/);
+32 |     assert.match(pr.stdout,/any-rust-code-changed=true/);
+33 |     assert.match(run('push',start,head).stdout,/any-rust-code-changed=true/);
+                ^
+AssertionError: The input did not match the regular expression /any-rust-code-changed=true/. Input:
+
+'Detecting file changes for CI/CD...\n' +
+  '\n' +
+  'Comparing HEAD^ to HEAD\n' +
+  'Changed files:\n' +
+  '  notes.md\n' +
+  '\n' +
+  'rs-changed=false\n' +
+  'toml-changed=false\n' +
+  'js-changed=false\n' +
+  'mjs-changed=false\n' +
+  'package-changed=false\n' +
+  'docs-changed=true\n' +
+  'workflow-changed=false\n' +
+  '\n' +
+  'Files considered as code changes:\n' +
+  '  (none)\n' +
+  '\n' +
+  'any-rust-code-changed=false\n' +
+  'any-js-code-changed=false\n' +
+  'any-code-changed=false\n' +
+  '\n' +
+  'Change detection completed.\n'
+
+      at internalMatch (node:assert:514:55)
+      at match (node:assert:518:16)
+      at <anonymous> (/tmp/gh-issue-solver-1797704860399/js/test/change-detection.mjs:33:12)
+(fail) compares the PR from its merge base and a push across all commits [60.70ms]
+
+ 0 pass
+ 1 fail
+Ran 1 test across 1 file. [66.00ms]
