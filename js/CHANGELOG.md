@@ -1,5 +1,11 @@
 # start-command
 
+## 1.0.4
+
+### Patch Changes
+
+- 9c5d797: Improve CI dependency review, change detection and stage checks.
+
 ## 1.0.3
 
 ### Patch Changes
