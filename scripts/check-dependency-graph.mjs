@@ -47,7 +47,9 @@ export async function probeGraph(request, wait = sleep, debug = false) {
           })
         );
       }
-      if (status === 200 && isComparison(body)) return 'enabled';
+      if (status === 200 && isComparison(body)) {
+        return 'enabled';
+      }
       if (limited) {
         reason = `HTTP ${status} rate limit`;
         const reset =
@@ -58,20 +60,27 @@ export async function probeGraph(request, wait = sleep, debug = false) {
           headers.get('x-ratelimit-remaining') === '0' ? reset : 0
         );
         // Do not retry early or exhaust the job waiting for a long reset.
-        if (!Number.isFinite(delay) || delay > 60000) break;
+        if (!Number.isFinite(delay) || delay > 60000) {
+          break;
+        }
       } else if (status === 403 && disabled.test(message.trim())) {
         return 'disabled';
       } else {
         reason =
           status === 200 ? 'invalid comparison response' : `HTTP ${status}`;
-        if (status >= 400 && status < 500 && status !== 408) break;
+        if (status >= 400 && status < 500 && status !== 408) {
+          break;
+        }
       }
     } catch (error) {
       reason = 'network failure';
-      if (debug)
+      if (debug) {
         console.log('Graph request failed', attempt, error.name, error.code);
+      }
     }
-    if (attempt < 3) await wait(delay);
+    if (attempt < 3) {
+      await wait(delay);
+    }
   }
   throw new Error(
     `Dependency graph API failed (${reason}). Check token contents:read permission, repository access and rate limits. Enable Actions debug logging for probe details.`
@@ -96,7 +105,9 @@ export async function checkGraph(
   );
   if (state === 'disabled') {
     const help = `A repository administrator must enable Dependency graph under Settings > Advanced Security for ${env.GITHUB_REPOSITORY}, then re-run Security.`;
-    if (env.GITHUB_EVENT_NAME !== 'pull_request') throw new Error(help);
+    if (env.GITHUB_EVENT_NAME !== 'pull_request') {
+      throw new Error(help);
+    }
     console.log(
       `::notice::Skipping dependency review because the graph is disabled. ${help} Both lockfile audits still run.`
     );

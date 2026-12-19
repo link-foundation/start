@@ -424,12 +424,9 @@ fn security_workflow_scans_code_dependencies_and_secrets() {
         .find(|job| job.name == "dependency-review")
         .expect("security.yml has no dependency-review job");
     assert!(job_key(&dependency_review.body, "if").is_none());
-    assert!(dependency_review
-        .body
-        .contains("bun scripts/check-dependency-graph.mjs"));
-    assert!(dependency_review
-        .body
-        .contains("steps.graph.outputs.enabled == 'true'"));
+    let body = &dependency_review.body;
+    assert!(body.contains("bun scripts/check-dependency-graph.mjs"));
+    assert!(body.contains("steps.graph.outputs.enabled == 'true'"));
     assert!(security.contains("--required npm-audit,codeql,secrets-scan,dependency-review"));
     assert!(security.contains("secretlint"), "no secret scanning");
     for language in ["javascript-typescript", "actions"] {

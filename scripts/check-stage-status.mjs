@@ -8,16 +8,23 @@ const option = (name) => {
 const errors = [];
 const isMain = process.env.IS_MAIN === 'true';
 const requiredOptions = [option('--required')];
-if (isMain) requiredOptions.push(option('--required-on-main'));
+if (isMain) {
+  requiredOptions.push(option('--required-on-main'));
+}
 if (process.env.IS_PULL_REQUEST === 'true') {
   requiredOptions.push(option('--required-on-pr'));
   for (const language of ['js', 'rust']) {
     const job = option(`--required-on-${language}-change`);
-    if (!job) continue;
+    if (!job) {
+      continue;
+    }
     const key = `any-${language}-code-changed`;
     const changed = needs['detect-changes']?.outputs?.[key];
-    if (changed === 'true') requiredOptions.push(job);
-    else if (changed !== 'false') errors.push(`invalid or missing ${key}`);
+    if (changed === 'true') {
+      requiredOptions.push(job);
+    } else if (changed !== 'false') {
+      errors.push(`invalid or missing ${key}`);
+    }
   }
 }
 const required = requiredOptions
