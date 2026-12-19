@@ -43,3 +43,9 @@ All three workflows passed at 75d7af1 (runs 50525679466, 50525679522 and 5052567
 - Lines 25259–25262 identify four Rust files without manifests. Keep the three historical copies intact and list their exact paths under [CodeQL exclusions for analysis without a build](https://docs.github.com/en/code-security/code-scanning/creating-an-advanced-setup-for-code-scanning/customizing-your-advanced-setup-for-code-scanning#specifying-directories-to-scan). Give the remaining PTY reproduction a non-publishable manifest using the same command-stream dependency as Start. Offline Cargo metadata confirmed the binary path. This keeps the experiment and every project Rust file in scope.
 
 The two configuration tests failed against the earlier workflows (invariants-before.txt.gz). The updated focused run passed 156 tests (focused-after.txt). The release conflict fixtures, unavailable Docker network and exit-code checks intentionally exercise failure paths.
+
+## Verification and integration with main
+
+At 72c4dc8, runs 50529080350, 50529081238 and 50529080380 passed. The coordinator logged the Intel package policy at 11308 and the working binaries at 11451–11452. Rust CodeQL found 180 inputs and both manifests at 26733–26736. The simulated notices, installer warning and missing-manifest diagnostics were absent. All 37 applicable checks passed.
+
+During review, [PR 299](https://github.com/link-foundation/start/pull/299) merged the same three lockfile refreshes and Cargo audit installer pin into main. The release bumps belong to main. Preserve those commits, keep both CI change fragments for the next release and verify the combined branch again.
