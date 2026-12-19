@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.0.5] - 2026-12-19
+
+Manual patch release.
+
 ## [1.0.4] - 2026-12-19
 
 Require applicable Rust checks before reporting CI success and improve Rust analysis coverage.
