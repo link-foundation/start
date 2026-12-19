@@ -217,19 +217,29 @@ mod write_log_file_tests {
 
     #[test]
     fn should_return_false_for_invalid_path() {
-        let blocking_file = std::env::temp_dir().join(format!(
-            "test_isolation_log_blocking_parent_{}",
-            std::process::id()
-        ));
-        std::fs::write(&blocking_file, "not a directory").expect("should create blocking file");
+        // Capture the expected diagnostic even when CI runs with --nocapture.
+        const PROBE: &str = "START_TEST_INVALID_LOG_PATH";
+        if let Some(path) = std::env::var_os(PROBE) {
+            assert!(!write_log_file(&PathBuf::from(path), "content"));
+            return;
+        }
 
-        let invalid_path = blocking_file.join("nested").join("test.log");
-        let result = write_log_file(&invalid_path, "content");
-        let _ = std::fs::remove_file(&blocking_file);
-
+        let blocking_file = tempfile::NamedTempFile::new().unwrap();
+        let invalid_path = blocking_file.path().join("nested").join("test.log");
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "write_log_file_tests::should_return_false_for_invalid_path",
+                "--nocapture",
+            ])
+            .env(PROBE, invalid_path)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
         assert!(
-            !result,
-            "Expected write_log_file to return false for invalid path"
+            stderr.contains("Warning: Could not create log directory"),
+            "{stderr}"
         );
     }
 
