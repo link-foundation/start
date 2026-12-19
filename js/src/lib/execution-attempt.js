@@ -179,6 +179,9 @@ function enrichAttemptHistory(record, enrich, bytes) {
       },
     };
     const output = enrich(input, tail);
+    if (output.options?.exitEvidence) {
+      output.exitEvidence = output.options.exitEvidence;
+    }
     delete output.options;
     return output;
   });

@@ -31,6 +31,7 @@ shift
 [ "$1" = --type ] && shift 2
 fmt=$2
 shift 2
+grep -q '^.State.Status unavailable$' "$FAKE_DIR/container" && exit 1
 status=0
 for target in "$@"; do
   if [ ! -s "$FAKE_DIR/container" ] || ! grep -q "^.Name /$target\$" "$FAKE_DIR/container"; then
@@ -201,6 +202,36 @@ exit $status
         let status = status_json(&store, "paused");
         assert_eq!(status["paused"], json!(true));
         assert_eq!(saved_options(&store)["paused"], json!(true));
+    }
+
+    #[test]
+    fn cleanup_requires_a_terminal_docker_state_before_checking_pid_or_age() {
+        let (_dir, store) = make_store();
+        let mut record = make_record(&[]);
+        record.start_time = "2000-01-01T00:00:00Z".into();
+        store.save(&record).unwrap();
+        let cleanup = |dry_run| {
+            store.cleanup_stale(CleanupOptions {
+                dry_run,
+                ..Default::default()
+            })
+        };
+        for state in ["running", "restarting", "unavailable"] {
+            with_docker(state, || {
+                assert!(cleanup(true).records.is_empty());
+                assert_eq!(cleanup(false).cleaned, 0);
+            });
+        }
+        record.options.remove("sessionName");
+        store.save(&record).unwrap();
+        assert_eq!(with_docker("removed", || cleanup(false)).cleaned, 0);
+        record.options.insert("containerId".into(), json!(NAME));
+        store.save(&record).unwrap();
+        assert_eq!(with_docker("running", || cleanup(false)).cleaned, 0);
+        assert_eq!(with_docker("exited", || cleanup(true)).cleaned, 1);
+        assert_eq!(store.get(UUID).unwrap().status, ExecutionStatus::Executing);
+        assert_eq!(with_docker("dead", || cleanup(false)).cleaned, 1);
+        assert_eq!(store.get(UUID).unwrap().status, ExecutionStatus::Executed);
     }
 
     #[test]
