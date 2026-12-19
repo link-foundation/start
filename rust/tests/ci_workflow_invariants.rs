@@ -250,7 +250,7 @@ fn read_only_checks_protect_main_and_the_gated_rust_stage() {
                 continue;
             };
             assert!(
-                group.starts_with("check-"),
+                group.starts_with("check-") && group.contains("github.run_id"),
                 "{name}: check \"{}\" must use a check-* group, got {group}",
                 job.name
             );
@@ -261,7 +261,7 @@ fn read_only_checks_protect_main_and_the_gated_rust_stage() {
                     {
                         "false"
                     } else {
-                        "${{ github.ref != 'refs/heads/main' }}"
+                        "${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}"
                     }
                 ),
                 "{name}: checks must preserve main and the gated Rust stage: {}",

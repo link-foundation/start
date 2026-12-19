@@ -363,6 +363,58 @@ describe('JavaScript first CI gate', () => {
     });
   }
 
+  it.skipIf(process.platform === 'win32')(
+    'rejects cancelled, missing and skipped link and workflow checks',
+    () => {
+      for (const name of ['links.yml', 'workflows.yml']) {
+        const gate = workflows()[name].jobs['pipeline-status'];
+        const run = (result) =>
+          spawnSync('bash', ['-c', gate.steps.at(-1).run], {
+            cwd: root,
+            env: {
+              ...process.env,
+              NEEDS_JSON: JSON.stringify(
+                Object.fromEntries(gate.needs.map((job) => [job, { result }]))
+              ),
+            },
+          }).status;
+        assert.equal(run('success'), 0);
+        for (const result of ['failure', 'cancelled', 'skipped', undefined]) {
+          assert.equal(run(result), 1);
+        }
+      }
+    }
+  );
+
+  it('requires Rust version and fragment evidence on PRs and a successful main build', () => {
+    const gate = workflows()['rust.yml'].jobs['pipeline-status'];
+    const run = (main, changed, version, changelog, build) => {
+      const needs = Object.fromEntries(
+        gate.needs.map((job) => [job, { result: 'success' }])
+      );
+      needs['detect-changes'].outputs = { 'any-rust-code-changed': changed };
+      needs['version-check'].result = version;
+      needs.changelog.result = changelog;
+      needs.build.result = build;
+      const args = gate.steps.at(-1).run.replaceAll("'", '').split(/\s+/);
+      return spawnSync(process.execPath, args.slice(1), {
+        cwd: root,
+        env: {
+          ...process.env,
+          IS_MAIN: String(main),
+          IS_PULL_REQUEST: String(!main),
+          NEEDS_JSON: JSON.stringify(needs),
+        },
+      }).status;
+    };
+    assert.equal(run(false, 'false', 'success', 'skipped', 'skipped'), 0);
+    assert.equal(run(false, 'true', 'success', 'skipped', 'skipped'), 1);
+    assert.equal(run(false, 'true', 'skipped', 'success', 'skipped'), 1);
+    assert.equal(run(false, undefined, 'success', 'success', 'skipped'), 1);
+    assert.equal(run(true, 'false', 'skipped', 'skipped', 'skipped'), 1);
+    assert.equal(run(true, 'false', 'skipped', 'skipped', 'success'), 0);
+  });
+
   it('opens the gate only after all required checks succeed', () => {
     const check = spawnSync(
       process.execPath,
@@ -410,6 +462,7 @@ describe('JavaScript first CI gate', () => {
           },
         }
       ).status;
+    assert.equal(required(undefined, 'success', 'skipped'), 1);
     assert.equal(required('true', 'success', 'success'), 0);
     assert.equal(required('false', 'success', 'skipped'), 0);
     assert.equal(required('true', 'success', 'skipped'), 1);

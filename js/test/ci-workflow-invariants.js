@@ -262,7 +262,7 @@ describe('CI workflow invariants', () => {
           );
         } else {
           assert.ok(
-            group.startsWith('check-'),
+            group.startsWith('check-') && group.includes('github.run_id'),
             `${name}: check "${job.name}" must use a check-* group, got ${group}`
           );
           assert.strictEqual(
@@ -271,7 +271,7 @@ describe('CI workflow invariants', () => {
               job.name === 'rust-stage' ||
               job.name === 'rust-main'
               ? 'false'
-              : "${{ github.ref != 'refs/heads/main' }}",
+              : "${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}",
             `${name}: checks must preserve main and the gated Rust stage`
           );
         }
