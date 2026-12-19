@@ -10,6 +10,10 @@ import {
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { YAML } from 'bun';
+import {
+  checkGraph,
+  probeGraph,
+} from '../../scripts/check-dependency-graph.mjs';
 import { spawnSync } from 'node:child_process';
 import { checkJavaScriptFirst } from '../../scripts/check-javascript-first.mjs';
 import {
@@ -18,6 +22,7 @@ import {
   featureChangePaths,
 } from '../../scripts/check-feature-parity.mjs';
 
+const { Response } = globalThis;
 const root = resolve(import.meta.dirname, '../..');
 function workflows() {
   return Object.fromEntries(
@@ -96,80 +101,99 @@ describe('JavaScript first CI gate', () => {
     assert.ok(steps.indexOf(analysis) < steps.indexOf(upload));
   });
 
-  it('runs the dependency graph probe on pull requests and main pushes', () => {
-    const dependencyReview =
-      workflows()['security.yml'].jobs['dependency-review'];
+  it('requires the graph probe on every Security run and reviews enabled PRs', () => {
+    const jobs = workflows()['security.yml'].jobs;
+    const job = jobs['dependency-review'];
+    assert.equal(job.if, undefined);
+    const probe = job.steps.find((step) => step.id === 'graph');
+    assert.equal(probe.run, 'bun scripts/check-dependency-graph.mjs');
+    assert.match(probe.env.COMPARE_BASE, /github.event.before \|\| github.sha/);
     assert.equal(
-      dependencyReview.if,
-      "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
+      job.steps.at(-1).if,
+      "github.event_name == 'pull_request' && steps.graph.outputs.enabled == 'true'"
+    );
+    assert.match(
+      jobs['pipeline-status'].steps.at(-1).run,
+      /--required [^ ]*dependency-review/
     );
   });
 
-  it.skipIf(process.platform === 'win32')(
-    'explains a dependency graph skip on pull requests and a failure on main',
-    () => {
-      const dependencyReview =
-        workflows()['security.yml'].jobs['dependency-review'];
-      const probe = dependencyReview.steps.find((step) => step.id === 'graph');
-      assert.ok(probe, 'dependency review must check graph access');
-      const fakeApi = `gh() {
-      printf 'HTTP/2.0 %s\n' "$MOCK_HTTP_STATUS"
-      test "$MOCK_HTTP_STATUS" = 200
-    }`;
-      const directory = mkdtempSync(resolve(tmpdir(), 'start-graph-test-'));
-      const workflowOutput = resolve(directory, 'output');
-      try {
-        for (const [event, http, expectedStatus, output, message] of [
-          ['pull_request', '200', 0, 'enabled=true', ''],
-          ['push', '200', 0, 'enabled=true', ''],
-          [
-            'pull_request',
-            '403',
-            0,
-            'enabled=false',
-            '::notice::Skipping dependency review',
-          ],
-          [
-            'push',
-            '403',
-            1,
-            '',
-            '::error::GitHub denied dependency graph access',
-          ],
-          [
-            'pull_request',
-            '503',
-            1,
-            '',
-            '::error::Dependency graph API failed',
-          ],
-        ]) {
-          writeFileSync(workflowOutput, '');
-          const result = spawnSync('bash', ['-c', `${fakeApi}\n${probe.run}`], {
-            encoding: 'utf8',
-            env: {
-              ...process.env,
-              GITHUB_EVENT_NAME: event,
-              GITHUB_OUTPUT: workflowOutput,
-              GITHUB_REPOSITORY: 'owner/repo',
-              MOCK_HTTP_STATUS: http,
-            },
-          });
-          assert.equal(result.status, expectedStatus, result.output?.join(''));
-          assert.equal(readFileSync(workflowOutput, 'utf8').trim(), output);
-          assert.ok(result.stdout.includes(message), result.stdout);
-          if (http === '403') {
-            assert.match(
-              result.stdout,
-              /Enable Dependency graph under Settings > Advanced Security for owner\/repo using a repository administrator account, then re-run the Security workflow/
-            );
-          }
-        }
-      } finally {
-        rmSync(directory, { recursive: true, force: true });
-      }
+  it('only skips a confirmed disabled graph on PRs and directs main to an administrator', async () => {
+    const directory = mkdtempSync(resolve(tmpdir(), 'start-graph-test-'));
+    const output = resolve(directory, 'output');
+    const env = {
+      GITHUB_OUTPUT: output,
+      GITHUB_REPOSITORY: 'owner/repo',
+      GITHUB_EVENT_NAME: 'pull_request',
+    };
+    const denied = (message) => () =>
+      Response.json({ message }, { status: 403 });
+    try {
+      const disabled = denied(
+        'Dependency graph is disabled for this repository.'
+      );
+      await checkGraph(env, disabled);
+      assert.equal(readFileSync(output, 'utf8'), 'enabled=false\n');
+      writeFileSync(output, '');
+      await assert.rejects(
+        checkGraph(env, denied('Resource not accessible by integration')),
+        /HTTP 403/
+      );
+      await assert.rejects(
+        checkGraph({ ...env, GITHUB_EVENT_NAME: 'push' }, disabled),
+        /administrator must enable Dependency graph/
+      );
+      assert.equal(readFileSync(output, 'utf8'), '');
+      await checkGraph(env, () => Response.json([]));
+      assert.equal(readFileSync(output, 'utf8'), 'enabled=true\n');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
-  );
+  });
+
+  it('retries transient graph failures and fails closed on inconclusive responses', async () => {
+    for (const request of [
+      () =>
+        Response.json({ message: 'API rate limit exceeded' }, { status: 403 }),
+      () => Response.json({}, { status: 429 }),
+      () =>
+        Response.json(
+          { message: 'Dependency graph is disabled' },
+          { status: 503 }
+        ),
+      () => new Response('bad gateway'),
+      () => Response.json([{}]),
+      () => {
+        throw new Error('reset');
+      },
+    ]) {
+      const waits = [];
+      await assert.rejects(
+        probeGraph(request, (ms) => waits.push(ms)),
+        /Dependency graph API failed/
+      );
+      assert.equal(waits.length, 2);
+    }
+    const replies = [
+      Response.json({}, { status: 429, headers: { 'retry-after': '7' } }),
+      Response.json([
+        {
+          change_type: 'added',
+          manifest: 'package.json',
+          ecosystem: 'npm',
+          name: 'test',
+          version: '1',
+        },
+      ]),
+    ];
+    assert.equal(
+      await probeGraph(
+        () => replies.shift(),
+        (ms) => assert.equal(ms, 7000)
+      ),
+      'enabled'
+    );
+  });
 
   for (const [name, mutate] of [
     [
