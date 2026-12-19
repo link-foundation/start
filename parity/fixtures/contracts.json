@@ -1696,7 +1696,7 @@
         "uuid": "123e4567-e89b-42d3-a456-426614174000",
         "pid": 12345,
         "status": "executed",
-        "exitCode": 0,
+        "exitCode": 137,
         "command": "echo hello",
         "logPath": "/nonexistent/start-209.log",
         "startTime": "2026-10-10T00:00:00Z",
@@ -1704,7 +1704,12 @@
         "workingDirectory": "/workspace",
         "shell": "/bin/sh",
         "platform": "linux",
-        "options": {},
+        "options": {
+          "exitEvidence": {
+            "mainOom": false,
+            "daemonRestart": false
+          }
+        },
         "attemptHistory": [
           {
             "number": 1,
@@ -1724,7 +1729,13 @@
             "oomKilled": true,
             "exitReason": "memory-exhaustion (cgroup-oom-killer)",
             "memoryExhausted": true,
-            "memoryExhaustedReason": "Docker reported State.OOMKilled=true"
+            "memoryExhaustedReason": "Docker reported State.OOMKilled=true",
+            "cgroupMemory": {
+              "limitBytes": 1024,
+              "peakBytes": 1024,
+              "oomEvents": 2,
+              "oomKills": 1
+            }
           },
           {
             "number": 3,
@@ -1734,6 +1745,12 @@
             "exitEvidence": {
               "mainOom": false,
               "daemonRestart": true
+            },
+            "cgroupMemory": {
+              "limitBytes": 1024,
+              "peakBytes": 1024,
+              "oomEvents": 2,
+              "oomKills": 1
             }
           },
           {
@@ -1743,9 +1760,58 @@
             "oomKilled": true,
             "endTime": "2026-12-09T18:00:25.123Z",
             "endTimeSource": "docker-finished-at",
-            "stopRequestedAt": "2026-12-09T18:00:14.870Z"
+            "stopRequestedAt": "2026-12-09T18:00:14.870Z",
+            "cgroupMemory": {
+              "limitBytes": 1024,
+              "peakBytes": 1024,
+              "oomEvents": 2,
+              "oomKills": 1
+            }
+          },
+          {
+            "number": 5,
+            "status": "timed_out",
+            "exitCode": 137,
+            "oomKilled": true,
+            "cgroupMemory": {
+              "limitBytes": 1024,
+              "peakBytes": 1025,
+              "oomEvents": 2,
+              "oomKills": 1
+            }
+          },
+          {
+            "number": 6,
+            "status": "executed",
+            "exitCode": 137,
+            "oomKilled": true,
+            "cgroupMemory": {
+              "limitBytes": 1024,
+              "peakBytes": 1024,
+              "oomEvents": 2,
+              "oomKills": 0
+            }
+          },
+          {
+            "number": 7,
+            "status": "executed",
+            "exitCode": 137,
+            "oomKilled": true,
+            "cgroupMemory": {
+              "limitBytes": 1024,
+              "peakBytes": 900,
+              "oomEvents": 2,
+              "oomKills": 1
+            }
           }
-        ]
+        ],
+        "oomKilled": true,
+        "cgroupMemory": {
+          "limitBytes": 1024,
+          "peakBytes": 1024,
+          "oomEvents": 2,
+          "oomKills": 1
+        }
       },
       "attemptHistory": [
         {
@@ -1765,7 +1831,13 @@
           "number": 2,
           "status": "executed",
           "exitCode": 1,
-          "oomKilled": true
+          "oomKilled": true,
+          "cgroupMemory": {
+            "limitBytes": 1024,
+            "peakBytes": 1024,
+            "oomEvents": 2,
+            "oomKills": 1
+          }
         },
         {
           "number": 3,
@@ -1776,7 +1848,13 @@
             "mainOom": false,
             "daemonRestart": true
           },
-          "exitReason": "killed (docker daemon restart)"
+          "exitReason": "killed (docker daemon restart)",
+          "cgroupMemory": {
+            "limitBytes": 1024,
+            "peakBytes": 1024,
+            "oomEvents": 2,
+            "oomKills": 1
+          }
         },
         {
           "number": 4,
@@ -1786,9 +1864,65 @@
           "endTime": "2026-12-09T18:00:25.123Z",
           "endTimeSource": "docker-finished-at",
           "stopRequestedAt": "2026-12-09T18:00:14.870Z",
-          "exitReason": "stopped by request (SIGKILL)"
+          "exitReason": "stopped by request (SIGKILL)",
+          "cgroupMemory": {
+            "limitBytes": 1024,
+            "peakBytes": 1024,
+            "oomEvents": 2,
+            "oomKills": 1
+          }
+        },
+        {
+          "number": 5,
+          "status": "timed_out",
+          "exitCode": 137,
+          "oomKilled": true,
+          "cgroupMemory": {
+            "limitBytes": 1024,
+            "peakBytes": 1025,
+            "oomEvents": 2,
+            "oomKills": 1
+          },
+          "exitEvidence": {
+            "mainOom": true,
+            "daemonRestart": false
+          },
+          "exitReason": "memory-exhaustion (cgroup-oom-killer)",
+          "memoryExhausted": true,
+          "memoryExhaustedReason": "Docker reported State.OOMKilled=true"
+        },
+        {
+          "number": 6,
+          "status": "executed",
+          "exitCode": 137,
+          "oomKilled": true,
+          "cgroupMemory": {
+            "limitBytes": 1024,
+            "peakBytes": 1024,
+            "oomEvents": 2,
+            "oomKills": 0
+          },
+          "exitReason": "signal (SIGKILL; cause unknown)"
+        },
+        {
+          "number": 7,
+          "status": "executed",
+          "exitCode": 137,
+          "oomKilled": true,
+          "cgroupMemory": {
+            "limitBytes": 1024,
+            "peakBytes": 900,
+            "oomEvents": 2,
+            "oomKills": 1
+          },
+          "exitReason": "signal (SIGKILL; cause unknown)"
         }
-      ]
+      ],
+      "exitEvidence": {
+        "mainOom": true,
+        "daemonRestart": false
+      },
+      "exitReason": "memory-exhaustion (cgroup-oom-killer)"
     }
   ],
   "docker-oom-event": [

@@ -197,6 +197,25 @@ fn is_marked_removed(record: &ExecutionRecord) -> bool {
     record.container_state.as_deref() == Some(docker_state::REMOVED)
 }
 
+/// The detached task can outlive its launcher. Only a confirmed terminal
+/// container state permits PID- or age-based cleanup.
+pub(crate) fn allows_stale_cleanup(record: &ExecutionRecord) -> bool {
+    if !is_detached_docker(record) {
+        return true;
+    }
+    let Some(target) = option_str(&record.options, "sessionName")
+        .or_else(|| option_str(&record.options, "containerId"))
+    else {
+        return false;
+    };
+    matches!(
+        inspect_pause_state(target, &SystemCommandRunner)
+            .state
+            .as_str(),
+        docker_state::EXITED | "dead" | docker_state::REMOVED
+    )
+}
+
 /// Whether a record is a detached Docker execution that Docker confirms is
 /// paused right now. A stale `options.paused` alone never counts.
 pub fn is_confirmed_paused<R: CommandRunner + ?Sized>(

@@ -37,7 +37,7 @@ import * as codec from 'lino-objects-codec';
 import { envNames } from './docker-runtime-args.js';
 import { hasActiveLaunch } from './launch-owner.js';
 import { findRecord } from './execution-identity.js';
-import { isConfirmedPaused } from './execution-pause.js';
+import { allowsStaleCleanup } from './execution-pause.js';
 
 // Synchronous wrapper using Bun's native ESM support
 function encodeSync(data) {
@@ -679,8 +679,7 @@ class ExecutionStore {
     const staleRecords = [];
 
     for (const record of executingRecords) {
-      if (hasActiveLaunch(record) || isConfirmedPaused(record)) {
-        // A paused container is alive, just frozen (issue #263).
+      if (hasActiveLaunch(record) || !allowsStaleCleanup(record)) {
         continue;
       }
       let isStale = false;
@@ -739,8 +738,11 @@ class ExecutionStore {
             current.pid !== stale.pid ||
             current.startTime !== stale.startTime ||
             current.attempt?.number !== stale.attempt?.number ||
+            current.options?.sessionName !== stale.options?.sessionName ||
+            current.options?.containerId !== stale.options?.containerId ||
+            current.options?.resumeCount !== stale.options?.resumeCount ||
             hasActiveLaunch(current) ||
-            isConfirmedPaused(current)
+            !allowsStaleCleanup(current)
           ) {
             continue;
           }
