@@ -675,6 +675,8 @@ fn lints_the_repository_level_scripts_directory() {
 
 #[test]
 fn scopes_codeql_to_this_projects_own_code() {
+    assert!(read_workflow("rust.yml").contains("languages: rust\n          build-mode: none"));
+    assert!(read_workflow("js.yml").contains("skip_run_link_scripts: true"));
     // Without this, CodeQL extracts the third-party bundles archived under
     // dev/log/ as evidence and fails pull requests on other projects'
     // findings (issue #168: js/redos in the vendored use-m snapshot).

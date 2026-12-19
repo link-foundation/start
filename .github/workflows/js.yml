@@ -301,6 +301,8 @@ jobs:
         with:
           environment-name: terminals
           create-args: -c conda-forge screen tmux
+          condarc: |
+            skip_run_link_scripts: true
           init-shell: none
 
       - name: Verify the Intel terminal binaries

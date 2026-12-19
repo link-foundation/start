@@ -68,6 +68,15 @@ describe('JavaScript first CI gate', () => {
     }
   });
 
+  it('installs the Intel terminal binaries without running package scripts', () => {
+    const steps = workflows()['js.yml'].jobs.test.steps;
+    const terminals = steps.find((step) => step.id === 'terminals');
+    assert.equal(
+      YAML.parse(terminals.with.condarc).skip_run_link_scripts,
+      true
+    );
+  });
+
   it('bounds Rust compilation and execution separately before the job deadline', () => {
     const job = workflows()['rust.yml'].jobs.test;
     const compile = job.steps.find((step) => step.run?.includes('--no-run'));
@@ -85,6 +94,21 @@ describe('JavaScript first CI gate', () => {
 
   it('compares the gated Rust findings against both main baselines', () => {
     const steps = workflows()['rust.yml'].jobs['rust-codeql'].steps;
+    const init = steps.find(
+      (step) => step.uses === 'github/codeql-action/init@v4'
+    );
+    assert.equal(init.with['build-mode'], 'none');
+    const config = YAML.parse(
+      readFileSync(resolve(root, init.with['config-file']), 'utf8')
+    );
+    const snapshots = config['paths-ignore'].filter((path) =>
+      path.endsWith('.rs')
+    );
+    assert.equal(snapshots.length, 3);
+    for (const path of snapshots) {
+      assert.match(path, /^docs\/case-studies\//);
+      assert.ok(readFileSync(resolve(root, path)).length);
+    }
     const analysis = steps.find(
       (step) => step.uses === 'github/codeql-action/analyze@v4'
     );
@@ -132,7 +156,12 @@ describe('JavaScript first CI gate', () => {
       const disabled = denied(
         'Dependency graph is disabled for this repository.'
       );
-      await checkGraph(env, disabled);
+      // Capture the workflow command so a simulated denial cannot annotate CI.
+      const notices = [];
+      await checkGraph(env, disabled, (message) => notices.push(message));
+      assert.equal(notices.length, 1);
+      assert.match(notices[0], /^::notice::Skipping dependency review/);
+      assert.match(notices[0], /Both lockfile audits still run/);
       assert.equal(readFileSync(output, 'utf8'), 'enabled=false\n');
       writeFileSync(output, '');
       await assert.rejects(

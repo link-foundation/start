@@ -96,7 +96,8 @@ export async function checkGraph(
         headers: { Authorization: `Bearer ${env.GH_TOKEN}` },
         signal: AbortSignal.timeout(20000),
       }
-    )
+    ),
+  notice = console.log
 ) {
   const state = await probeGraph(
     request,
@@ -108,7 +109,7 @@ export async function checkGraph(
     if (env.GITHUB_EVENT_NAME !== 'pull_request') {
       throw new Error(help);
     }
-    console.log(
+    notice(
       `::notice::Skipping dependency review because the graph is disabled. ${help} Both lockfile audits still run.`
     );
   }

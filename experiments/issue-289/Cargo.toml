@@ -1,0 +1,12 @@
+[package]
+name = "command-stream-pty-status"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "command-stream-pty-status"
+path = "command-stream-pty-status.rs"
+
+[dependencies]
+command-stream = { version = "3.0.0", default-features = false }
