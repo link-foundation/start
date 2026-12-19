@@ -1,5 +1,11 @@
 # start-command
 
+## 1.0.3
+
+### Patch Changes
+
+- 4ff6d12: Keep live and unverified detached Docker tasks out of stale cleanup. Recover cgroup OOM evidence for the current and previous attempts in status and list output while preserving stop and Docker restart evidence.
+
 ## 1.0.2
 
 ### Patch Changes
