@@ -118,8 +118,8 @@ jobs:
         id: changes
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bun scripts/detect-code-changes.mjs
 
   # === VERSION CHANGE CHECK ===
@@ -150,7 +150,8 @@ jobs:
           fi
 
           # Get the diff for package.json
-          VERSION_DIFF=$(git diff "origin/$GITHUB_BASE_REF...HEAD" -- js/package.json | grep -E '^\+.*"version"' || true)
+          MANIFEST_DIFF=$(git diff "origin/$GITHUB_BASE_REF...HEAD" -- js/package.json)
+          VERSION_DIFF=$(printf '%s\n' "$MANIFEST_DIFF" | grep -E '^\+.*"version"' || true)
 
           if [ -n "$VERSION_DIFF" ]; then
             echo "::error::Manual version change detected in js/package.json"

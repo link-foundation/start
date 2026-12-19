@@ -112,8 +112,8 @@ jobs:
         id: changes
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bun scripts/detect-code-changes.mjs
 
   # === VERSION CHANGE CHECK ===
@@ -137,7 +137,8 @@ jobs:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         run: |
           # Get the diff for Cargo.toml
-          VERSION_DIFF=$(git diff "origin/$GITHUB_BASE_REF...HEAD" -- rust/Cargo.toml | grep -E '^\+version\s*=' || true)
+          MANIFEST_DIFF=$(git diff "origin/$GITHUB_BASE_REF...HEAD" -- rust/Cargo.toml)
+          VERSION_DIFF=$(printf '%s\n' "$MANIFEST_DIFF" | grep -E '^\+version\s*=' || true)
 
           if [ -n "$VERSION_DIFF" ]; then
             echo "::error::Manual version change detected in rust/Cargo.toml"
@@ -177,14 +178,15 @@ jobs:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         run: |
           # Get changed files in PR
-          CHANGED_FILES=$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")
+          CHANGED_FILES=$(git diff --no-renames --name-only "origin/$GITHUB_BASE_REF...HEAD")
 
           # Check if any Rust source files changed
           SOURCE_CHANGED=$(echo "$CHANGED_FILES" | grep -cE "^rust/(src/|tests/|Cargo\.toml)" || true)
 
           # Check if a changelog fragment was ADDED in this PR (not just existing)
           # We need to check the diff, not just the directory contents
-          FRAGMENT_ADDED=$(echo "$CHANGED_FILES" | grep -E "^rust/changelog\.d/.*\.md$" | grep -cv "README.md" || true)
+          FRAGMENTS=$(git diff --name-only --diff-filter=A "origin/$GITHUB_BASE_REF...HEAD" -- rust/changelog.d/)
+          FRAGMENT_ADDED=$(echo "$FRAGMENTS" | grep -E '^rust/changelog\.d/[^/]+\.md$' | grep -cv '/README\.md$' || true)
 
           echo "Source files changed: $SOURCE_CHANGED"
           echo "Changelog fragments added in PR: $FRAGMENT_ADDED"
