@@ -1,5 +1,6 @@
 //! Execution Store - Dual storage (.lino text + .links binary) for command execution records
 
+use crate::execution_pause::allows_stale_cleanup;
 use crate::lino_value_json::{json_to_lino_value, lino_value_to_json};
 use crate::store_decode_cache::{decode_store_content, DecodeSource};
 use chrono::Utc;
@@ -703,13 +704,7 @@ impl ExecutionStore {
             .iter()
             .filter(|r| r.status == ExecutionStatus::Executing)
         {
-            if crate::launch_owner::has_active_launch(record)
-                || crate::execution_pause::is_confirmed_paused(
-                    record,
-                    &crate::execution_control::SystemCommandRunner,
-                )
-            {
-                // A paused container is alive, just frozen (issue #263).
+            if crate::launch_owner::has_active_launch(record) || !allows_stale_cleanup(record) {
                 continue;
             }
             let mut is_stale = false;
@@ -765,11 +760,11 @@ impl ExecutionStore {
                         && r.start_time == stale.start_time
                         && r.attempt.as_ref().map(|a| a.number)
                             == stale.attempt.as_ref().map(|a| a.number)
+                        && ["sessionName", "containerId", "resumeCount"]
+                            .iter()
+                            .all(|key| r.options.get(*key) == stale.options.get(*key))
                         && !crate::launch_owner::has_active_launch(r)
-                        && !crate::execution_pause::is_confirmed_paused(
-                            r,
-                            &crate::execution_control::SystemCommandRunner,
-                        )
+                        && allows_stale_cleanup(r)
                 }) {
                     current[i].status = ExecutionStatus::Executed;
                     current[i].exit_code = Some(-1);

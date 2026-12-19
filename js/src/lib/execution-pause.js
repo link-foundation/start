@@ -102,6 +102,21 @@ function inspectPauseState(containerName, runner = runCommand) {
   return { state: DockerState.UNKNOWN, paused: false, detail };
 }
 
+// A detached task can outlive its launcher. Unknown states are never
+// sufficient evidence for PID- or age-based cleanup.
+function allowsStaleCleanup(record) {
+  const options = record.options;
+  if (options?.isolated !== 'docker' || options.isolationMode !== 'detached') {
+    return true;
+  }
+  const target = options.sessionName || options.containerId;
+  if (!target) {
+    return false;
+  }
+  const { state } = inspectPauseState(target);
+  return [DockerState.EXITED, 'dead', DockerState.REMOVED].includes(state);
+}
+
 /**
  * Whether a record is a detached Docker execution that Docker confirms is
  * paused right now. A stale `options.paused` alone never counts.
@@ -683,6 +698,7 @@ export {
   PAUSED_RESOURCES,
   PAUSE_STATE_FORMAT,
   PauseAction,
+  allowsStaleCleanup,
   attachPauseState,
   buildPauseReport,
   clearPauseAfterControl,

@@ -548,7 +548,7 @@ function withDockerBinary(state, fn) {
     `import fs from 'node:fs';
 let args = process.argv.slice(2);
 const c = JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8'));
-if (args[0] !== 'inspect') process.exit(1);
+if (args[0] !== 'inspect' || c === 'unavailable') process.exit(1);
 args = args.slice(1);
 if (args[0] === '--type') args = args.slice(2);
 // On Windows START_DOCKER_BIN runs through cmd.exe, which splits the format
@@ -707,6 +707,39 @@ describe('issue #263: --status, --list and reconciliation', () => {
     expect(
       pause.observedPauseFields(makeRecord({ isolated: 'screen' }), {})
     ).toBeNull();
+  });
+
+  it('requires a terminal Docker state before checking the launcher PID or age (#296)', () => {
+    const record = makeRecord({}, { startTime: '2000-01-01T00:00:00Z' });
+    store.save(record);
+    for (const state of [
+      container('running'),
+      container('restarting'),
+      'unavailable',
+    ]) {
+      withDockerBinary(state, () => {
+        expect(store.cleanupStale({ dryRun: true }).records).toEqual([]);
+        expect(store.cleanupStale().cleaned).toBe(0);
+      });
+    }
+    delete record.options.sessionName;
+    store.save(record);
+    withDockerBinary('removed', () =>
+      expect(store.cleanupStale().cleaned).toBe(0)
+    );
+    record.options.containerId = 'abc263def';
+    store.save(record);
+    withDockerBinary(container('running'), () =>
+      expect(store.cleanupStale().cleaned).toBe(0)
+    );
+    withDockerBinary(container('exited'), () =>
+      expect(store.cleanupStale({ dryRun: true }).cleaned).toBe(1)
+    );
+    expect(store.get(UUID).status).toBe(ExecutionStatus.EXECUTING);
+    withDockerBinary(container('dead'), () =>
+      expect(store.cleanupStale().cleaned).toBe(1)
+    );
+    expect(store.get(UUID).status).toBe(ExecutionStatus.EXECUTED);
   });
 
   it('cleanupStale never cleans a docker-confirmed paused execution', () => {
