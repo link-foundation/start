@@ -443,10 +443,15 @@ function dispatchAgentRound(
     messages,
     options
   );
+  if (receipt.ok) {
+    // The dispatch ran through agent-commander: the target executed its own
+    // agentic work internally (opencode), so its tool calls are not visible to
+    // the caller's loop. Mark the receipt delegated so the verdict judges the
+    // settled answer instead of demanding tool calls this loop cannot see.
+    return { ...receipt, delegated: true };
+  }
   // The dispatch failed: the direct-HTTP path is the fallback for this round.
-  return receipt.ok
-    ? receipt
-    : postMessages(baseUrl, target, messages, options);
+  return postMessages(baseUrl, target, messages, options);
 }
 
 export {

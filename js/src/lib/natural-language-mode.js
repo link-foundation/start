@@ -599,9 +599,8 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       stopReason = 'time-budget';
       break;
     }
-    // Optional hard round cap: only enforced when a finite maxRounds is set.
-    // By default maxRounds is null (unlimited), so the loop relies on the
-    // target settling and auto-compaction to bound context growth.
+    // Optional hard round cap: null (default) means unlimited, so the loop
+    // relies on the target settling and auto-compaction to bound growth.
     if (Number.isFinite(maxRounds) && roundNumber >= maxRounds) {
       stopReason = 'round-cap';
       break;
@@ -611,6 +610,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       content: continuationNudge(target, request),
     });
   }
+  const delegated = receipt?.delegated === true;
   return {
     receipt,
     rounds,
@@ -618,7 +618,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     settled,
     stopReason,
     maxRounds,
-    progress: { okCalls, failedCalls, speech: finalSpeech },
+    progress: { okCalls, failedCalls, speech: finalSpeech, delegated },
     // Logged once at the top of the per-target log (full trace recoverable).
     systemMessages: messages.filter((entry) => entry.role === 'system'),
     finalReasoning: reasoningTextOf(assistantMessageOf(receipt?.body)),

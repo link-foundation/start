@@ -302,12 +302,15 @@ function normalizeVerdict(verdict) {
  * The verdict of an agent session, reflecting actual work instead of mere
  * settling: succeeded requires at least one successful tool call, and never
  * for a session made only of failed tool calls; failed with a work note when
- * the session ran only failing tool calls; failed with the no tool calls note
- * when it settles with speech but zero tool calls, because an agent that only
- * answers did no work; no progress when it settles with no tool calls and no
- * speech. The settled detail stays on the line.
+ * the session ran only failing tool calls; for a delegated dispatch
+ * (agent-commander, whose target does its agentic work internally so tool calls
+ * are invisible here) a settled answer is the work product and succeeds; failed
+ * with the no tool calls note when a non-delegated session settles with speech
+ * but zero tool calls, because an agent that only answers did no work; no
+ * progress when it settles with no tool calls and no speech. The settled detail
+ * stays on the line.
  * @param {boolean} ok - Whether the receipt settled successfully
- * @param {object} [progress] - {okCalls, failedCalls, speech} from the run
+ * @param {object} [progress] - {okCalls, failedCalls, speech, delegated} from the run
  * @param {string|null} detail - Settled detail (e.g. 'settled after 2 round(s)')
  * @returns {{verdict: string, detail: string|null}} The verdict and its detail
  */
@@ -326,6 +329,13 @@ function agentVerdict(ok, progress, detail) {
     return { verdict: 'failed', detail: detail ? `${note}, ${detail}` : note };
   }
   if (speech !== '') {
+    // A delegated dispatch (agent-commander) ran the target's agentic work
+    // internally, so its tool calls are invisible to this loop. The settled
+    // answer is the work product: judge it as succeeded instead of reporting a
+    // false "no tool calls" failure.
+    if (progress?.delegated === true) {
+      return { verdict: 'succeeded', detail };
+    }
     const note = 'no tool calls';
     return { verdict: 'failed', detail: detail ? `${note}, ${detail}` : note };
   }

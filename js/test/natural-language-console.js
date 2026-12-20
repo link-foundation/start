@@ -16,6 +16,7 @@ import path from 'node:path';
 import { runNaturalLanguageMode } from '../src/lib/natural-language-mode.js';
 import { HANDOFF_SEPARATOR_WIDTH } from '../src/lib/output-blocks.js';
 import {
+  agentVerdict,
   createRenderers,
   handoffSeparatorLines,
   noOutputLine,
@@ -794,5 +795,76 @@ describe('natural-language-console issue-96 timeline spacing', () => {
         output: JSON.stringify({ stdout: 'l1\nl2\nl3' }),
       })
     ).toEqual(['$ seq 3', '', 'l1', 'l2', 'l3', '', '✓', '│']);
+  });
+});
+
+describe('natural-language-console agentVerdict delegated dispatch', () => {
+  const detail = 'settled after 1 round(s)';
+
+  it('succeeds a delegated settled answer with no visible tool calls', () => {
+    // The agent-commander wrapper runs the target's agentic work internally,
+    // so the mode loop sees a settled answer but zero tool calls. That settled
+    // answer is the work product, not a false "no tool calls" failure.
+    const progress = {
+      okCalls: 0,
+      failedCalls: 0,
+      speech: 'The UTC time is 01:00:55.',
+      delegated: true,
+    };
+    expect(agentVerdict(true, progress, detail)).toEqual({
+      verdict: 'succeeded',
+      detail,
+    });
+  });
+
+  it('still fails a non-delegated session that only answers', () => {
+    const progress = {
+      okCalls: 0,
+      failedCalls: 0,
+      speech: 'I think the answer is 42.',
+    };
+    expect(agentVerdict(true, progress, detail)).toEqual({
+      verdict: 'failed',
+      detail: `no tool calls, ${detail}`,
+    });
+  });
+
+  it('succeeds a delegated dispatch that also made visible tool calls', () => {
+    const progress = {
+      okCalls: 1,
+      failedCalls: 0,
+      speech: 'done',
+      delegated: true,
+    };
+    expect(agentVerdict(true, progress, detail)).toEqual({
+      verdict: 'succeeded',
+      detail,
+    });
+  });
+
+  it('fails a delegated dispatch whose only visible tool calls failed', () => {
+    const progress = {
+      okCalls: 0,
+      failedCalls: 2,
+      speech: 'done',
+      delegated: true,
+    };
+    expect(agentVerdict(true, progress, detail)).toEqual({
+      verdict: 'failed',
+      detail: `all 2 tool call(s) failed, ${detail}`,
+    });
+  });
+
+  it('fails when the receipt did not settle, even if delegated', () => {
+    const progress = {
+      okCalls: 0,
+      failedCalls: 0,
+      speech: 'partial',
+      delegated: true,
+    };
+    expect(agentVerdict(false, progress, detail)).toEqual({
+      verdict: 'failed',
+      detail,
+    });
   });
 });
