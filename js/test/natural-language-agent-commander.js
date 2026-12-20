@@ -41,19 +41,40 @@ function writeConfig(dir, parsed) {
   return file;
 }
 
+// spawnSync() on Windows cannot execute an extensionless #!/bin/sh script, so
+// the fake CLI is a Bun script plus a thin per-platform shim that execs it with
+// the current runtime. The script body is the single source of truth and runs
+// unchanged on every platform.
+const IS_WINDOWS = process.platform === 'win32';
+const RUNTIME = process.execPath;
+
+function writeFakeAgent(dir, name, scriptBody) {
+  const impl = path.join(dir, `${name}.mjs`);
+  fs.writeFileSync(impl, scriptBody, 'utf8');
+  const bin = path.join(dir, IS_WINDOWS ? `${name}.cmd` : name);
+  fs.writeFileSync(
+    bin,
+    IS_WINDOWS
+      ? `@echo off\r\n"${RUNTIME}" "${impl}" %*\r\n`
+      : `#!/bin/sh\nexec "${RUNTIME}" "${impl}" "$@"\n`,
+    { mode: 0o755 }
+  );
+  return bin;
+}
+
 // A fake start-agent CLI: each invocation appends its stdin payload to the
-// capture file, then replies with a stop response.
+// capture file. With fail it writes to stderr and exits non-zero instead.
 function fakeCommander(dir, { fail = false } = {}) {
-  const bin = path.join(dir, 'start-agent');
   const capture = path.join(dir, 'capture.jsonl');
   const script = fail
-    ? ['#!/bin/sh', 'echo boom >&2', 'exit 3'].join('\n')
+    ? ["process.stderr.write('boom\\n');", 'process.exit(3);'].join('\n')
     : [
-        '#!/bin/sh',
-        'payload=$(cat)',
-        `printf '%s\\n' "$payload" >> "${capture}"`,
+        "import fs from 'node:fs';",
+        'const payload = fs.readFileSync(0, "utf8");',
+        'if (process.env.NL_CAPTURE)',
+        '  fs.appendFileSync(process.env.NL_CAPTURE, payload + "\\n");',
       ].join('\n');
-  fs.writeFileSync(bin, `${script}\n`, { mode: 0o755 });
+  const bin = writeFakeAgent(dir, 'start-agent', script);
   return { bin, capture };
 }
 
@@ -143,20 +164,22 @@ describe('natural-language-agent-commander agent loop integration', () => {
   // replays a scripted round (a tool call, then the final answer) by counting
   // invocations. The reply files hold the JSON so no escaping is involved.
   function loopCommander(dir, toolBody, stopBody) {
-    const bin = path.join(dir, 'start-agent');
     const capture = path.join(dir, 'capture.jsonl');
     const count = path.join(dir, 'count');
     fs.writeFileSync(path.join(dir, 'reply-tool.json'), toolBody, 'utf8');
     fs.writeFileSync(path.join(dir, 'reply-stop.json'), stopBody, 'utf8');
     const script = [
-      '#!/bin/sh',
-      'payload=$(cat)',
-      `printf '%s\\n' "$payload" >> "${capture}"`,
-      `n=$(wc -l < "${count}" 2>/dev/null || echo 0)`,
-      `echo $((n + 1)) > "${count}"`,
-      `if [ "$n" -ge 1 ]; then cat "${dir}/reply-stop.json"; else cat "${dir}/reply-tool.json"; fi`,
+      "import fs from 'node:fs';",
+      'const payload = fs.readFileSync(0, "utf8");',
+      'if (process.env.NL_CAPTURE)',
+      '  fs.appendFileSync(process.env.NL_CAPTURE, payload + "\\n");',
+      'let n = 0;',
+      'try { n = parseInt(fs.readFileSync(process.env.NL_COUNT, "utf8").trim(), 10) || 0; } catch {}',
+      'fs.writeFileSync(process.env.NL_COUNT, String(n + 1));',
+      'const reply = n >= 1 ? process.env.NL_REPLY_STOP : process.env.NL_REPLY_TOOL;',
+      'process.stdout.write(fs.readFileSync(reply, "utf8"));',
     ].join('\n');
-    fs.writeFileSync(bin, `${script}\n`, { mode: 0o755 });
+    const bin = writeFakeAgent(dir, 'start-agent', script);
     process.env.NL_CAPTURE = capture;
     process.env.NL_COUNT = count;
     process.env.NL_REPLY_TOOL = path.join(dir, 'reply-tool.json');
@@ -257,10 +280,7 @@ describe('natural-language-agent-commander dispatch', () => {
 
   it('reports failure receipts for a failing CLI', () => {
     const tmp = tempDir();
-    const bin = path.join(tmp, 'start-agent');
-    fs.writeFileSync(bin, '#!/bin/sh\necho boom >&2\nexit 3\n', {
-      mode: 0o755,
-    });
+    const { bin } = fakeCommander(tmp, { fail: true });
     const receipt = dispatchViaAgentCommander(
       { available: true, bin },
       'qwen',
