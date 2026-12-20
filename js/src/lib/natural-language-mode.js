@@ -811,10 +811,8 @@ async function runNaturalLanguageMode(options) {
   await waitForCommand;
   const logDir = resolveLogDir(config, cwd);
   fs.mkdirSync(logDir, { recursive: true });
-  // The formal-ai pull request dataset folder: when a prDir is configured and
-  // differs from the local collection folder, every run's task folder is also
-  // accumulated into it (accumulateTaskFolder, below) so all logs land in the
-  // dataset while the local copies keep working.
+  // The dataset folder (prDir): when configured and different from the local
+  // collection folder, each run's task folder is also accumulated into it.
   const datasetDir = resolveDatasetDir(config, logDir, cwd);
   const {
     dir: taskDir,
@@ -897,9 +895,8 @@ async function runNaturalLanguageMode(options) {
     ? authorityVerdict === 'succeeded'
     : failures === 0 && executed.every((entry) => entry.ok);
 
-  // Accumulate this run's task folder into the formal-ai pull request dataset
-  // folder (prDir): every log lands in the dataset while the local task folder
-  // keeps its own copies. datasetDir is null when no prDir is configured.
+  // Accumulate into the dataset folder while the local task folder keeps its
+  // own copies; datasetDir is null when no prDir is configured.
   let datasetTaskDir = null;
   if (datasetDir) {
     datasetTaskDir = accumulateTaskFolder(datasetDir, taskDir, request);
@@ -945,6 +942,12 @@ async function runNaturalLanguageMode(options) {
         note(line);
       }
     }
+  }
+
+  // Summarization wrote the summary logs, run record and convergence marker
+  // after the pass above; re-accumulate (same request reuses the same folder).
+  if (datasetDir) {
+    datasetTaskDir = accumulateTaskFolder(datasetDir, taskDir, request);
   }
 
   return {
