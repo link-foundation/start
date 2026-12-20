@@ -39,6 +39,42 @@ const AGENT_COMMANDER_BIN = 'start-agent';
 // Install hint reported when agent-commander is not available.
 const AGENT_COMMANDER_INSTALL_HINT = `npm install -g ${AGENT_COMMANDER_PACKAGE} (provides the ${AGENT_COMMANDER_BIN} CLI)`;
 
+// Verbose dispatch tracing (diagnostic). The agent-commander dispatch is a
+// synchronous spawnSync, so it cannot stream: while a dispatch blocks there is
+// no output and nothing on disk shows progress, which makes a slow or stuck
+// dispatch indistinguishable from a hang. When START_NL_VERBOSE is set, every
+// dispatch appends timestamped start/end entries to a trace file and captures
+// the child's stderr to a companion file, so the dispatch stays observable
+// while it runs. The trace path is START_NL_VERBOSE_LOG when set, otherwise a
+// file under the system temp directory. Tracing is best effort and never
+// changes the receipt: with the flag unset the dispatch behaves exactly as before.
+function verboseEnabled(env = process.env) {
+  const value = env.START_NL_VERBOSE;
+  if (value === undefined || value === null || value === '') {
+    return false;
+  }
+  return value !== '0' && value !== 'false';
+}
+
+function verboseTracePath(env = process.env) {
+  const override = env.START_NL_VERBOSE_LOG;
+  if (typeof override === 'string' && override !== '') {
+    return override;
+  }
+  return path.join(os.tmpdir(), 'start-nl-verbose-dispatch.log');
+}
+
+function verboseTrace(tracePath, line) {
+  if (!tracePath) {
+    return;
+  }
+  try {
+    fs.appendFileSync(tracePath, `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // Tracing is best effort; it never changes the receipt.
+  }
+}
+
 // Where the opencode global config lives: ~/.config/opencode/opencode.json.
 const OPENCODE_CONFIG_RELATIVE = ['opencode', 'opencode.json'];
 
@@ -299,18 +335,69 @@ function dispatchViaAgentCommander(commander, target, messages, options = {}) {
   if (env !== undefined && env !== null && Object.keys(env).length > 0) {
     payload.env = { ...env };
   }
+  // Verbose dispatch tracing: record the start, capture the child's stderr to a
+  // companion file so a blocking dispatch stays observable while it runs, then
+  // record the end with the outcome and elapsed time.
+  const verbose = verboseEnabled();
+  const tracePath = verbose ? verboseTracePath() : null;
+  const stderrPath = verbose ? `${tracePath}.${target}.stderr` : null;
+  if (verbose) {
+    verboseTrace(
+      tracePath,
+      `dispatch:start target=${target} bin=${commander.bin} payloadBytes=${Buffer.byteLength(JSON.stringify(payload))} timeoutMs=${timeoutMs}`
+    );
+  }
+  const startedAt = Date.now();
   let result;
+  let capturedStderr = null;
   try {
-    result = spawnSync(commander.bin, ['--model', target, '--json'], {
-      input: JSON.stringify(payload),
-      encoding: 'utf8',
-      timeout: timeoutMs,
-      maxBuffer: 32 * 1024 * 1024,
-    });
+    if (verbose) {
+      // Route the child's stderr to a file descriptor so its progress is visible
+      // during the run (spawnSync captures it otherwise, hiding a blocked child).
+      const stderrFd = fs.openSync(stderrPath, 'w');
+      try {
+        result = spawnSync(commander.bin, ['--model', target, '--json'], {
+          input: JSON.stringify(payload),
+          encoding: 'utf8',
+          timeout: timeoutMs,
+          maxBuffer: 32 * 1024 * 1024,
+          stdio: ['pipe', 'pipe', stderrFd],
+        });
+      } finally {
+        fs.closeSync(stderrFd);
+      }
+      try {
+        capturedStderr = fs.readFileSync(stderrPath, 'utf8');
+      } catch {
+        capturedStderr = result.stderr;
+      }
+    } else {
+      result = spawnSync(commander.bin, ['--model', target, '--json'], {
+        input: JSON.stringify(payload),
+        encoding: 'utf8',
+        timeout: timeoutMs,
+        maxBuffer: 32 * 1024 * 1024,
+      });
+    }
   } catch (error) {
+    if (verbose) {
+      verboseTrace(
+        tracePath,
+        `dispatch:throw target=${target} error=${error.message}`
+      );
+    }
     return { ok: false, status: null, body: '', error: error.message };
   }
+  if (verbose) {
+    verboseTrace(
+      tracePath,
+      `dispatch:end target=${target} status=${result.status} spawnError=${result.error ? result.error.message : 'none'} durationMs=${Date.now() - startedAt}`
+    );
+  }
   const body = result.stdout ?? '';
+  // The child's stderr is the error source; under verbose tracing it was captured
+  // to a file (spawnSync leaves result.stderr empty), so read it back here.
+  const stderrText = capturedStderr ?? result.stderr ?? '';
   if (result.error) {
     return { ok: false, status: null, body, error: result.error.message };
   }
@@ -319,7 +406,7 @@ function dispatchViaAgentCommander(commander, target, messages, options = {}) {
       ok: false,
       status: result.status,
       body,
-      error: (result.stderr || '').trim() || `exit ${result.status}`,
+      error: (stderrText || '').trim() || `exit ${result.status}`,
     };
   }
   return { ok: true, status: result.status, body, error: null };
@@ -374,4 +461,7 @@ export {
   opencodeConfigPath,
   readOpenCodeModelLimits,
   resolveAgentCommander,
+  verboseEnabled,
+  verboseTrace,
+  verboseTracePath,
 };
