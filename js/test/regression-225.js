@@ -492,17 +492,18 @@ it('polling removed containers during a launch takes no database lock (#300)', (
     store.writeLinoRecords = (rows) => {
       expect(fs.existsSync(store.lockFilePath)).toBe(true);
       const result = spawnSync(
-        '/bin/sh',
+        process.execPath,
         [
-          '-c',
-          [
-            '"$1" "$2" --status "$3" --output-format json > "$START_APP_FOLDER/status" &',
-            'reader=$!',
-            '"$1" "$2" --list --output-format json > "$START_APP_FOLDER/list" || exit 1',
-            'wait "$reader"',
-          ].join('\n'),
-          'poll',
-          process.execPath,
+          '-e',
+          `const [cli, id] = process.argv.slice(1);
+          const readers = [['--status', id], ['--list']].map(args =>
+            Bun.spawn([process.execPath, cli, ...args, '--output-format', 'json'])
+          );
+          const results = await Promise.all(readers.map(async child => {
+            const output = await new Response(child.stdout).json();
+            return { output, code: await child.exited };
+          }));
+          console.log(JSON.stringify(results));`,
           path.join(import.meta.dir, '../src/bin/cli.js'),
           records[0].uuid,
         ],
@@ -516,11 +517,13 @@ it('polling removed containers during a launch takes no database lock (#300)', (
         }
       );
       expect(result.status).toBe(0);
-      for (const file of ['status', 'list']) {
-        expect(
-          fs.readFileSync(path.join(store.appFolder, file), 'utf8')
-        ).toContain('containerRemovedObservedAt');
-      }
+      const [status, list] = JSON.parse(result.stdout);
+      expect(status.code).toBe(0);
+      expect(list.code).toBe(0);
+      expect(status.output.containerState).toBe('removed');
+      expect(
+        list.output.executions.filter((r) => r.containerState === 'removed')
+      ).toHaveLength(records.length);
       expect(fs.readFileSync(store.linoDbPath, 'utf8')).toBe(original);
       write(rows);
     };
