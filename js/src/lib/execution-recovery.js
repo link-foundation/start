@@ -40,6 +40,7 @@ import {
 } from './docker-resource-limits.js';
 import { shellQuote } from './isolation-log-utils.js';
 import {
+  retryLaunch,
   reserveLaunch,
   rollbackLaunch,
   failLaunchedPersistence,
@@ -537,7 +538,7 @@ function recoverKilledExecution(params = {}) {
   }
   let persistenceError = null;
   try {
-    store.save(record);
+    retryLaunch(() => store.save(record));
   } catch (error) {
     persistenceError = error;
   }

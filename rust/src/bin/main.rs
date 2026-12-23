@@ -654,7 +654,7 @@ fn run_with_isolation(
                 );
                 if stop.success {
                     execution_record.complete(-1);
-                    let _ = store.save(&execution_record);
+                    store.save_stopped_launch(&execution_record);
                 }
                 eprintln!(
                     "{}",

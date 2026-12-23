@@ -47,7 +47,10 @@ import { resolveResourceOptions } from '../lib/docker-resource-options.js';
 import { runCommand } from '../lib/execution-control.js';
 import { markLaunch } from '../lib/launch-owner.js';
 import { markContainerRemoved } from '../lib/container-removal.js';
-import { failLaunchedPersistence } from '../lib/launch-persistence.js';
+import {
+  retryLaunch,
+  failLaunchedPersistence,
+} from '../lib/launch-persistence.js';
 import { getCommandStream, outputText } from '../lib/command-stream.js';
 
 // Import modules
@@ -470,17 +473,17 @@ async function runWithIsolation(
       deferCommand,
     })
   );
-  // Only print empty line when not deferring command (docker isolation handles its own spacing)
   if (!deferCommand) {
     console.log('');
   }
 
-  // Save initial execution record and set global reference for signal cleanup
   if (executionRecord && store) {
     currentExecutionRecord = executionRecord;
     markLaunch(executionRecord);
     try {
-      launchIdentity.claimLaunch(store, executionRecord, launch);
+      retryLaunch(() =>
+        launchIdentity.claimLaunch(store, executionRecord, launch)
+      );
     } catch (err) {
       if (err instanceof launchIdentity.LaunchRefusedError) {
         console.error(`Error: ${err.message}`);
@@ -581,12 +584,10 @@ async function runWithIsolation(
   if (mode === 'detached' && result.success) {
     appendLogFile(logFilePath, `${result.message}\n`);
   } else {
-    // Add result to log content
     appendLogFile(logFilePath, `${result.message}\n`);
     appendLogFile(logFilePath, createLogFooter(endTime, exitCode));
   }
 
-  // A successfully detached launch remains executing until the backend finishes.
   if (executionRecord && store) {
     executionRecord.options.launchPending = false;
     if (result.diagnostics) {
@@ -604,10 +605,12 @@ async function runWithIsolation(
       markContainerRemoved(executionRecord);
     }
     try {
-      store.save(
-        mode === 'detached'
-          ? reconcileFinalizedRecord(store, executionRecord)
-          : executionRecord
+      retryLaunch(() =>
+        store.save(
+          mode === 'detached'
+            ? reconcileFinalizedRecord(store, executionRecord)
+            : executionRecord
+        )
       );
     } catch (err) {
       if (environment === 'docker' && mode === 'detached' && result.success) {
@@ -954,14 +957,12 @@ async function runDirectWithCommandStream(
 
   const logFooter = `\n${'='.repeat(50)}\nFinished: ${endTime}\nExit Code: ${exitCode}\n`;
 
-  // Write log file
   try {
     appendLogFile(logFilePath, logFooter);
   } catch (err) {
     console.error(`\nWarning: Could not save log file: ${err.message}`);
   }
 
-  // Update execution record as completed and clear global reference
   if (executionRecord && store) {
     executionRecord.complete(exitCode);
     try {
@@ -977,7 +978,6 @@ async function runDirectWithCommandStream(
     currentExecutionRecord = null;
   }
 
-  // Print finish block
   const durationMs = Date.now() - startTimeMs;
   console.log('');
   console.log(

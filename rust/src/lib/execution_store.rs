@@ -16,6 +16,8 @@ use uuid::Uuid;
 
 #[path = "execution_store_links.rs"]
 mod links;
+#[path = "store_observations.rs"]
+mod observations;
 use links::different_properties;
 pub use links::{clink_reference, is_clink_installed};
 
@@ -356,7 +358,8 @@ impl ExecutionStore {
                     Some(&self.app_folder.join(DECODED_COPY_FILE)),
                 );
                 match decoded {
-                    Ok((records, source)) => {
+                    Ok((mut records, source)) => {
+                        self.overlay(&mut records);
                         self.log(&match source {
                             DecodeSource::Memory => {
                                 "Reused the decoded store: the file is unchanged".to_string()
@@ -385,13 +388,15 @@ impl ExecutionStore {
     }
 
     /// Write execution records to lino file
-    fn write_lino_records(&self, records: &[ExecutionRecord]) -> std::io::Result<()> {
+    fn write_lino_records(&self, records: &mut [ExecutionRecord]) -> std::io::Result<()> {
+        let files = self.overlay(records);
         let data: Vec<LinoValue> = records
             .iter()
             .map(|record| json_to_lino_value(&record.to_json()))
             .collect();
         let content = encode(&LinoValue::Array(data));
         crate::atomic_write::atomic_write(&self.lino_db_path, content.as_bytes())?;
+        self.retire(files);
         self.log(&format!("Wrote {} records to lino file", records.len()));
         Ok(())
     }
@@ -512,7 +517,7 @@ impl ExecutionStore {
 
     /// Save an execution record (creates or updates)
     pub fn save(&self, record: &ExecutionRecord) -> Result<(), String> {
-        self.save_reserved(record, None)
+        self.save_reserved(record, None, false)
     }
 
     pub fn reserve_launch(
@@ -520,25 +525,38 @@ impl ExecutionStore {
         record: &ExecutionRecord,
         previous: &ExecutionRecord,
     ) -> Result<(), String> {
-        self.save_reserved(record, Some(previous))
+        self.save_reserved(record, Some(previous), false)
     }
 
     fn save_reserved(
         &self,
         record: &ExecutionRecord,
         previous: Option<&ExecutionRecord>,
+        stopped: bool,
     ) -> Result<(), String> {
         let mut lock = LockManager::new(self.lock_file_path.clone());
 
-        if !lock.acquire(LOCK_TIMEOUT_MS) {
+        let acquired = if stopped {
+            lock.acquire(1)
+        } else {
+            lock.acquire(LOCK_TIMEOUT_MS)
+                || (record.options.contains_key("launchPending") && lock.acquire(LOCK_TIMEOUT_MS))
+        };
+        if !acquired {
             return Err("Failed to acquire lock for database write".to_string());
         }
 
-        // Read existing records
         let mut records = self.read_lino_records();
 
-        // Find existing record index
         let existing_index = records.iter().position(|r| r.uuid == record.uuid);
+        if stopped
+            && existing_index.is_none_or(|i| {
+                records[i].status.is_terminal()
+                    || observations::identity(&records[i]) != observations::identity(record)
+            })
+        {
+            return Ok(());
+        }
         if let Some(previous) = previous {
             let current = existing_index
                 .and_then(|i| records.get(i))
@@ -552,21 +570,20 @@ impl ExecutionStore {
         }
 
         if let Some(idx) = existing_index {
-            // Update existing record
-            records[idx] = record.clone();
+            records[idx] = observations::merge_launch(&records[idx], record);
         } else {
-            // Add new record
             records.push(record.clone());
         }
 
-        // Write to lino file
-        self.write_lino_records(&records)
+        self.write_lino_records(&mut records)
             .map_err(|e| e.to_string())?;
 
-        // Also write to links database if available
-        if self.use_links {
-            self.write_links_record(record, existing_index.is_none());
-        }
+        self.mirror(
+            Some(lock),
+            &[&record.uuid],
+            stopped
+                || (!record.status.is_terminal() && record.options.contains_key("launchPending")),
+        );
 
         Ok(())
     }
@@ -598,11 +615,9 @@ impl ExecutionStore {
         }
         current.attempt = Some(serde_json::from_value(value).map_err(|e| e.to_string())?);
         let updated = current.clone();
-        self.write_lino_records(&records)
+        self.write_lino_records(&mut records)
             .map_err(|e| e.to_string())?;
-        if self.use_links {
-            self.write_links_record(&updated, false);
-        }
+        self.mirror(Some(lock), &[uuid], false);
         Ok(Some(updated))
     }
 
@@ -629,11 +644,9 @@ impl ExecutionStore {
         current.container_state = Some("removed".to_string());
         current.container_removed_observed_at = Some(observed_at.to_string());
         let updated = current.clone();
-        self.write_lino_records(&records)
+        self.write_lino_records(&mut records)
             .map_err(|e| e.to_string())?;
-        if self.use_links {
-            self.write_links_record(&updated, false);
-        }
+        self.mirror(Some(lock), &[uuid], false);
         Ok(Some(updated))
     }
 
@@ -656,11 +669,13 @@ impl ExecutionStore {
         let mut records = self.read_lino_records();
         let changed = mutate(&mut records)?;
         if let Some(record) = &changed {
-            self.write_lino_records(&records)
+            self.write_lino_records(&mut records)
                 .map_err(|e| e.to_string())?;
-            if self.use_links {
-                self.write_links_record(record, false);
-            }
+            self.mirror(
+                Some(lock),
+                &[&record.uuid],
+                record.options.get("launchPending") == Some(&Value::Bool(true)),
+            );
         }
         Ok(changed)
     }
@@ -777,19 +792,13 @@ impl ExecutionStore {
             if updated.is_empty() {
                 return result;
             }
-            if let Err(e) = self.write_lino_records(&current) {
+            if let Err(e) = self.write_lino_records(&mut current) {
                 result.errors.push(format!("Cleanup error: {}", e));
             } else {
                 result.cleaned = updated.len();
-                if self.use_links {
-                    for i in updated {
-                        if !self.write_links_record(&current[i], false) {
-                            result.errors.push(format!(
-                                "Failed to update linked record {}",
-                                current[i].uuid
-                            ));
-                        }
-                    }
+                let ids: Vec<_> = updated.iter().map(|&i| current[i].uuid.as_str()).collect();
+                if !self.mirror(Some(lock), &ids, false) {
+                    result.errors.push("Failed to update linked records".into());
                 }
                 self.log(&format!("Cleaned {} stale records", result.cleaned));
             }
@@ -809,20 +818,16 @@ impl ExecutionStore {
         }
 
         let records = self.read_lino_records();
-        let filtered: Vec<_> = records.iter().filter(|r| r.uuid != uuid).cloned().collect();
+        let mut filtered: Vec<_> = records.iter().filter(|r| r.uuid != uuid).cloned().collect();
 
         if filtered.len() == records.len() {
             return Ok(false); // Record not found
         }
 
-        self.write_lino_records(&filtered)
+        self.write_lino_records(&mut filtered)
             .map_err(|e| e.to_string())?;
 
-        // Also delete from links database
-        if self.use_links {
-            self.delete_links_record(uuid);
-        }
-
+        self.mirror(Some(lock), &[uuid], false);
         Ok(true)
     }
 
@@ -834,14 +839,11 @@ impl ExecutionStore {
             return Err("Failed to acquire lock for database write".to_string());
         }
 
-        self.write_lino_records(&[]).map_err(|e| e.to_string())?;
+        self.write_lino_records(&mut [])
+            .map_err(|e| e.to_string())?;
 
-        // Clear links database by removing the file
-        if self.use_links && self.links_db_path.exists() {
-            let _ = fs::remove_file(&self.links_db_path);
-        }
-
-        Ok(())
+        drop(lock);
+        self.clear_links()
     }
 
     /// Verify that both databases have consistent data
@@ -861,7 +863,8 @@ impl ExecutionStore {
             return result;
         }
 
-        let mut lock = LockManager::new(self.lock_file_path.clone());
+        self.mirror(None, &[], false);
+        let mut lock = self.links_lock();
         if !lock.acquire(LOCK_TIMEOUT_MS) {
             result
                 .errors

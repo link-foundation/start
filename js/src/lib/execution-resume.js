@@ -40,6 +40,7 @@ import {
 } from './execution-attempt.js';
 import { runCommand } from './execution-control.js';
 import {
+  retryLaunch,
   reserveLaunch,
   rollbackLaunch,
   failLaunchedPersistence,
@@ -808,10 +809,12 @@ async function resumeExecution(store, identifier, deps = {}) {
   }
   let persistenceError = null;
   try {
-    store.save(
-      opts.timeoutMs && plan.backend !== 'docker'
-        ? reconcileFinalizedRecord(store, updated)
-        : updated
+    retryLaunch(() =>
+      store.save(
+        opts.timeoutMs && plan.backend !== 'docker'
+          ? reconcileFinalizedRecord(store, updated)
+          : updated
+      )
     );
   } catch (error) {
     persistenceError = error;

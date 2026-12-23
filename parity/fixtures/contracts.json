@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "launch-exit": { "status": "executed", "exitCode": 137, "launchPending": false },
   "isolation-output": {
     "diagnostics": [
       "[Isolation] Environment: screen, Mode: attached",

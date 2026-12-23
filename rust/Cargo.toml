@@ -22,21 +22,21 @@ path = "src/lib/mod.rs"
 base64 = "0.23.1"
 sha1 = "0.11.0"
 chrono = { package = "sad-chrono", version = "0.5.2" }
-command-stream = { version = "3.0.0", default-features = false }
+command-stream = { version = "3.0.1", default-features = false }
 dirs = "7.0.0"
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-uuid = { version = "1.29.3", features = ["v4"] }
+uuid = { version = "1.30.0", features = ["v4"] }
 links-notation = "0.34.0"
 lino-objects-codec = "1.1.4"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
-tokio = { version = "1.54.2", features = ["fs", "io-std", "io-util", "macros", "net", "rt"] }
+tokio = { version = "1.55.0", features = ["fs", "io-std", "io-util", "macros", "net", "rt"] }
 ureq = { version = "3.6.0", default-features = false, features = ["gzip", "native-tls-no-default"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 vt100 = "0.18.1"
 vte = "0.15.0"
 
