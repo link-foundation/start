@@ -289,7 +289,10 @@ mod with_fake_docker {
             }
         });
         lock.release();
-        store.save(&ExecutionRecord::new("other")).unwrap();
+        record
+            .options
+            .insert("launchPending".into(), Value::Bool(false));
+        store.save(&record).unwrap();
         assert_eq!(store.get(&record.uuid).unwrap().exit_code, Some(137));
     }
 

@@ -18,6 +18,28 @@ pub(super) fn identity(r: &ExecutionRecord) -> Value {
         r.options.get("resumeCount")
     ])
 }
+// An exit observed while the launcher waits must survive the final save.
+pub(super) fn merge_launch(current: &ExecutionRecord, record: &ExecutionRecord) -> ExecutionRecord {
+    if record.options.get("launchPending") != Some(&Value::Bool(false))
+        || record.status.is_terminal()
+        || !current.status.is_terminal()
+        || identity(current) != identity(record)
+    {
+        return record.clone();
+    }
+    let mut merged = current.clone();
+    for (key, value) in &record.options {
+        if key == "containerId" || key == "launchPending" || !merged.options.contains_key(key) {
+            merged.options.insert(key.clone(), value.clone());
+        }
+    }
+    if let (Some(stored), Some(launch)) = (&mut merged.attempt, &record.attempt) {
+        if launch.launch_accepted_at.is_some() {
+            stored.launch_accepted_at = launch.launch_accepted_at.clone();
+        }
+    }
+    merged
+}
 fn pause_time(r: &ExecutionRecord) -> Option<&Value> {
     r.options
         .get("pausedAt")
@@ -187,7 +209,12 @@ impl ExecutionStore {
             self.batches("links")
         };
         let mut pending: BTreeSet<_> = ids.iter().map(|s| s.to_string()).collect();
-        for file in &files {
+        let uncommitted = if ids.is_empty() {
+            self.batches("json")
+        } else {
+            Vec::new()
+        };
+        for file in files.iter().chain(&uncommitted) {
             for change in read(file).unwrap_or_default() {
                 if let Some(id) = change["key"][0].as_str() {
                     pending.insert(id.to_string());

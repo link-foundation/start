@@ -570,7 +570,7 @@ impl ExecutionStore {
         }
 
         if let Some(idx) = existing_index {
-            records[idx] = record.clone();
+            records[idx] = observations::merge_launch(&records[idx], record);
         } else {
             records.push(record.clone());
         }
@@ -581,7 +581,8 @@ impl ExecutionStore {
         self.mirror(
             Some(lock),
             &[&record.uuid],
-            record.options.contains_key("launchPending"),
+            stopped
+                || (!record.status.is_terminal() && record.options.contains_key("launchPending")),
         );
 
         Ok(())

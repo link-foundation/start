@@ -9,6 +9,7 @@ import {
   ExecutionRecord,
   ExecutionStore,
 } from '../src/lib/execution-store.js';
+import { failLaunchedPersistence } from '../src/lib/launch-persistence.js';
 import { resumeExecution } from '../src/lib/execution-resume.js';
 import { SessionState } from '../src/lib/session-probe.js';
 
@@ -254,9 +255,46 @@ it('a dead launcher does not permanently block a later resume', async () => {
   }
 });
 
-it('retries a launch lock timeout before stopping and journals a failed stop recovery (#300)', async () => {
-  const { retryLaunch, failLaunchedPersistence } =
-    await import('../src/lib/launch-persistence.js');
+it('retries a contended resume save without stopping the accepted launch (#300)', async () => {
+  const record = new ExecutionRecord({
+    command: 'work',
+    status: 'executed',
+    options: {
+      isolated: 'docker',
+      isolationMode: 'detached',
+      sessionName: 'task',
+    },
+  });
+  let saved = record;
+  let attempts = 0;
+  const calls = [];
+  const result = await resumeExecution(
+    {
+      get: () => saved,
+      save: (r) => {
+        if (r.options.launchPending === false && ++attempts === 1) {
+          throw Error('Failed to acquire lock for database write');
+        }
+        saved = globalThis.structuredClone(r);
+      },
+    },
+    record.uuid,
+    {
+      probe: () => ({ alive: false, state: SessionState.STOPPED }),
+      runner: (_, args) => {
+        calls.push(args[0]);
+        return { success: true, stdout: args[0] === 'inspect' ? '{}' : 'id' };
+      },
+      startWatcher: () => true,
+    }
+  );
+  expect(result.success).toBe(true);
+  expect(calls).not.toContain('stop');
+  expect(saved.options.launchPending).toBe(false);
+  expect(attempts).toBeGreaterThanOrEqual(2);
+});
+
+it('journals a stopped launch while the store remains locked (#300)', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'launch-300-'));
   try {
     const options = { appFolder: dir, useLinks: false };
@@ -266,13 +304,6 @@ it('retries a launch lock timeout before stopping and journals a failed stop rec
     });
     store.save(record);
     const busy = Error('Failed to acquire lock for database write');
-    let attempts = 0;
-    retryLaunch(() => {
-      if (++attempts === 1) {
-        throw busy;
-      }
-    });
-    expect(attempts).toBe(2);
     record.options.launchPending = false;
     const lock = new LockManager(store.lockFilePath);
     expect(lock.acquire()).toBe(true);

@@ -30,7 +30,13 @@ import {
   isClinkInstalled,
   parseLinkedRecords,
 } from './execution-store-links.js';
-import { overlay, retire, mirror, sameAttempt } from './store-observations.js';
+import {
+  overlay,
+  retire,
+  mirror,
+  sameAttempt,
+  mergeLaunch,
+} from './store-observations.js';
 import { atomicWrite } from './atomic-write.js';
 import { decodeStoreContent } from './store-decode-cache.js';
 import { LockManager } from './store-lock.js';
@@ -487,11 +493,7 @@ class ExecutionStore {
     return result.success;
   }
 
-  /**
-   * Save an execution record (creates or updates)
-   * @param {ExecutionRecord} record
-   * @returns {boolean}
-   */
+  // A stopped launch gets one lock attempt before falling back to the journal.
   save(record, previous = null, stopped = false) {
     const lock = new LockManager(this.lockFilePath);
 
@@ -523,7 +525,7 @@ class ExecutionStore {
       }
 
       if (existingIndex >= 0) {
-        records[existingIndex] = record;
+        records[existingIndex] = mergeLaunch(current, record);
       } else {
         records.push(record);
       }
@@ -534,7 +536,9 @@ class ExecutionStore {
         this,
         lock,
         [record.uuid],
-        record.options.launchPending !== undefined
+        stopped ||
+          (record.status === 'executing' &&
+            record.options.launchPending !== undefined)
       );
       return true;
     } finally {

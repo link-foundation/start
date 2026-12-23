@@ -157,7 +157,32 @@ function retire(store, files) {
 function sameAttempt(a, b) {
   return JSON.stringify(identity(a)) === JSON.stringify(identity(b));
 }
+// The watcher or a poll can finish this attempt while the launcher waits
+// for the lock. Keep its terminal facts, including the actual exit code.
+function mergeLaunch(current, record) {
+  if (
+    record.options.launchPending !== false ||
+    record.status !== 'executing' ||
+    current.status === 'executing' ||
+    !sameAttempt(current, record)
+  ) {
+    return record;
+  }
+  current.options = {
+    ...record.options,
+    ...current.options,
+    launchPending: false,
+  };
+  if (record.options.containerId) {
+    current.options.containerId = record.options.containerId;
+  }
+  if (current.attempt && record.attempt?.launchAcceptedAt) {
+    current.attempt.launchAcceptedAt = record.attempt.launchAcceptedAt;
+  }
+  return current;
+}
 export {
+  mergeLaunch,
   observation,
   publish,
   queueObservations,
@@ -184,11 +209,12 @@ export function mirror(store, lock, ids, launch = false) {
       return false;
     }
     const files = launch ? [] : batches(store, '.links');
-    if (!ids.length && !files.length) {
+    const uncommitted = ids.length ? [] : batches(store, '.json');
+    if (!ids.length && !files.length && !uncommitted.length) {
       return true;
     }
     const pending = new Set(ids);
-    for (const file of files) {
+    for (const file of [...files, ...uncommitted]) {
       for (const { key } of JSON.parse(fs.readFileSync(file, 'utf8'))) {
         pending.add(key[0]);
       }

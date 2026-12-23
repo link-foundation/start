@@ -564,5 +564,11 @@ it('Docker exit repairs a pending launch across store reopen (#300)', () => {
         launchPending: r.options.launchPending,
       }).toEqual(expected);
     }
+    record.options.launchPending = false;
+    store.save(record);
+    expect(store.get(record.uuid)).toMatchObject({
+      status: expected.status,
+      exitCode: expected.exitCode,
+    });
   });
 });
