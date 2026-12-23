@@ -780,15 +780,8 @@ pub fn list_executions_filtered(
     let all = store.get_all();
     // One docker inspect for every listed container (issue #243).
     let (records, current_times, process_ids) = with_docker_inspect_batch(&all, || {
-        let mut records: Vec<ExecutionRecord> = all
-            .iter()
-            .map(|stored| {
-                let enriched = enrich_detached_status(stored);
-                crate::container_removal::persist_container_removal(store, stored, &enriched);
-                crate::execution_pause::persist_pause_reconciliation(store, stored, &enriched);
-                enriched
-            })
-            .collect();
+        let mut records: Vec<ExecutionRecord> = all.iter().map(enrich_detached_status).collect();
+        store.queue_observations(&all, &records);
         if running_only {
             records.retain(|record| record.status == ExecutionStatus::Executing);
         }
@@ -848,8 +841,10 @@ pub fn query_status(
     // probes are answered by one inspect (issue #243).
     let (enriched, process_ids) = with_docker_inspect_batch(std::slice::from_ref(&record), || {
         let enriched = enrich_detached_status(&record);
-        crate::container_removal::persist_container_removal(store, &record, &enriched);
-        crate::execution_pause::persist_pause_reconciliation(store, &record, &enriched);
+        store.queue_observations(
+            std::slice::from_ref(&record),
+            std::slice::from_ref(&enriched),
+        );
         let process_ids = collect_process_ids(&enriched);
         (enriched, process_ids)
     });

@@ -253,3 +253,43 @@ it('a dead launcher does not permanently block a later resume', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it('retries a launch lock timeout before stopping and journals a failed stop recovery (#300)', async () => {
+  const { retryLaunch, failLaunchedPersistence } =
+    await import('../src/lib/launch-persistence.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'launch-300-'));
+  try {
+    const options = { appFolder: dir, useLinks: false };
+    const store = new ExecutionStore(options);
+    const record = new ExecutionRecord({
+      options: { launchPending: true, isolated: 'docker', sessionName: 'task' },
+    });
+    store.save(record);
+    const busy = Error('Failed to acquire lock for database write');
+    let attempts = 0;
+    retryLaunch(() => {
+      if (++attempts === 1) {
+        throw busy;
+      }
+    });
+    expect(attempts).toBe(2);
+    record.options.launchPending = false;
+    const lock = new LockManager(store.lockFilePath);
+    expect(lock.acquire()).toBe(true);
+    const warning = JSON.parse(
+      failLaunchedPersistence(store, record, () => ({ success: true }), busy)
+    );
+    expect(warning.running).toBe(false);
+    const reopened = new ExecutionStore(options);
+    expect(reopened.get(record.uuid)).toMatchObject({
+      status: 'executed',
+      exitCode: -1,
+      options: { launchPending: false },
+    });
+    lock.release();
+    reopened.save(new ExecutionRecord());
+    expect(reopened.get(record.uuid).options.launchPending).toBe(false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -266,6 +266,34 @@ mod with_fake_docker {
     }
 
     #[test]
+    fn pending_exit_survives_reopen_without_taking_the_database_lock() {
+        let fixtures: Value =
+            serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
+        let temp = TempDir::new().unwrap();
+        let mut record = kept_container_record(ExecutionStatus::Executing);
+        record
+            .options
+            .insert("launchPending".into(), Value::Bool(true));
+        let store = store_with(&temp, &record);
+        let mut lock =
+            start_command::execution_store::LockManager::new(temp.path().join("executions.lock"));
+        assert!(lock.acquire(1000));
+        with_docker(&EXITED.replace("false 1", "false 137"), || {
+            let result = status_json(&store, &record.uuid);
+            let saved = test_store(temp.path()).get(&record.uuid).unwrap().to_json();
+            for r in [result, saved] {
+                assert_eq!(
+                    serde_json::json!({"status":r["status"],"exitCode":r["exitCode"],"launchPending":r["options"]["launchPending"]}),
+                    fixtures["launch-exit"]
+                );
+            }
+        });
+        lock.release();
+        store.save(&ExecutionRecord::new("other")).unwrap();
+        assert_eq!(store.get(&record.uuid).unwrap().exit_code, Some(137));
+    }
+
+    #[test]
     fn list_persists_the_observation_and_keeps_its_first_time() {
         let fixtures: Value =
             serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
@@ -470,4 +498,31 @@ mod with_fake_docker {
         assert_eq!(record.status, ExecutionStatus::Executed);
         assert_eq!(record.container_state, None);
     }
+}
+
+#[test]
+fn stopped_launch_is_terminal_while_the_store_lock_is_busy() {
+    let temp = TempDir::new().unwrap();
+    let store = test_store(temp.path());
+    let mut record = kept_container_record(ExecutionStatus::Executing);
+    record
+        .options
+        .insert("launchPending".into(), Value::Bool(true));
+    store.save(&record).unwrap();
+    let mut lock =
+        start_command::execution_store::LockManager::new(temp.path().join("executions.lock"));
+    assert!(lock.acquire(1000));
+    record.complete(-1);
+    record
+        .options
+        .insert("launchPending".into(), Value::Bool(false));
+    store.save_stopped_launch(&record);
+    let reopened = test_store(temp.path());
+    let saved = reopened.get(&record.uuid).unwrap();
+    assert_eq!(saved.status, ExecutionStatus::Executed);
+    assert_eq!(saved.exit_code, Some(-1));
+    assert_eq!(saved.options["launchPending"], false);
+    lock.release();
+    reopened.save(&ExecutionRecord::new("other")).unwrap();
+    assert_eq!(store.get(&record.uuid).unwrap().exit_code, Some(-1));
 }

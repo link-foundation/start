@@ -1110,6 +1110,7 @@
       "javascript": {
         "implementation": [
           "js/src/lib/execution-store.js",
+          "js/src/lib/store-observations.js",
           "js/src/lib/execution-store-links.js",
           "js/src/lib/store-lock.js",
           "js/src/lib/atomic-write.js",
@@ -1118,6 +1119,8 @@
         ],
         "tests": [
           "js/test/execution-store.js",
+          "js/test/regression-225.js",
+          "js/test/regression-193.js",
           "js/test/regression-263.js",
           "js/test/regression-207.js",
           "js/test/regression-243.js",
@@ -1127,15 +1130,19 @@
       "rust": {
         "implementation": [
           "rust/src/lib/execution_store.rs",
+          "rust/src/lib/store_observations.rs",
           "rust/src/lib/execution_store_links.rs",
           "rust/src/lib/execution_store_cases.rs",
           "rust/src/lib/store_lock.rs",
+          "rust/src/lib/local_hostname.rs",
           "rust/src/lib/store_decode_cache.rs",
           "rust/src/lib/atomic_write.rs",
           "rust/src/lib/lino_value_json.rs"
         ],
         "tests": [
           "rust/tests/execution_store.rs",
+          "rust/tests/regression_225.rs",
+          "rust/tests/regression_193.rs",
           "rust/tests/regression_263_status.rs",
           "rust/tests/regression_207.rs",
           "rust/tests/regression_243.rs",
@@ -1143,6 +1150,14 @@
         ]
       },
       "manualRust": [
+        {
+          "path": "rust/src/lib/store_observations.rs",
+          "reason": "Native atomic file publication and replay of optional JSON patches from js/src/lib/store-observations.js uses dynamic records, Maps and filesystem error handling.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/204"
+          ]
+        },
         {
           "path": "rust/src/lib/execution_store.rs",
           "reason": "Native filesystem/process adapter for execution-records; its JavaScript contract uses optional/nullish fields, dynamic object/JSON records, callbacks and closures, array/list operations, string operations, classes, Map/Set, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
@@ -1180,6 +1195,13 @@
             "https://github.com/link-foundation/meta-language/issues/210",
             "https://github.com/link-foundation/meta-language/issues/211",
             "https://github.com/link-foundation/meta-language/issues/212"
+          ]
+        },
+        {
+          "path": "rust/src/lib/local_hostname.rs",
+          "reason": "Native hostname adapter used by store locks and launch ownership, matching os.hostname() in JavaScript.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222"
           ]
         },
         {
@@ -1244,6 +1266,12 @@
         }
       ],
       "translationBlockers": [
+        {
+          "construct": "ES module imports of native Bun and node: adapters",
+          "source": "js/src/lib/store-observations.js",
+          "line": 4,
+          "issue": "https://github.com/link-foundation/meta-language/issues/222"
+        },
         {
           "construct": "ES module imports of native Bun and node: adapters",
           "source": "js/src/lib/execution-store.js",
@@ -2754,8 +2782,7 @@
       },
       "rust": {
         "implementation": [
-          "rust/src/lib/user_manager.rs",
-          "rust/src/lib/local_hostname.rs"
+          "rust/src/lib/user_manager.rs"
         ],
         "tests": [
           "rust/tests/user_manager.rs",
@@ -2766,19 +2793,6 @@
         {
           "path": "rust/src/lib/user_manager.rs",
           "reason": "Native filesystem/process adapter for user-management; its JavaScript contract uses dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
-          "blockers": [
-            "https://github.com/link-foundation/meta-language/issues/222",
-            "https://github.com/link-foundation/meta-language/issues/206",
-            "https://github.com/link-foundation/meta-language/issues/207",
-            "https://github.com/link-foundation/meta-language/issues/208",
-            "https://github.com/link-foundation/meta-language/issues/209",
-            "https://github.com/link-foundation/meta-language/issues/211",
-            "https://github.com/link-foundation/meta-language/issues/212"
-          ]
-        },
-        {
-          "path": "rust/src/lib/local_hostname.rs",
-          "reason": "Typed native representation and control flow for user-management; its JavaScript contract uses dynamic object/JSON records, callbacks and closures, array/list operations, string operations, regular expressions, try/catch, switch, destructuring. See the feature's anchored translationBlockers; carried code is not executable Rust.",
           "blockers": [
             "https://github.com/link-foundation/meta-language/issues/222",
             "https://github.com/link-foundation/meta-language/issues/206",

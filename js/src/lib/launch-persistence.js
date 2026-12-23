@@ -1,13 +1,30 @@
 /** Reserve before launch, and identify/stop a launch whose final save failed. */
 import { getDockerCommand } from './docker-cleanup.js';
+import { observation, publish } from './store-observations.js';
 import { markLaunch } from './launch-owner.js';
+
+// A lock timeout means the transaction never began. Retry the whole
+// operation (including reservation checks), never a partially written file.
+function retryLaunch(save) {
+  try {
+    return save();
+  } catch (error) {
+    if (error.message !== 'Failed to acquire lock for database write') {
+      throw error;
+    }
+    if (process.env.START_DEBUG === '1') {
+      console.error('[DEBUG] Retrying launch after store lock timeout');
+    }
+    return save();
+  }
+}
 
 function reserveLaunch(store, record, previous) {
   markLaunch(record);
   if (typeof store.reserveLaunch === 'function') {
-    store.reserveLaunch(record, previous);
+    retryLaunch(() => store.reserveLaunch(record, previous));
   } else {
-    store.save(record);
+    retryLaunch(() => store.save(record));
   }
 }
 
@@ -41,15 +58,25 @@ function failLaunchedPersistence(store, record, runner, error) {
     record.status = 'executed';
     record.exitCode = -1;
     record.endTime = new Date().toISOString();
+    record.observedAt = record.endTime;
     record.endTimeSource = 'observed-at';
     record.options.launchPending = false;
     try {
-      store.save(record);
+      store.save(record, null, true);
     } catch {
-      /* Completion watcher remains attached. */
+      // The launcher must leave durable evidence even while the database
+      // remains locked. A watcher that already finished wins on replay.
+      try {
+        if (!store.appFolder) {
+          throw Error('Store has no recovery directory');
+        }
+        publish(store, [observation(record, record, true)]);
+      } catch (recovery) {
+        warning.recoveryError = recovery.message;
+      }
     }
   }
   return JSON.stringify(warning);
 }
 
-export { reserveLaunch, rollbackLaunch, failLaunchedPersistence };
+export { retryLaunch, reserveLaunch, rollbackLaunch, failLaunchedPersistence };

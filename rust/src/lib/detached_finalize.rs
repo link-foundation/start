@@ -213,6 +213,11 @@ fn finalize_with_deadline(
         Some(0) if finished_at.is_none() => None,
         code => code,
     };
+    if record.options.contains_key("launchPending") {
+        record
+            .options
+            .insert("launchPending".into(), serde_json::json!(false));
+    }
     record.status = if timed_out {
         ExecutionStatus::TimedOut
     } else {

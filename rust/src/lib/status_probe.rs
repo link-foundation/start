@@ -23,6 +23,7 @@ use std::process::Command;
 #[derive(Clone, Default)]
 pub struct DockerState {
     pub running: bool,
+    exited: bool,
     exit_code: Option<i32>,
     oom_killed: Option<bool>,
     /// `.State.StartedAt`, normalized (issue #171.1).
@@ -63,7 +64,7 @@ impl DockerState {
 pub(crate) fn inspect_docker_state(session_name: &str) -> Option<DockerState> {
     let format = concat!(
         "{{.State.Running}} {{.State.ExitCode}} {{.State.OOMKilled}} ",
-        "{{.State.StartedAt}} {{.State.FinishedAt}}"
+        "{{.State.StartedAt}} {{.State.FinishedAt}} {{.State.Status}}"
     );
     // Answered by the query's batched inspect when it has one (issue #243).
     let stdout = match crate::docker_inspect_batch::prefetched_inspect(format, session_name) {
@@ -95,6 +96,7 @@ pub(crate) fn inspect_docker_state(session_name: &str) -> Option<DockerState> {
     let started_at = normalize_docker_timestamp(parts.next());
     let finished_at = normalize_docker_timestamp(parts.next());
     Some(DockerState {
+        exited: matches!(parts.next(), Some("exited" | "dead")),
         running,
         exit_code,
         oom_killed,
@@ -271,9 +273,6 @@ pub(crate) fn apply_end_time(
 /// returns an updated copy with status "executed". If it shows "executed" but
 /// the session is still running, returns a copy with status "executing".
 pub(crate) fn resolve_detached_status(record: &ExecutionRecord) -> ExecutionRecord {
-    if crate::launch_owner::has_active_launch(record) {
-        return record.clone();
-    }
     let is_detached_docker = is_detached_docker_record(record);
     let docker_state = if is_detached_docker {
         read_docker_state(record)
@@ -281,6 +280,15 @@ pub(crate) fn resolve_detached_status(record: &ExecutionRecord) -> ExecutionReco
         None
     };
 
+    let pending = record.options.get("launchPending") == Some(&serde_json::Value::Bool(true));
+    if pending
+        && (crate::launch_owner::has_active_launch(record) || docker_state.is_some())
+        && docker_state
+            .as_ref()
+            .is_none_or(|d| d.running || (!d.exited && d.finished_at.is_none()))
+    {
+        return record.clone();
+    }
     // `oomKilled` is exposed alongside the status, but never decides it (#151).
     let oom_killed = resolve_oom_observation(record, docker_state.as_ref());
     let clone_record = || {
@@ -379,6 +387,11 @@ pub(crate) fn resolve_detached_status(record: &ExecutionRecord) -> ExecutionReco
             );
         }
         apply_end_time(&mut enriched, docker_state.as_ref(), &footer);
+        if pending && docker_state.is_some() {
+            enriched
+                .options
+                .insert("launchPending".into(), serde_json::Value::Bool(false));
+        }
         crate::exit_evidence::add_lost_watcher_evidence(
             &mut enriched,
             record,

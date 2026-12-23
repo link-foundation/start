@@ -152,6 +152,9 @@ function finalizeDetachedExecution(options = {}) {
   // Without a `FinishedAt`, `ExitCode=0` is Docker's zero value for a container
   // that has not finished — never an observed success (issue #174).
   const exitCode = described.code === 0 && !finishedAt ? null : described.code;
+  if (record.options?.launchPending) {
+    record.options.launchPending = false;
+  }
   record.status = timedOut ? 'timed_out' : 'executed';
   if (exitCode !== null) {
     record.exitCode = exitCode;

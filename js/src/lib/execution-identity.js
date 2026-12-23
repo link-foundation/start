@@ -10,6 +10,7 @@
  * root session from it.
  */
 
+import { mirror } from './store-observations.js';
 import { LockManager } from './execution-store.js';
 function hasName(record, identifier) {
   const options = record.options || {};
@@ -84,9 +85,12 @@ function withStoreLock(store, mutate) {
     const changed = mutate(records);
     if (changed) {
       store.writeLinoRecords(records);
-      if (store.useLinks) {
-        store.writeLinksRecord(changed);
-      }
+      mirror(
+        store,
+        lock,
+        [changed.uuid],
+        Boolean(changed.options.launchPending)
+      );
     }
     return changed;
   } finally {
