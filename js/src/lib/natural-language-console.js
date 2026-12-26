@@ -857,20 +857,18 @@ function renderAgentTranscript(agent) {
         `${ROUND_INDENT}Executed ${result.name} (id ${result.tool_call_id}) ok=${result.ok}, exit_code=${code}:`
       );
       const plain = plainResultBodyLines(result.output);
-      lines.push(
-        ...(plain.length === 0
-          ? [`${DETAIL_INDENT}(no output)`]
-          : plain.map((line) => `${DETAIL_INDENT}${line}`))
-      );
+      if (plain.length === 0) {
+        lines.push(`${DETAIL_INDENT}(no output)`);
+      }
+      for (const line of plain) {
+        lines.push(`${DETAIL_INDENT}${line}`);
+      }
     }
-    // The raw body is kept verbatim, just parked in the appendix.
     if (round.receipt.body) {
-      bodies.push(
-        `${ROUND_INDENT}Round ${round.round} response body:`,
-        ...splitPlainLines(round.receipt.body).map(
-          (line) => `${ROUND_INDENT}${line}`
-        )
-      );
+      bodies.push(`${ROUND_INDENT}Round ${round.round} response body:`);
+      for (const line of splitPlainLines(round.receipt.body)) {
+        bodies.push(`${ROUND_INDENT}${line}`);
+      }
     }
   }
   lines.push('', `Executed tool calls: ${(agent.executed ?? []).length}`);
@@ -881,7 +879,7 @@ function renderAgentTranscript(agent) {
   }
   if (bodies.length > 0) {
     lines.push('', APPENDIX_MARKER);
-    lines.push(...bodies);
+    return lines.concat(bodies);
   }
   return lines;
 }

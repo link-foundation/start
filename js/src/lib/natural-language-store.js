@@ -240,7 +240,11 @@ function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
   }
   // System messages: written once, at the top of the log, before the prompts.
   for (const message of systemMessages) {
-    lines.push('', '=== System message ===', ...indentedBlock(message.content));
+    lines.push(
+      '',
+      '=== System message ===',
+      indentedBlock(message.content).join('\n')
+    );
   }
   // Prompts: the task text is the primary prompt; the transcript below carries
   // every continuation and follow-up prompt sent to the target.
@@ -260,13 +264,13 @@ function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
   if (agent) {
     // The full agentic transcript: prompts, thinking, speech, commands with
     // output and exit status.
-    lines.push(...renderAgentTranscript(agent));
+    lines.push(renderAgentTranscript(agent).join('\n'));
     // The final speech, recorded even when the last round drew nothing else.
     if (agent.progress?.speech) {
       lines.push(
         '',
         '=== Final speech ===',
-        ...indentedBlock(agent.progress.speech)
+        indentedBlock(agent.progress.speech).join('\n')
       );
     }
     // The final round's thinking, when the model provided any.
@@ -274,7 +278,7 @@ function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
       lines.push(
         '',
         '=== Thinking ===',
-        ...indentedBlock(agent.finalReasoning)
+        indentedBlock(agent.finalReasoning).join('\n')
       );
     }
   }
@@ -283,7 +287,7 @@ function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
     lines.push(
       '',
       '=== Raw receipt body (appendix) ===',
-      ...indentedBlock(receipt.body)
+      indentedBlock(receipt.body).join('\n')
     );
   }
   lines.push('', '='.repeat(50), `Finished: ${timestamp()}`);

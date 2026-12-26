@@ -210,57 +210,39 @@ function planSummaryParts(length, config = {}) {
 // the logs). Content is only ever split at these starts, never mid-content.
 const BOUNDARY_LINE = /^(#{1,6}\s|\$\s)/;
 
-/**
- * Offsets of the whole message and command boundaries in the content: the
- * start offset of every line that opens a heading or a command.
- * @param {string} content - The content to split
- * @returns {number[]} Boundary offsets (strictly inside the content)
- */
-function boundaryPositions(content) {
-  const positions = [];
-  let offset = 0;
-  for (const line of content.split('\n')) {
-    if (BOUNDARY_LINE.test(line) && offset > 0 && offset < content.length) {
-      positions.push(offset);
+function* splitOffsets(content, pattern) {
+  for (const match of content.matchAll(pattern)) {
+    if (match.index > 0) {
+      yield match.index;
     }
-    offset += line.length + 1;
   }
-  return positions;
 }
 
-/**
- * Choose split points near the even part positions, picking for each ideal
- * position the nearest candidate strictly after the previously chosen split
- * and strictly inside the content. Candidates that would break a whole
- * message or command are never chosen, and split points are strictly
- * increasing, so every part is whole and non-empty.
- * @param {string} content - The content to split
- * @param {number[]} candidates - Sorted candidate split offsets
- * @param {number} partCount - The number of parts to produce
- * @returns {number[]} The chosen strictly increasing split offsets
- */
+function messageBoundaries(content) {
+  return splitOffsets(content, new RegExp(BOUNDARY_LINE.source, 'gm'));
+}
+
+function boundaryPositions(content) {
+  return [...messageBoundaries(content)];
+}
+
+// Scan in order and keep only the nearest point for each desired split.
+// A large log can have millions of whitespace or command boundaries.
 function pickSplitPoints(content, candidates, partCount) {
-  const usable = [...new Set(candidates)].sort((a, b) => a - b);
   const points = [];
-  let after = 0;
-  for (let index = 1; index < partCount; index += 1) {
+  let next = candidates.next().value;
+  for (let index = 1; index < partCount && next !== undefined; index += 1) {
     const ideal = Math.floor((content.length * index) / partCount);
-    let chosen = null;
-    for (const candidate of usable) {
-      if (candidate <= after || candidate >= content.length) {
-        continue;
-      }
-      if (
-        chosen === null ||
-        Math.abs(candidate - ideal) < Math.abs(chosen - ideal)
-      ) {
-        chosen = candidate;
-      }
+    let chosen = next;
+    next = candidates.next().value;
+    while (
+      next !== undefined &&
+      Math.abs(next - ideal) < Math.abs(chosen - ideal)
+    ) {
+      chosen = next;
+      next = candidates.next().value;
     }
-    if (chosen !== null) {
-      points.push(chosen);
-      after = chosen;
-    }
+    points.push(chosen);
   }
   return points;
 }
@@ -290,18 +272,19 @@ function sliceParts(content, points) {
  * splitting always makes progress. The parts concatenate back to the original
  * content exactly.
  * @param {string} content - The content to split
- * @param {number} partCount - The number of parts to attempt (>= 2)
+ * @param {number} requestedParts - The number of parts to attempt (>= 2)
  * @returns {string[]} The parts; fewer than partCount when boundaries are scarce
  */
-function splitIntoParts(content, partCount) {
+function splitIntoParts(content, requestedParts) {
   const text = String(content ?? '');
-  if (partCount <= 1 || text.length === 0) {
+  const partCount = Math.min(64, text.length, requestedParts);
+  if (partCount <= 1) {
     return [text];
   }
-  let points = pickSplitPoints(text, boundaryPositions(text), partCount);
+  let points = pickSplitPoints(text, messageBoundaries(text), partCount);
   if (points.length === 0) {
     // No message/command boundary: split at whitespace runs instead.
-    const whitespace = [...text.matchAll(/\s/g)].map((match) => match.index);
+    const whitespace = splitOffsets(text, /\s/g);
     points = pickSplitPoints(text, whitespace, partCount);
   }
   if (points.length === 0) {
@@ -334,35 +317,54 @@ async function summarizeContent(content, options = {}) {
   const { summarize, config = {}, depth = 0 } = options;
   const budget = summaryInputBudgetFor(config);
   const text = String(content ?? '');
-  if (text.length <= budget || depth >= MAX_SUMMARY_DEPTH) {
+  if (text.length <= budget) {
     return summarize(text);
   }
-  const parts = splitIntoParts(text, planSummaryParts(text.length, config));
-  if (parts.length < 2) {
-    // Nothing splittable: one pass, the agent's own context window is the bound.
-    return summarize(text);
+  const limit = {
+    ok: false,
+    text: '',
+    error: 'Cannot reduce summary within input budget',
+    budgetExceeded: true,
+  };
+  if (depth >= MAX_SUMMARY_DEPTH) {
+    return limit;
   }
-  const partSummaries = [];
+  const parts = splitIntoParts(
+    text,
+    Math.max(2, planSummaryParts(text.length, config))
+  );
+  const summaries = [];
+  let last;
+  let size = 0;
   for (const part of parts) {
-    partSummaries.push(
-      await summarizeContent(part, { summarize, config, depth: depth + 1 })
-    );
-  }
-  const summarized = partSummaries.filter((part) => part.ok);
-  if (summarized.length === 0) {
-    return (
-      partSummaries.at(-1) ?? {
-        ok: false,
-        text: '',
-        error: 'no part summarized',
+    last = await summarizeContent(part, {
+      summarize,
+      config,
+      depth: depth + 1,
+    });
+    if (last.budgetExceeded) {
+      return last;
+    }
+    if (last.ok) {
+      const summary = String(last.text ?? '');
+      size += summary.length;
+      if (size >= text.length) {
+        return limit;
       }
-    );
+      summaries.push(summary);
+    }
   }
-  const joined = summarized.map((part) => part.text).join('\n\n');
-  if (joined.length <= budget) {
-    return summarize(joined);
+  if (summaries.length === 0) {
+    return last;
   }
-  return summarizeContent(joined, { summarize, config, depth: depth + 1 });
+  // Drop separators only if they would prevent progress with tiny budgets.
+  const separator =
+    size + 2 * (summaries.length - 1) < text.length ? '\n\n' : '';
+  return summarizeContent(summaries.join(separator), {
+    summarize,
+    config,
+    depth: depth + 1,
+  });
 }
 
 // Build the combined run record: per target, the final answer, the executed

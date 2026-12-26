@@ -133,6 +133,24 @@ describe('natural-language-summary summarizeContent recursion', () => {
     return { requests, summarize };
   }
 
+  it('stops a non-shrinking reduction without sending oversized input', async () => {
+    const requests = [];
+    const result = await summarizeContent('abcdefgh', {
+      config: { summaryInputBudget: 4 },
+      summarize(text) {
+        requests.push(text);
+        return { ok: true, text };
+      },
+    });
+    expect(requests).toEqual(['abcd', 'efgh']);
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain('budget');
+  });
+
+  it('limits the number of splits to nonempty pieces', () => {
+    expect(splitIntoParts('abc', 100)).toEqual(['a', 'b', 'c']);
+  });
+
   it('summarizes in one pass when the content fits the budget', async () => {
     const { requests, summarize } = scriptedSummarizer();
     const result = await summarizeContent('short content', {
