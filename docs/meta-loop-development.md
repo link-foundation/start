@@ -1,6 +1,11 @@
 # How we do development — the meta-loop
 
-This is the operating process for the requirements-audit work across the three
+> This document records the earlier collection process. For current testing,
+> follow [offline replay](offline-replay.md). Use existing captures first.
+> Any live test requires explicit approval for that one task, followed by
+> conversion and verification before another run. Keep raw logs private.
+
+This was the operating process for the requirements-audit work across the three
 pull requests: start-command #291, formal-ai #1710, disk-space-saviour #95. The
 architect's verbatim instructions live in formal-ai
 `docs/architect-notes/2026-12-13-natural-language-mode-executes-and-the-meta-loop.md`.

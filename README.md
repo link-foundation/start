@@ -126,55 +126,39 @@ statuses, resource controls and examples.
 
 ### Natural language mode
 
-Natural language mode is the multi-agent form of `$`: the input is treated as
-natural language only and passed directly to the configured agents (Formal AI
-first, then Qwen by default). The shell contract does not run in this mode —
-the input is not executed as a shell command — and pattern recognition
-(substitutions / aliases) is disabled, because the input is not a command.
-After the agents answer, the CLI saves a receipt per target and returns.
+Use `start --natural-language -- "list the files in this directory"` for one
+task. To send every top-level task to the configured targets, set
+`START_NL_MODE=1` or save the following [Links Notation example](examples/natural-language.lino)
+in `$XDG_CONFIG_HOME/start-command/natural-language.lino` (by default
+`~/.config/start-command/natural-language.lino`). Update the two endpoints
+and log paths before enabling it.
 
-Set `START_NL_MODE=1` in your environment or put this configuration in
-`$XDG_CONFIG_HOME/start-command/natural-language.json` (defaults to
-`~/.config/start-command/natural-language.json`).
-
-```json
-{
-  "enabled": true,
-  "targets": ["formal-ai", "qwen"],
-  "formalAiBaseUrl": "http://127.0.0.1:8080/api/openai/v1",
-  "qwenBaseUrl": "http://127.0.0.1:8081/v1",
-  "executionMode": "sequential",
-  "timeoutMs": 300000,
-  "prDir": "/path/to/your/log-review-checkout",
-  "logDir": "natural-language-data"
-}
+```lino
+natural-language:
+  enabled true
+  targets:
+    formal-ai
+    qwen
+  formalAiBaseUrl "http://127.0.0.1:8080/api/openai/v1"
+  qwenBaseUrl "http://127.0.0.1:8081/v1"
+  executionMode sequential
+  timeoutMs 300000
+  agentCleanup true
+  prDir "log-review-checkout"
+  logDir "natural-language-data"
 ```
 
-To migrate from `shadow.json`, move the settings into `natural-language.json`
-using the same field names.
+The launcher skips shell execution and substitutions for the input. By
+default it asks Formal AI and then Qwen for a completion and records each
+outcome, including failures. The JavaScript CLI also supports agents that
+can run commands and edit files with your permissions. Enable those tools
+only with trusted targets. Review the logs before sharing them.
 
-Replace the example URLs with your OpenAI-compatible endpoints. Each endpoint
-receives a POST to `<base URL>/chat/completions` with the target name as the
-model and the task text as a user message. Endpoints without a configured URL
-get an error receipt. Logs include the prompt and the endpoint's response, so
-review them before committing or sharing.
-
-`executionMode` is `sequential` by default (Formal AI answers first, then Qwen
-double-checks the same task) or `parallel` when both should run at once.
-`timeoutMs` is the request ceiling for both targets; it defaults to 300000
-(5 minutes) so complex agentic tasks can finish.
-
-Environment overrides are `START_NL_MODE` (use `0` to disable),
-`START_NL_TARGETS` (comma- or space-separated), `START_NL_LOG_DIR`,
-`START_NL_PR_DIR`, `START_NL_FORMAL_AI_BASE_URL`, `START_NL_QWEN_BASE_URL`,
-`START_NL_EXECUTION_MODE` and `START_NL_TIMEOUT_MS`. Use `--natural-language`
-to enable the mode for one invocation. A relative `logDir` is resolved under
-`prDir` when supplied, or under the working directory. An absolute `logDir` is
-used directly. With only `prDir`, logs go directly into that folder. With
-neither directory set, logs go into `.start-nl` in the working directory.
-Each task folder contains `prompt.md` and timestamped logs grouped by target,
-so the collection folder accumulates the queue of tasks. Repeated prompts
-reuse their folder and append new logs.
+Use `START_NL_MODE=0` to disable the global setting. See the
+[natural language guide](docs/natural-language.md) for migration, target
+selection, collection directories, cleanup and exit codes. The
+[offline replay guide](docs/offline-replay.md) explains how to convert logs
+to regression cases without running a model.
 
 ## Features
 
