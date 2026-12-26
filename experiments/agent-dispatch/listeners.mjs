@@ -1,4 +1,4 @@
-// Finite, offline reproduction for command-stream 4.0.2. Run from the checkout:
+// Offline reproduction for link-foundation/command-stream#274 on 4.0.2 and 4.0.3:
 // node experiments/agent-dispatch/listeners.mjs
 import { getEventListeners } from 'node:events';
 import { ProcessRunner } from '../../js/node_modules/command-stream/src/process-runner.mjs';

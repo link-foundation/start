@@ -507,7 +507,7 @@ async function runAgentProcess(
     runner.kill();
   };
   const release = observeAgent(abort);
-  // command-stream 4.0.2 retains listeners on caller-owned signals.
+  // Own this listener until exit (link-foundation/command-stream#274).
   signal?.addEventListener('abort', abort, { once: true });
   try {
     result = await runner;
