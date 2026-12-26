@@ -105,3 +105,26 @@ for (const mode of ['graceful', 'supervise']) {
     }
   }, 20000);
 }
+
+it('releases signal handlers and the CPU monitor lock when a container disappears', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'monitor-stop-'));
+  const record = {
+    logPath: path.join(dir, 'task.log'),
+    options: {
+      sessionName: 'gone',
+      cpuPenaltyConfig: { triggerWindowMs: 100, releaseWindowMs: 100 },
+    },
+  };
+  const listeners = () =>
+    ['SIGINT', 'SIGTERM'].map((signal) => process.listenerCount(signal));
+  const before = listeners();
+  try {
+    await cpu.monitor('', 'gone', 1, JSON.stringify(record), {
+      run: () => ({ success: true, stdout: 'false' }),
+    });
+    expect(listeners()).toEqual(before);
+    expect(fs.existsSync(`${cpu.statePath(record)}.lock`)).toBe(false);
+  } finally {
+    fs.rmSync(dir, { force: true, recursive: true });
+  }
+});

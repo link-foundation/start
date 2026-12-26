@@ -5,10 +5,11 @@
  */
 
 import assert from 'node:assert';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'bun:test';
+import { checkDocument } from 'links-notation';
 import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
 import {
   parseLinoContent,
@@ -273,6 +274,12 @@ for (const fixture of contracts.substitutions) {
         ])
       );
       const rules = parseLinoFile(file);
+      if (fixture.ordered) {
+        assert.deepEqual(
+          rules.map(({ pattern, replacement }) => [pattern, replacement]),
+          fixture.ordered
+        );
+      }
       assert.equal(
         matchAndSubstitute(fixture.input, rules).command,
         fixture.expected
@@ -282,3 +289,32 @@ for (const fixture of contracts.substitutions) {
     }
   });
 }
+
+test('both packages ship the same ordered table without global rule definitions', () => {
+  const table = readFileSync(
+    join(import.meta.dirname, '../src/lib/substitutions.lino'),
+    'utf8'
+  );
+  assert.equal(
+    table,
+    readFileSync(
+      join(import.meta.dirname, '../../rust/src/lib/substitutions.lino'),
+      'utf8'
+    )
+  );
+  assert.deepEqual(
+    checkDocument(table, { rules: { 'duplicate-definition': 'error' } }),
+    []
+  );
+  const pairs = [...table.matchAll(/^rule "([^"]+)" "([^"]+)"$/gm)].map(
+    ([, from, to]) => [from, to]
+  );
+  assert(pairs.length > 0);
+  assert.deepEqual(
+    parseLinoContent(table).map(({ pattern, replacement }) => [
+      pattern,
+      replacement,
+    ]),
+    pairs
+  );
+});

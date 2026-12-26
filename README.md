@@ -124,48 +124,41 @@ nothing. Each run writes evidence to its log, and the log is never uploaded.
 See [docs/formal-ai.md](docs/formal-ai.md) for the supported tools, exit
 statuses, resource controls and examples.
 
-### Global shadow mode
+### Natural language mode
 
-Shadow mode sends the original command text to Formal AI, Qwen, or both while
-the requested command runs. After the command finishes, the CLI saves a
-receipt per target and returns the command's exit status.
-
-Set `START_SHADOW_MODE=1` in your environment or put this configuration in
-`$XDG_CONFIG_HOME/start-command/shadow.lino` (defaults to
-`~/.config/start-command/shadow.lino`).
+Use `start --natural-language -- "list the files in this directory"` for one
+task. To send every top-level task to the configured targets, set
+`START_NL_MODE=1` or save the following [Links Notation example](examples/natural-language.lino)
+in `$XDG_CONFIG_HOME/start-command/natural-language.lino` (by default
+`~/.config/start-command/natural-language.lino`). Update the two endpoints
+and log paths before enabling it.
 
 ```lino
-shadow:
+natural-language:
   enabled true
   targets:
-    "formal-ai"
-    "qwen"
+    formal-ai
+    qwen
   formalAiBaseUrl "http://127.0.0.1:8080/api/openai/v1"
   qwenBaseUrl "http://127.0.0.1:8081/v1"
-  prDir "/path/to/your/log-review-checkout"
-  logDir "shadow-data"
+  executionMode sequential
+  timeoutMs 300000
+  agentCleanup true
+  prDir "log-review-checkout"
+  logDir "natural-language-data"
 ```
 
-To migrate from `shadow.json`, move the settings into `shadow.lino` using the same
-field names. Enable `START_VERBOSE=1` to diagnose unreadable or malformed
-configuration files. A rejected file contributes no overrides.
+The launcher skips shell execution and substitutions for the input. By
+default it asks Formal AI and then Qwen for a completion and records each
+outcome, including failures. The JavaScript CLI also supports agents that
+can run commands and edit files with your permissions. Enable those tools
+only with trusted targets. Review the logs before sharing them.
 
-Replace the example URLs with your OpenAI-compatible endpoints. Each endpoint
-receives a POST to `<base URL>/chat/completions` with the target name as the
-model and the original command text as a user message. Endpoints without a
-configured URL get an error receipt. Shadow logs include the prompt and the
-endpoint's response, so review them before committing or sharing.
-
-Environment overrides are `START_SHADOW_MODE` (use `0` to disable),
-`START_SHADOW_TARGETS` (comma- or space-separated), `START_SHADOW_LOG_DIR`,
-`START_SHADOW_PR_DIR`, `START_SHADOW_FORMAL_AI_BASE_URL` and
-`START_SHADOW_QWEN_BASE_URL`. Use `--shadow` to enable it for one invocation.
-A relative `logDir` is resolved under `prDir` when supplied, or under the
-working directory. An absolute `logDir` is used directly. With only `prDir`,
-logs go directly into that folder. With neither directory set, logs go into
-`.start-shadow` in the working directory.
-Each task folder contains `prompt.md` and timestamped logs grouped by target.
-Repeated prompts reuse their folder and append new logs.
+Use `START_NL_MODE=0` to disable the global setting. See the
+[natural language guide](docs/natural-language.md) for migration, target
+selection, collection directories, cleanup and exit codes. The
+[offline replay guide](docs/offline-replay.md) explains how to convert logs
+to regression cases without running a model.
 
 ## Features
 
@@ -173,13 +166,14 @@ Repeated prompts reuse their folder and append new logs.
 
 Commands can be expressed in plain English using patterns defined in `substitutions.lino`. This file uses [Links Notation](https://github.com/link-foundation/links-notation) style patterns with variables.
 
-Define each rule with two quoted references, the pattern and the shell command.
-Indent both beneath `rule:`.
+Each row is an anonymous relation headed by `rule`, followed by the quoted
+pattern and replacement. The first matching row wins. Repeating the relation
+introduces no global definitions. Both readers also accept legacy indented
+`rule:` records. They interpret each occurrence locally in file order, even
+when a global graph reader would see duplicate definitions.
 
 ```lino
-rule:
-  "install $packageName npm package"
-  "npm install $packageName"
+rule "install $packageName npm package" "npm install $packageName"
 ```
 
 For example, `$ install express npm package` executes `npm install express`.
@@ -1207,7 +1201,7 @@ START_SUBSTITUTIONS_PATH=/path/to/my-rules.lino $ install mypackage npm package
 
 ### Custom Substitutions
 
-You can create your own substitution patterns by placing a `substitutions.lino` file in `~/.start-command/substitutions.lino`. User patterns take precedence over the default ones. Convert old parenthesized rules to the indented `rule:` form above and quote each reference.
+You can create your own substitution patterns by placing a `substitutions.lino` file in `~/.start-command/substitutions.lino`. User patterns take precedence over the default ones. Use one anonymous `rule` relation per line as shown above and quote both references.
 
 The Rust binary includes the default rules and can also use an installed `substitutions.lino` beside the executable. To select a separate rules file, set `START_SUBSTITUTIONS_PATH` explicitly.
 

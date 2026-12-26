@@ -518,8 +518,8 @@ exit "$code""#
         use std::os::unix::process::CommandExt;
         child.process_group(0);
     }
-    match child.spawn() {
-        Ok(_) => IsolationResult {
+    match child.spawn().map(reap_detached) {
+        Ok(()) => IsolationResult {
             success: true,
             session_name: Some(session_name),
             message: format!("Command started in detached {session}"),
@@ -527,4 +527,12 @@ exit "$code""#
         },
         Err(error) => failure(error),
     }
+}
+
+/// Detached jobs outlive the CLI, but a library caller can stay alive for
+/// many jobs. Keep a waiter until each child exits or the process ends.
+pub(crate) fn reap_detached(mut child: std::process::Child) {
+    thread::spawn(move || {
+        let _ = child.wait();
+    });
 }

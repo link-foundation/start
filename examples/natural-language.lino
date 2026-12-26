@@ -1,0 +1,13 @@
+# Copy to ~/.config/start-command/natural-language.lino after reviewing both endpoints.
+natural-language:
+  enabled true
+  targets:
+    formal-ai
+    qwen
+  formalAiBaseUrl "http://127.0.0.1:8080/api/openai/v1"
+  qwenBaseUrl "http://127.0.0.1:8081/v1"
+  executionMode sequential
+  timeoutMs 300000
+  agentCleanup true
+  prDir "log-review-checkout"
+  logDir "natural-language-data"

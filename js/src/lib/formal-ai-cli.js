@@ -50,17 +50,7 @@ function requestText(rawCommand) {
  * @returns {Promise<number>} Exit code
  */
 async function runFormalAiCli(options) {
-  const {
-    request,
-    sessionId,
-    launch,
-    store,
-    config = {},
-    env = process.env,
-    cwd = process.cwd(),
-    out = process.stdout,
-    err = process.stderr,
-  } = options;
+  const { request, env = process.env, err = process.stderr } = options;
   const note = (text) =>
     err.write(`${text.replace(/^/gm, `${PREFIX} `).replace(/ +$/gm, '')}\n`);
   let bounds;
@@ -91,6 +81,25 @@ async function runFormalAiCli(options) {
     );
     return error.exitCode || EXIT.UNAVAILABLE;
   }
+  try {
+    return await runWithRuntime(options, runtime, bounds, deadline, note);
+  } finally {
+    // Also cover failures while claiming a launch or writing the header.
+    runtime.stop();
+  }
+}
+
+async function runWithRuntime(options, runtime, bounds, deadline, note) {
+  const {
+    request,
+    sessionId,
+    launch,
+    store,
+    config = {},
+    cwd = process.cwd(),
+    out = process.stdout,
+    err = process.stderr,
+  } = options;
   note(`runtime: ${runtimeLib.describeIdentity(runtime.identity)}`);
   note(`effects: ${bounds.effects}`);
 
@@ -150,7 +159,6 @@ async function runFormalAiCli(options) {
       return;
     }
     finalized = true;
-    runtime.stop();
     if (!evidence.outcome) {
       evidence.outcome = {
         status: 'cancelled',
@@ -188,6 +196,7 @@ async function runFormalAiCli(options) {
     if (evidence.activeKill) {
       evidence.activeKill('SIGKILL');
     }
+    runtime.stop();
     finalize(code);
   };
   process.on('exit', onExit);

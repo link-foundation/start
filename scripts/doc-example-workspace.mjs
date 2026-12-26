@@ -165,7 +165,7 @@ function verifyWorkspaceConfiguration(context, run, assertReference) {
   );
 
   const rule =
-    'rule:\n  "install $packageName npm package"\n  "npm install $packageName"';
+    'rule "install $packageName npm package" "npm install $packageName"';
   reference(rule);
   reference(
     'START_SUBSTITUTIONS_PATH=/path/to/my-rules.lino $ install mypackage npm package'

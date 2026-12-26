@@ -434,8 +434,10 @@ pub fn spawn_standalone(name: &str, options: &crate::isolation::IsolationOptions
     if !snippet.is_empty() {
         let _ = std::process::Command::new("sh")
             .args(["-c", &snippet])
+            .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn();
+            // The shell itself only starts a background monitor.
+            .status();
     }
 }

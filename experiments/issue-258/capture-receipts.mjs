@@ -2,17 +2,12 @@
 /**
  * Capture Formal AI receipts for the offline tests of issue #258.
  *
- * Starts the Formal AI runtime from START_FORMAL_AI_ROOT exactly as
- * `--use-formal-ai` does and runs each request through start's real task loop
- * in a fresh copy of a small fixture directory, once per advertised tool
- * contract: the released Bash-only contract of start 0.41.0 (`["bash"]`) and
- * start's current contract for the effect mode. Every chat completion (thinking
- * steps dropped), the tool receipts, the outcome and the fixture text are
- * written to js/test/fixtures/formal-ai/receipts-258.json, which the offline
- * stand-in (replay.mjs) answers from by request, offered tool names and turn.
+ * Capture one individually approved case in a private temporary JSON file.
+ * Inspect the result and add it to the existing offline fixtures by hand.
+ * Omit CASE_NUMBER to list scenarios without starting any runtime.
  *
  * Usage:
- *   START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-258/capture-receipts.mjs
+ *   START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-258/capture-receipts.mjs CASE_NUMBER
  */
 
 import fs from 'node:fs';
@@ -20,18 +15,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { resolveBounds } from '../../js/src/lib/formal-ai-policy.js';
 import * as runtimeLib from '../../js/src/lib/formal-ai-runtime.js';
-import { BASH_TOOL, createClient, offeredTools } from '../../js/src/lib/formal-ai-client.js';
+import {
+  BASH_TOOL,
+  createClient,
+  offeredTools,
+} from '../../js/src/lib/formal-ai-client.js';
 import { runFormalAiTask } from '../../js/src/lib/formal-ai.js';
 
+import { approveOne } from '../approve-one.mjs';
+
+// Never replace the existing suite with a single newly collected case.
 const OUT = path.join(
-  import.meta.dir,
-  '..',
-  '..',
-  'js',
-  'test',
-  'fixtures',
-  'formal-ai',
-  'receipts-258.json'
+  os.tmpdir(),
+  'start-258-' + crypto.randomUUID() + '.json'
 );
 
 /** snippet.mjs with comments, odd whitespace and unrelated content. */
@@ -90,6 +86,7 @@ function reduce(raw) {
 }
 
 async function main() {
+  const selected = approveOne(REQUESTS);
   const base = resolveBounds({});
   const runtime = await runtimeLib.startRuntime({
     env: process.env,
@@ -97,61 +94,65 @@ async function main() {
   });
   const receipts = [];
   try {
-    for (const [request, effects, contract] of REQUESTS) {
+    for (const [request, effects, contract] of [selected]) {
       const cwd = fixture();
-      const bounds = { ...base, effects };
-      const tools =
-        contract === 'bash-only' ? [BASH_TOOL] : offeredTools(effects);
-      const client = createClient({
-        baseUrl: runtime.baseUrl,
-        bounds,
-        deadline: Date.now() + bounds.timeoutMs,
-        tools,
-      });
-      const responses = [];
-      const recording = {
-        async complete(messages, options) {
-          const response = await client.complete(messages, options);
-          responses.push(reduce(response.raw));
-          return response;
-        },
-      };
-      const evidence = await runFormalAiTask({
-        request,
-        cwd,
-        env: process.env,
-        bounds,
-        client: recording,
-      });
-      const after = Object.fromEntries(
-        Object.keys(FIXTURE).map((name) => [
-          name,
-          fs.readFileSync(path.join(cwd, name), 'utf8'),
-        ])
-      );
-      receipts.push({
-        request,
-        effects,
-        offered: tools.map((tool) => tool.function.name),
-        responses,
-        tools: evidence.steps
-          .filter((s) => s.kind === 'tool')
-          .map((s) => ({
-            tool: s.tool,
-            command: s.command,
-            decision: s.decision,
-            exitCode: s.exitCode ?? null,
-          })),
-        outcome: evidence.outcome,
-        after,
-      });
-      fs.rmSync(cwd, { recursive: true, force: true });
-      process.stderr.write(
-        `${request} [${effects}, ${contract}] -> ${evidence.outcome.status} ${evidence.outcome.exitCode}\n`
-      );
+      try {
+        const bounds = { ...base, effects };
+        const tools =
+          contract === 'bash-only' ? [BASH_TOOL] : offeredTools(effects);
+        const client = createClient({
+          baseUrl: runtime.baseUrl,
+          bounds,
+          deadline: Date.now() + bounds.timeoutMs,
+          tools,
+        });
+        const responses = [];
+        const recording = {
+          async complete(messages, options) {
+            const response = await client.complete(messages, options);
+            responses.push(reduce(response.raw));
+            return response;
+          },
+        };
+        const evidence = await runFormalAiTask({
+          request,
+          cwd,
+          env: process.env,
+          bounds,
+          client: recording,
+        });
+        const after = Object.fromEntries(
+          Object.keys(FIXTURE).map((name) => [
+            name,
+            fs.readFileSync(path.join(cwd, name), 'utf8'),
+          ])
+        );
+        receipts.push({
+          request,
+          effects,
+          offered: tools.map((tool) => tool.function.name),
+          responses,
+          tools: evidence.steps
+            .filter((s) => s.kind === 'tool')
+            .map((s) => ({
+              tool: s.tool,
+              command: s.command,
+              decision: s.decision,
+              exitCode: s.exitCode ?? null,
+            })),
+          outcome: evidence.outcome,
+          after,
+        });
+
+        process.stderr.write(
+          `${request} [${effects}, ${contract}] -> ${evidence.outcome.status} ${evidence.outcome.exitCode}\n`
+        );
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
     }
   } finally {
-    runtime.stop();
+    await runtime.stop();
   }
   const identity = runtime.identity;
   fs.writeFileSync(
@@ -165,11 +166,10 @@ async function main() {
       },
       null,
       2
-    )}\n`
+    )}\n`,
+    { flag: 'wx', mode: 0o600 }
   );
-  process.stderr.write(
-    `wrote ${OUT}; format it with: cd js && bunx --bun --no-install prettier --write ${path.relative(path.join(import.meta.dir, '..', '..', 'js'), OUT)}\n`
-  );
+  process.stderr.write(`wrote ${OUT}\n`);
 }
 
 main().catch((error) => {

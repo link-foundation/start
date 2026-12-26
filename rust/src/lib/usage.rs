@@ -74,7 +74,7 @@ Options:
   --shell <shell>       Shell to use in isolation environments: auto, bash, zsh, sh (default: auto)
   --use-command-stream  Use command-stream library for execution (experimental)
   --use-formal-ai       Perform a natural-language request through Formal AI (experimental)
-  --shadow              Mirror the task through configured shadow targets (issue #284)
+  --natural-language   Run the task through configured natural-language targets (issue #284)
   --status <id>         Show status of execution by UUID or session name (--output-format: links-notation|json|text)
   --list                List all tracked executions (--output-format: links-notation|json|text)
   --running             With --list, only report executions that are still running

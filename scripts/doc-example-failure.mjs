@@ -68,7 +68,7 @@ esac`
         START_DOC_REPORT_ARGV: argvFile,
         START_LOG_DIR: join(cwd, 'logs'),
         START_SENSITIVE_DATA_SANITIZER: sanitizer,
-        START_SHADOW_MODE: '0',
+        START_NL_MODE: '0',
       },
     });
   const disabled = run('1');
