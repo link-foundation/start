@@ -1,0 +1,92 @@
+[
+  {
+    "task": "write",
+    "sessions": [
+      {
+        "target": "formal-ai",
+        "calls": [],
+        "response": "answer",
+        "expected": "failed"
+      },
+      {
+        "target": "qwen",
+        "calls": [],
+        "response": "answer",
+        "expected": "failed"
+      }
+    ],
+    "count": 2
+  },
+  {
+    "task": "git",
+    "sessions": [
+      {
+        "target": "formal-ai",
+        "calls": [],
+        "response": "answer",
+        "expected": "failed"
+      },
+      {
+        "target": "qwen",
+        "calls": [],
+        "response": "timeout",
+        "expected": "failed"
+      }
+    ],
+    "count": 1
+  },
+  {
+    "task": "list",
+    "sessions": [
+      {
+        "target": "formal-ai",
+        "calls": [],
+        "response": "refused",
+        "expected": "failed"
+      },
+      {
+        "target": "qwen",
+        "calls": [],
+        "response": "timeout",
+        "expected": "failed"
+      }
+    ],
+    "count": 1
+  },
+  {
+    "task": "git",
+    "sessions": [
+      {
+        "target": "formal-ai",
+        "calls": [],
+        "response": "answer",
+        "expected": "failed"
+      },
+      {
+        "target": "qwen",
+        "calls": [],
+        "response": "answer",
+        "expected": "failed"
+      }
+    ],
+    "count": 1
+  },
+  {
+    "task": "read",
+    "sessions": [
+      {
+        "target": "formal-ai",
+        "calls": [],
+        "response": "answer",
+        "expected": "failed"
+      },
+      {
+        "target": "qwen",
+        "calls": [],
+        "response": "answer",
+        "expected": "failed"
+      }
+    ],
+    "count": 1
+  }
+]

@@ -2,16 +2,8 @@
 // loop across configured targets, authority verdicts and transcript logs.
 // Shared helpers live in ./natural-language-mode-helpers.js; the unit-level
 // scenarios stay in natural-language-mode.js.
-import {
-  describe,
-  it,
-  expect,
-  afterEach,
-  afterAll,
-  beforeEach,
-} from 'bun:test';
+import { describe, it, expect, afterEach } from 'bun:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { runNaturalLanguageMode } from '../src/lib/natural-language-mode.js';
@@ -23,28 +15,6 @@ import {
   tempDir,
   toolCallResponse,
 } from './natural-language-mode-helpers.js';
-
-// Hermetic guard: this file stubs globalThis.fetch for every agent round, but
-// resolveAgentCommander() would otherwise find a real commander on the host
-// (the bun wrapper at ~/.config/start-command/start-agent-bun) and dispatch
-// through live agents instead of the stub — rounds then time out and stray
-// agent processes accumulate. Pointing the configured bin at a missing path
-// makes resolveAgentCommander report unavailable, so every round falls back
-// to direct HTTP through the test's fetch stub.
-const originalCommanderEnv = process.env.START_NL_AGENT_COMMANDER;
-beforeEach(() => {
-  process.env.START_NL_AGENT_COMMANDER = path.join(
-    os.tmpdir(),
-    'absent-agent-commander-bin'
-  );
-});
-afterAll(() => {
-  if (originalCommanderEnv === undefined) {
-    delete process.env.START_NL_AGENT_COMMANDER;
-  } else {
-    process.env.START_NL_AGENT_COMMANDER = originalCommanderEnv;
-  }
-});
 
 describe('natural-language-mode agent target integration', () => {
   const realFetch = globalThis.fetch;

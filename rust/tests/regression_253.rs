@@ -45,7 +45,7 @@ fn command_stream_mode_keeps_stdout_and_stderr_in_the_log() {
                 .env("START_DISABLE_TRACKING", "0")
                 .env("START_DISABLE_AUTO_ISSUE", "1")
                 .env("START_DISABLE_LOG_UPLOAD", "1")
-                .env("START_SHADOW_MODE", "0")
+                .env("START_NL_MODE", "0")
                 .env_remove("START_EXECUTION_ID")
                 .env_remove("START_ATTEMPT");
             command

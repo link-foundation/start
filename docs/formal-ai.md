@@ -393,9 +393,6 @@ output previews.
   and
   [`experiments/issue-261/capture-receipts.mjs`](../experiments/issue-261/capture-receipts.mjs)
   re-record the receipts from a real runtime.
-- The real end-to-end test is opt-in:
-
-  ```bash
-  cd js && START_FORMAL_AI_E2E=1 START_FORMAL_AI_ROOT=~/formal-ai \
-    bun test ./test/regression-255-e2e.js
-  ```
+- The end-to-end tests replay recorded receipts by default. See
+  [offline replay](offline-replay.md) for conversion and the interactive,
+  single-case workflow after explicit approval for each live run.

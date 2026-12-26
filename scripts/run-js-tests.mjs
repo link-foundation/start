@@ -10,6 +10,15 @@ const jsDir = join(root, 'js');
 const testDir = join(jsDir, 'test');
 const DEFAULT_TEST_TIMEOUT_MS = '30000';
 
+// A child of a regular file cannot exist even if a user installed a
+// commander in the temp folder. Apply these to children and direct tests
+// alike, including coverage runs that supply their own --preload.
+export const offlineAiEnv = Object.freeze({
+  START_NL_MODE: '0',
+  START_NL_AGENT_COMMANDER: join(process.execPath, 'offline'),
+  START_NL_OPENCODE_CONFIG: join(process.execPath, 'offline.json'),
+});
+
 const flagsWithValues = new Set([
   '--bail',
   '--coverage-dir',
@@ -128,27 +137,15 @@ function run() {
   const effectiveUserArgs = applyDefaultTimeout(normalizedUserArgs);
   const testFiles = hasPattern(userArgs) ? [] : collectTests(testDir);
   const bun = process.versions.bun ? process.execPath : 'bun';
-  // The suite exercises the shell-command contract, so it must not mirror tasks
-  // through the user's global natural-language config (issue #284): mirroring would add a
-  // network round-trip per CLI invocation and write test tasks into the shared
-  // natural-language-data folder. Natural-language mode itself is covered by its unit tests,
-  // which isolate their own configuration via XDG_CONFIG_HOME.
-  // The suite stubs the chat endpoint, so agent-commander must never intercept
-  // a test round with the real CLI on hosts where it is installed (the bun
-  // wrapper or a PATH lookup would spawn live agents and stall every round).
-  // An absent override path resolves to unavailable, forcing the direct-HTTP
-  // fallback the stubbed tests assume.
-  const absentAgentCommander = join(
-    root,
-    'definitely-not-installed-start-agent'
-  );
+  // The test preload disables automatic AI dispatch. Never enable the
+  // interactive, single-case integration test through the package runner.
   const result = spawnSync(bun, ['test', ...effectiveUserArgs, ...testFiles], {
     cwd: jsDir,
     stdio: 'inherit',
     env: {
       ...process.env,
-      START_NL_MODE: '0',
-      START_NL_AGENT_COMMANDER: absentAgentCommander,
+      ...offlineAiEnv,
+      START_FORMAL_AI_E2E: '0',
     },
   });
 

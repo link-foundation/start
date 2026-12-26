@@ -1,0 +1,50 @@
+[
+  {
+    "task": "write",
+    "count": 1,
+    "sessions": [
+      {
+        "target": "formal-ai",
+        "calls": [false],
+        "response": "answer",
+        "expected": "failed"
+      },
+      {
+        "target": "qwen",
+        "calls": [false, true],
+        "response": "answer",
+        "expected": "succeeded"
+      }
+    ]
+  },
+  {
+    "task": "read",
+    "count": 1,
+    "sessions": [
+      {
+        "target": "formal-ai",
+        "calls": [true],
+        "response": "answer",
+        "expected": "succeeded"
+      },
+      {
+        "target": "qwen",
+        "calls": [],
+        "response": "empty",
+        "expected": "no progress"
+      }
+    ]
+  },
+  {
+    "task": "list",
+    "count": 1,
+    "sessions": [
+      {
+        "target": "formal-ai",
+        "calls": [],
+        "response": "delegated",
+        "expected": "succeeded"
+      }
+    ]
+  }
+]
