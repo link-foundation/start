@@ -1217,7 +1217,7 @@ START_SUBSTITUTIONS_PATH=/path/to/my-rules.lino $ install mypackage npm package
 
 ### Custom Substitutions
 
-You can create your own substitution patterns by placing a `substitutions.lino` file in `~/.start-command/substitutions.lino`. User patterns take precedence over the default ones. Convert old parenthesized rules to the indented `rule:` form above and quote each reference.
+You can create your own substitution patterns by placing a `substitutions.lino` file in `~/.start-command/substitutions.lino`. User patterns take precedence over the default ones. Use one anonymous `rule` relation per line as shown above and quote both references.
 
 The Rust binary includes the default rules and can also use an installed `substitutions.lino` beside the executable. To select a separate rules file, set `START_SUBSTITUTIONS_PATH` explicitly.
 

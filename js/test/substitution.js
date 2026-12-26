@@ -9,6 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'bun:test';
+import { checkDocument } from 'links-notation';
 import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
 import {
   parseLinoContent,
@@ -301,7 +302,10 @@ test('both packages ship the same ordered table without global rule definitions'
       'utf8'
     )
   );
-  assert.doesNotMatch(table, /^rule:/m);
+  assert.deepEqual(
+    checkDocument(table, { rules: { 'duplicate-definition': 'error' } }),
+    []
+  );
   const pairs = [...table.matchAll(/^rule "([^"]+)" "([^"]+)"$/gm)].map(
     ([, from, to]) => [from, to]
   );
