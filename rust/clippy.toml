@@ -1,0 +1,6 @@
+# Keep owned allocations and native handles in RAII types.
+disallowed-methods = [
+    { path = "std::boxed::Box::leak", reason = "retain an owner that can drop the allocation" },
+    { path = "std::vec::Vec::leak", reason = "retain an owner that can drop the allocation" },
+    { path = "std::string::String::leak", reason = "retain an owner that can drop the allocation" },
+]

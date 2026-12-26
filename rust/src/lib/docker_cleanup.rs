@@ -720,10 +720,11 @@ pub(crate) fn start_detached_docker_completion_watcher_with(
     );
     Command::new("sh")
         .args(["-c", &script])
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map(|_| ())
+        .map(crate::execution_deadline::reap_detached)
         .map_err(|error| error.to_string())
 }
 

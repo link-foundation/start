@@ -96,6 +96,7 @@ async function checkNpm(name, version) {
     const response = await fetch(url, {
       headers: { 'User-Agent': 'link-foundation/start check-release-needed' },
     });
+    await response.body?.cancel();
     if (response.status === 200) {
       return true;
     }
@@ -120,6 +121,7 @@ async function checkCrates(name, version) {
     const response = await fetch(url, {
       headers: { 'User-Agent': 'link-foundation/start check-release-needed' },
     });
+    await response.body?.cancel();
     if (response.status === 200) {
       return true;
     }

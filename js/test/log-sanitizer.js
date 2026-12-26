@@ -493,13 +493,16 @@ describe('log sanitization', () => {
       fs.writeFileSync(scratch, '');
       const token = ['gh', 'p_', 'x'.repeat(36)].join('');
       const descriptor = fs.openSync(log, 'w');
-      fs.writeSync(descriptor, 'before\n');
-      const block = Buffer.alloc(65536, 'x');
-      for (let i = 0; i < 128; i++) {
-        fs.writeSync(descriptor, block);
+      try {
+        fs.writeSync(descriptor, 'before\n');
+        const block = Buffer.alloc(65536, 'x');
+        for (let i = 0; i < 128; i++) {
+          fs.writeSync(descriptor, block);
+        }
+        fs.writeSync(descriptor, ` ${token}\nafter: ${token}\n`);
+      } finally {
+        fs.closeSync(descriptor);
       }
-      fs.writeSync(descriptor, ` ${token}\nafter: ${token}\n`);
-      fs.closeSync(descriptor);
       const env = testEnv({
         PATH: [bin, dir, process.env.PATH].join(path.delimiter),
         SOURCE_LOG: log,

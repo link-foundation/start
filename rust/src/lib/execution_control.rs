@@ -130,7 +130,11 @@ impl CommandRunner for SystemCommandRunner {
                     break Err(format!("timed out after {}s", timeout.as_secs_f64()));
                 }
                 Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
-                Err(err) => break Err(err.to_string()),
+                Err(err) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break Err(err.to_string());
+                }
             }
         };
         let stdout = stdout.join().unwrap_or_default();

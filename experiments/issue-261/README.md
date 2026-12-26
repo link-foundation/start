@@ -1,6 +1,12 @@
 # Issue #261 experiments
 
-These scripts talk to a real Formal AI runtime. Point `START_FORMAL_AI_ROOT` at
+Use the [offline tests](../../docs/offline-replay.md) first. Each live probe
+requires a terminal and explicit user approval for that single case. Omit
+the case number to list choices offline. The capture scripts save a private
+temporary JSON file. Review it and incorporate changes into the offline
+fixture before considering another live request.
+
+For one approved run, point `START_FORMAL_AI_ROOT` at
 a [link-assistant/formal-ai](https://github.com/link-assistant/formal-ai)
 checkout. The receipts in the tests were recorded with 0.355.32
 (`08ca27d1ee0560fb56450ad798f3a79c684404ed`).
@@ -25,9 +31,9 @@ checkout. The receipts in the tests were recorded with 0.355.32
   bun experiments/issue-261/frame-roundtrip.mjs /path/to/formal-ai
   ```
 
-- `capture-receipts.mjs` runs each held-out request through start's real
+- `capture-receipts.mjs` runs one held-out request through start's real
   task loop on a fresh fixture, with the tools offered for its effect mode. It
-  writes the responses, tool steps, outcomes and resulting file bytes to
+  writes the responses, tool steps, outcomes and resulting file bytes for
   `js/test/fixtures/formal-ai/receipts-261.json`. Format that file with
   prettier afterwards. The offline tests replay it in JavaScript
   (`js/test/regression-261.js`) and Rust
@@ -35,7 +41,7 @@ checkout. The receipts in the tests were recorded with 0.355.32
   `rust/src/lib/formal_ai_261_loop_cases.rs`, `rust/tests/regression_255.rs`).
 
   ```bash
-  START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-261/capture-receipts.mjs
+  START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-261/capture-receipts.mjs 1
   ```
 
 Findings with Formal AI 0.355.32:

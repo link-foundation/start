@@ -5,10 +5,14 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import contracts from '../../parity/fixtures/contracts.json' with { type: 'json' };
 
-const fixtures = contracts['shadow-mode'];
+// The shipped default per-target env grants (js/src/lib/natural-language-config.js)
+// ride in the request body for targets that declare a grant (formal-ai gets
+// the workspace install grant by default); qwen and unknown targets carry none.
+import { DEFAULT_TARGET_GRANTS } from '../src/lib/natural-language-config.js';
+
+const fixtures = contracts['natural-language-mode'];
 
 const cli = path.resolve(import.meta.dirname, '../src/bin/cli.js');
-const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function run(root, env, args) {
   const childEnv = Object.fromEntries(
@@ -40,8 +44,8 @@ function run(root, env, args) {
 }
 
 for (const fixture of fixtures.cases) {
-  it(`shadow CLI: ${fixture.name}`, async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-shadow-'));
+  it(`natural-language CLI: ${fixture.name}`, async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-'));
     const calls = [];
     const observed = path.join(root, 'observed.txt');
     const server = Bun.serve({
@@ -51,26 +55,9 @@ for (const fixture of fixtures.cases) {
         const body = await request.json();
         const endpoint = new globalThis.URL(request.url).pathname;
         calls.push({ endpoint, method: request.method, body });
-        // A synchronous mirror would wait for this receipt before running cat.
-        for (let attempt = 0; attempt < 200; attempt++) {
-          if (fs.existsSync(observed)) {
-            if (fs.existsSync(path.join(root, fixture.expectedRoot))) {
-              return new globalThis.Response(
-                'shadow wrote before command completion',
-                {
-                  status: 500,
-                }
-              );
-            }
-            const reply = fixtures.endpoints[body.model];
-            return new globalThis.Response(reply.body, {
-              status: reply.status,
-            });
-          }
-          await delay(25);
-        }
-        return new globalThis.Response('primary command did not run', {
-          status: 504,
+        const reply = fixtures.endpoints[body.model];
+        return new globalThis.Response(reply.body, {
+          status: reply.status,
         });
       },
     });
@@ -79,49 +66,44 @@ for (const fixture of fixtures.cases) {
       const config = path.join(root, 'config', 'start-command');
       fs.mkdirSync(config, { recursive: true });
       const base = `http://127.0.0.1:${server.port}`;
-      const settings = Buffer.concat([
-        Buffer.from(fixture.config.replaceAll('@BASE@', base)),
-        Buffer.from(fixture.trailingBytes ?? []),
-      ]);
       fs.writeFileSync(
-        path.join(config, 'shadow.json'),
-        '{"enabled":true,"targets":["formal-ai"]}'
+        path.join(
+          config,
+          fixture.json ? 'natural-language.json' : 'natural-language.lino'
+        ),
+        Buffer.concat([
+          Buffer.from(fixture.config.replaceAll('@BASE@', base)),
+          Buffer.from(fixture.trailingBytes ?? []),
+        ])
       );
-      if (settings.length > 0) {
-        fs.writeFileSync(path.join(config, 'shadow.lino'), settings);
-      }
-      const env = {};
+      const env = fixture.verbose ? { START_VERBOSE: '1' } : {};
       if (fixture.mode) {
-        env.START_SHADOW_MODE = fixture.mode;
+        env.START_NL_MODE = fixture.mode;
       }
       if (fixture.envTargets) {
-        env.START_SHADOW_TARGETS = fixture.envTargets;
+        env.START_NL_TARGETS = fixture.envTargets;
       }
-      if (fixture.verbose) {
-        env.START_VERBOSE = '1';
-      }
-      const args = fixture.flag ? ['--shadow'] : [];
+      const args = fixture.flag ? ['--natural-language'] : [];
       const result = await run(root, env, [...args, '--', ...fixtures.argv]);
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain(fixtures.fileContents);
-      expect(fs.existsSync(observed)).toBe(true);
+      if (fixture.expectedDiagnostic) {
+        expect(result.stderr).toContain(fixture.expectedDiagnostic);
+      }
       const taskDir = path.join(root, fixture.expectedRoot, fixtures.taskName);
       const request = fixtures.argv.join(' ');
-      expect(calls.map((call) => call.body.model).sort()).toEqual(
-        fixture.expectedTargets
-      );
-      for (const diagnostic of [
-        '[shadow] invalid shadow.lino; expected a shadow: definition',
-        '[shadow] could not read shadow.lino',
-      ]) {
-        expect(result.stderr.includes(diagnostic)).toBe(
-          fixture.expectedDiagnostic === diagnostic
-        );
-      }
       if (fixture.expectedTargets.length === 0) {
+        // Mode off: the input runs as a real shell command (default mode).
+        expect(result.stdout).toContain(fixtures.fileContents);
+        expect(fs.existsSync(observed)).toBe(true);
+        expect(calls).toHaveLength(0);
         expect(fs.existsSync(taskDir)).toBe(false);
         return;
       }
+      // Mode on: the input is natural language; the shell contract does not run.
+      expect(fs.existsSync(observed)).toBe(false);
+      expect(calls.map((call) => call.body.model).sort()).toEqual(
+        fixture.expectedTargets
+      );
       expect(fs.readFileSync(path.join(taskDir, 'prompt.md'), 'utf8')).toBe(
         `# ${request}\n\n\`\`\`text\n${request}\n\`\`\`\n`
       );
@@ -129,17 +111,24 @@ for (const fixture of fixtures.cases) {
         const { model } = call.body;
         expect(call.endpoint).toBe(`/${model}/chat/completions`);
         expect(call.method).toBe('POST');
+        const grant = fixture.grant ?? DEFAULT_TARGET_GRANTS[model];
         expect(call.body).toEqual({
           model,
           messages: [{ role: 'user', content: request }],
+          ...(grant ? { env: { ...grant } } : {}),
         });
+        expect(result.stdout).toContain(fixtures.endpoints[model].body);
         const target = path.join(taskDir, model);
         const [file] = fs.readdirSync(target);
         expect(file.endsWith('.log')).toBe(true);
         const log = fs.readFileSync(path.join(target, file), 'utf8');
-        expect(log).toContain(
-          `Status: ${fixtures.endpoints[model].status}\n\n${fixtures.endpoints[model].body}`
-        );
+        // The readable renderer records the status line, then carries the raw
+        // receipt body in a labeled appendix section, so the two are no longer
+        // adjacent: each is checked on its own line.
+        expect(log).toContain(`Status: ${fixtures.endpoints[model].status}`);
+        const appendix = log.indexOf('=== Raw receipt body (appendix) ===');
+        expect(appendix).toBeGreaterThan(-1);
+        expect(log.slice(appendix)).toContain(fixtures.endpoints[model].body);
       }
     } finally {
       server.stop(true);
@@ -148,35 +137,33 @@ for (const fixture of fixtures.cases) {
   }, 15000);
 }
 
-it('keeps the command exit status when the shadow directory is unusable', async () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-shadow-error-'));
+it('reports a failure when the natural-language directory is unusable', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-error-'));
   try {
     const blocked = path.join(root, 'blocked');
     fs.writeFileSync(blocked, 'regular file');
     const result = await run(
       root,
-      { START_SHADOW_MODE: '1', START_SHADOW_LOG_DIR: blocked },
+      { START_NL_MODE: '1', START_NL_LOG_DIR: blocked },
       ['--', 'exit 7']
     );
-    expect(result.status).toBe(7);
-    expect(result.stderr).toContain('[shadow] could not save logs:');
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('[natural-language] could not save logs:');
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
 it('keeps every receipt when launches overlap on the same task slug', async () => {
-  const root = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'start-shadow-collision-')
-  );
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-collision-'));
   try {
-    const env = { START_SHADOW_MODE: '1', START_SHADOW_TARGETS: 'qwen' };
+    const env = { START_NL_MODE: '1', START_NL_TARGETS: 'qwen' };
     const commands = ['echo wow', 'echo wow', 'echo wow!'];
     const results = await Promise.all(
       commands.map((command) => run(root, env, ['--', command]))
     );
     expect(results.map((result) => result.status)).toEqual([0, 0, 0]);
-    const collection = path.join(root, '.start-shadow');
+    const collection = path.join(root, '.start-nl');
     expect(fs.readdirSync(collection).sort()).toEqual([
       'echo-wow',
       'echo-wow-2',
@@ -193,6 +180,36 @@ it('keeps every receipt when launches overlap on the same task slug', async () =
     }
     expect(counts.get('# echo wow')).toBe(2);
     expect(counts.get('# echo wow!')).toBe(1);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it('publishes and reuses full-length task names in both collections', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-long-'));
+  const slug = 'a'.repeat(255);
+  const env = {
+    START_NL_MODE: '1',
+    START_NL_TARGETS: 'qwen',
+    START_NL_LOG_DIR: path.join(root, 'local'),
+    START_NL_PR_DIR: path.join(root, 'dataset'),
+  };
+  try {
+    for (const request of [slug, `${slug}!`, slug]) {
+      const result = await run(root, env, ['--', request]);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    const second = `${'a'.repeat(253)}-2`;
+    for (const collection of [env.START_NL_LOG_DIR, env.START_NL_PR_DIR]) {
+      for (const [name, count] of [
+        [slug, 2],
+        [second, 1],
+      ]) {
+        const dir = path.join(collection, name);
+        expect(fs.statSync(path.join(dir, 'prompt.md')).isFile()).toBe(true);
+        expect(fs.readdirSync(path.join(dir, 'qwen'))).toHaveLength(count);
+      }
+    }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

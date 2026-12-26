@@ -4,4 +4,4 @@
 
 [test]
 # Every test process gets a private Docker snapshot lock (issue #234).
-preload = ["./test/setup/private-snapshot-lock.js"]
+preload = ["./test/setup/offline-ai.js", "./test/setup/private-snapshot-lock.js"]

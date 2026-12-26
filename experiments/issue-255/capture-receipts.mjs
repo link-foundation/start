@@ -2,14 +2,12 @@
 /**
  * Capture Formal AI agent-mode receipts for the offline tests of issue #255.
  *
- * Starts the Formal AI runtime from START_FORMAL_AI_ROOT exactly as
- * `--use-formal-ai` does, runs each request through the real task loop in a
- * fresh copy of a small fixture directory, and writes every chat completion
- * (thinking steps reduced to the dispatch handler) plus the tool results to
- * js/test/fixtures/formal-ai/receipts.json.
+ * Capture one individually approved case in a private temporary JSON file.
+ * Inspect the result and add it to the existing offline fixtures by hand.
+ * Omit CASE_NUMBER to list scenarios without starting any runtime.
  *
  * Usage:
- *   START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-255/capture-receipts.mjs
+ *   START_FORMAL_AI_ROOT=/path/to/formal-ai bun experiments/issue-255/capture-receipts.mjs CASE_NUMBER
  */
 
 import fs from 'node:fs';
@@ -20,15 +18,12 @@ import * as runtimeLib from '../../js/src/lib/formal-ai-runtime.js';
 import { createClient } from '../../js/src/lib/formal-ai-client.js';
 import { runFormalAiTask } from '../../js/src/lib/formal-ai.js';
 
+import { approveOne } from '../approve-one.mjs';
+
+// Never replace the existing suite with a single newly collected case.
 const OUT = path.join(
-  import.meta.dir,
-  '..',
-  '..',
-  'js',
-  'test',
-  'fixtures',
-  'formal-ai',
-  'receipts.json'
+  os.tmpdir(),
+  'start-255-' + crypto.randomUUID() + '.json'
 );
 
 /** [request, effects] */
@@ -96,6 +91,7 @@ function reduce(raw) {
 }
 
 async function main() {
+  const selected = approveOne(REQUESTS);
   const base = resolveBounds({});
   const runtime = await runtimeLib.startRuntime({
     env: process.env,
@@ -103,49 +99,53 @@ async function main() {
   });
   const receipts = [];
   try {
-    for (const [request, effects] of REQUESTS) {
+    for (const [request, effects] of [selected]) {
       const cwd = fixture();
-      const bounds = { ...base, effects };
-      const client = createClient({
-        baseUrl: runtime.baseUrl,
-        bounds,
-        deadline: Date.now() + bounds.timeoutMs,
-      });
-      const responses = [];
-      const recording = {
-        async complete(messages, options) {
-          const response = await client.complete(messages, options);
-          responses.push(reduce(response.raw));
-          return response;
-        },
-      };
-      const evidence = await runFormalAiTask({
-        request,
-        cwd,
-        env: process.env,
-        bounds,
-        client: recording,
-      });
-      receipts.push({
-        request,
-        effects,
-        responses,
-        tools: evidence.steps
-          .filter((s) => s.kind === 'tool')
-          .map((s) => ({
-            command: s.command,
-            decision: s.decision,
-            exitCode: s.exitCode ?? null,
-          })),
-        outcome: evidence.outcome,
-      });
-      fs.rmSync(cwd, { recursive: true, force: true });
-      process.stderr.write(
-        `${request} [${effects}] -> ${evidence.outcome.status} ${evidence.outcome.exitCode}\n`
-      );
+      try {
+        const bounds = { ...base, effects };
+        const client = createClient({
+          baseUrl: runtime.baseUrl,
+          bounds,
+          deadline: Date.now() + bounds.timeoutMs,
+        });
+        const responses = [];
+        const recording = {
+          async complete(messages, options) {
+            const response = await client.complete(messages, options);
+            responses.push(reduce(response.raw));
+            return response;
+          },
+        };
+        const evidence = await runFormalAiTask({
+          request,
+          cwd,
+          env: process.env,
+          bounds,
+          client: recording,
+        });
+        receipts.push({
+          request,
+          effects,
+          responses,
+          tools: evidence.steps
+            .filter((s) => s.kind === 'tool')
+            .map((s) => ({
+              command: s.command,
+              decision: s.decision,
+              exitCode: s.exitCode ?? null,
+            })),
+          outcome: evidence.outcome,
+        });
+
+        process.stderr.write(
+          `${request} [${effects}] -> ${evidence.outcome.status} ${evidence.outcome.exitCode}\n`
+        );
+      } finally {
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
     }
   } finally {
-    runtime.stop();
+    await runtime.stop();
   }
   const identity = runtime.identity;
   fs.writeFileSync(
@@ -158,7 +158,8 @@ async function main() {
       },
       null,
       2
-    )}\n`
+    )}\n`,
+    { flag: 'wx', mode: 0o600 }
   );
   process.stderr.write(`wrote ${OUT}\n`);
 }

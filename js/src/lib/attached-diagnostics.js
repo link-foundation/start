@@ -49,11 +49,12 @@ function startAttachedDiagnostics(name, options) {
       } catch {
         /* Optional diagnostics are best effort. */
       }
-      try {
-        fs.unlinkSync(file);
-        fs.unlinkSync(`${file}.reason`);
-      } catch {
-        /* Optional diagnostics are best effort. */
+      for (const output of [file, `${file}.reason`]) {
+        try {
+          fs.unlinkSync(output);
+        } catch {
+          /* A missing sample must not strand its reason file. */
+        }
       }
       const docker = getDockerCommand();
       const limit = spawnSync(

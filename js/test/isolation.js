@@ -98,7 +98,7 @@ it.skipIf(process.platform === 'win32')(
         START_LOG_DIR: path.join(cwd, 'logs'),
         START_DISABLE_AUTO_ISSUE: '1',
         START_DISABLE_LOG_UPLOAD: '1',
-        START_SHADOW_MODE: '0',
+        START_NL_MODE: '0',
       };
       delete env.START_EXECUTION_ID;
       delete env.START_ATTEMPT;

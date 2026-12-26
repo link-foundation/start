@@ -56,19 +56,24 @@ pub fn parse_lino_content(content: &str) -> Vec<Rule> {
     };
     links
         .into_iter()
-        .filter_map(|link| match link {
-            LiNo::Link {
-                id: Some(id),
-                values,
-            } if id == "rule" => match values.as_slice() {
+        .filter_map(|link| {
+            let LiNo::Link { id, values } = link else {
+                return None;
+            };
+            // Legacy rule: IDs are record-local. Preserve every row in order.
+            let fields = match (id.as_deref(), values.as_slice()) {
+                (None, [LiNo::Ref(head), fields @ ..]) if head == "rule" => fields,
+                (Some("rule"), fields) => fields,
+                _ => return None,
+            };
+            match fields {
                 [LiNo::Ref(pattern), LiNo::Ref(replacement)]
                     if !pattern.is_empty() && !replacement.is_empty() =>
                 {
                     create_rule(pattern, replacement)
                 }
                 _ => None,
-            },
-            _ => None,
+            }
         })
         .collect()
 }
@@ -307,6 +312,25 @@ rule:
     }
 
     #[test]
+    fn shipped_table_preserves_every_ordered_record() {
+        let table = include_str!("../../../js/src/lib/substitutions.lino");
+        assert_eq!(table, include_str!("substitutions.lino"));
+        let rows: Vec<_> = table
+            .lines()
+            .filter(|line| line.starts_with("rule "))
+            .collect();
+        assert!(!rows.is_empty());
+        let rules = parse_lino_content(table);
+        assert_eq!(rows.len(), rules.len());
+        for (row, rule) in rows.iter().zip(rules) {
+            assert_eq!(
+                *row,
+                format!("rule \"{}\" \"{}\"", rule.pattern, rule.replacement)
+            );
+        }
+    }
+
+    #[test]
     fn matches_shared_substitution_contract() {
         let contracts: serde_json::Value =
             serde_json::from_str(include_str!("../../../parity/fixtures/contracts.json")).unwrap();
@@ -324,6 +348,13 @@ rule:
             }
             fs::write(&file, config).unwrap();
             let rules = parse_lino_file(&file);
+            if let Some(expected) = case.get("ordered") {
+                let pairs: Vec<_> = rules
+                    .iter()
+                    .map(|rule| [&rule.pattern, &rule.replacement])
+                    .collect();
+                assert_eq!(serde_json::json!(pairs), *expected);
+            }
             assert_eq!(
                 match_and_substitute(input, &rules).command,
                 case["expected"].as_str().unwrap(),

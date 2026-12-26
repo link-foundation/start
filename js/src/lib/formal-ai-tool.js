@@ -37,7 +37,7 @@ function runTool(options) {
     onSpawn = () => {},
   } = options;
   const started = Date.now();
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const groups = process.platform !== 'win32';
     let child;
     try {
@@ -57,9 +57,14 @@ function runTool(options) {
     let truncated = false;
     let timedOut = false;
     let finished = false;
+    let escalation;
+    let callbackError;
     const kill = (signal = 'SIGTERM') => {
       if (finished) {
         return;
+      }
+      if (signal === 'SIGTERM' && !escalation) {
+        escalation = setTimeout(() => kill('SIGKILL'), 1000).unref();
       }
       try {
         if (groups && child.pid) {
@@ -71,7 +76,10 @@ function runTool(options) {
         // already gone
       }
     };
-    onSpawn(kill);
+    const failed = (error) => {
+      callbackError = { error };
+      kill('SIGKILL');
+    };
     const collect = (name, mirror) => (chunk) => {
       if (bytes >= maxOutputBytes) {
         truncated = true;
@@ -81,8 +89,12 @@ function runTool(options) {
       truncated = truncated || part.length < chunk.length;
       bytes += part.length;
       captured[name].push(part);
-      if (mirror) {
-        mirror.write(part);
+      if (mirror && !callbackError) {
+        try {
+          mirror.write(part);
+        } catch (error) {
+          failed(error);
+        }
       }
     };
     child.stdout.on('data', collect('stdout', outMirror));
@@ -90,19 +102,24 @@ function runTool(options) {
     const timer = setTimeout(() => {
       timedOut = true;
       kill('SIGTERM');
-      setTimeout(() => kill('SIGKILL'), 1000).unref();
     }, timeoutMs);
     child.on('error', (error) => {
       clearTimeout(timer);
+      clearTimeout(escalation);
       finished = true;
       resolve(spawnFailure(argv, error, started));
     });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
+      clearTimeout(escalation);
       if (finished) {
         return;
       }
       finished = true;
+      if (callbackError) {
+        reject(callbackError.error);
+        return;
+      }
       resolve({
         argv,
         exitCode: resolveChildExitCode(code, signal),
@@ -115,6 +132,11 @@ function runTool(options) {
         spawnError: null,
       });
     });
+    try {
+      onSpawn(kill);
+    } catch (error) {
+      failed(error);
+    }
   });
 }
 

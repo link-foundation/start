@@ -22,13 +22,13 @@ path = "src/lib/mod.rs"
 base64 = "0.23.1"
 sha1 = "0.11.0"
 chrono = { package = "sad-chrono", version = "0.5.2" }
-command-stream = { version = "3.0.1", default-features = false }
+command-stream = { version = "3.0.2", default-features = false }
 dirs = "7.0.0"
 regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 uuid = { version = "1.30.0", features = ["v4"] }
-links-notation = "0.34.0"
+links-notation = "0.35.0"
 lino-objects-codec = "1.1.4"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
@@ -48,3 +48,9 @@ incremental = false
 [profile.test]
 debug = 0
 incremental = false
+
+[lints.clippy]
+zombie_processes = "deny"
+mem_forget = "deny"
+let_underscore_future = "deny"
+disallowed_methods = "deny"

@@ -108,7 +108,7 @@ fn exit_of(status: std::process::ExitStatus) -> (i32, Option<String>) {
 fn reader(
     mut pipe: impl Read + Send + 'static,
     is_stderr: bool,
-    sender: mpsc::Sender<(bool, Vec<u8>)>,
+    sender: mpsc::SyncSender<(bool, Vec<u8>)>,
 ) {
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
@@ -153,7 +153,8 @@ pub fn run_tool(options: &ToolOptions<'_>) -> ToolReceipt {
         Ok(child) => child,
         Err(error) => return spawn_failure(argv, &error, started),
     };
-    let (sender, receiver) = mpsc::channel();
+    // Bound queued output even if the mirror is slower than the child.
+    let (sender, receiver) = mpsc::sync_channel(8);
     if let Some(pipe) = child.stdout.take() {
         reader(pipe, false, sender.clone());
     }
@@ -199,11 +200,22 @@ pub fn run_tool(options: &ToolOptions<'_>) -> ToolReceipt {
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => pipes_open = false,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                if !pipes_open {
+                    // recv_timeout returns immediately once both pipes close.
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                pipes_open = false;
+            }
         }
         if status.is_none() {
-            if let Ok(Some(done)) = child.try_wait() {
-                status = Some(done);
+            match child.try_wait() {
+                Ok(result) => status = result,
+                Err(_) => {
+                    terminate(&mut child, true);
+                    status = child.wait().ok();
+                    break;
+                }
             }
         }
         let now = Instant::now();
@@ -358,7 +370,7 @@ mod tests {
     #[test]
     fn runs_without_a_shell_and_caps_output() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a b.txt"), "x".repeat(100)).unwrap();
+        std::fs::write(dir.path().join("a b.txt"), "x".repeat(1024 * 1024)).unwrap();
         let argv = strings(&["cat", "a b.txt"]);
         let receipt = run_tool(&ToolOptions {
             argv: &argv,

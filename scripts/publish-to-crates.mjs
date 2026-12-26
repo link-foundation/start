@@ -102,12 +102,9 @@ async function isVersionPublished(packageName, packageVersion) {
     },
   });
 
-  if (response.status === 200) {
-    return true;
-  }
-
-  if (response.status === 404) {
-    return false;
+  if (response.status === 200 || response.status === 404) {
+    await response.body?.cancel();
+    return response.status === 200;
   }
 
   const body = await response.text().catch(() => '');

@@ -9,8 +9,9 @@
  * "type":"formal_ai_error"}}.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'bun:test';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import http from 'node:http';
+import path from 'node:path';
 import { resolveBounds, EXIT } from '../src/lib/formal-ai-policy.js';
 import {
   ProtocolError,
@@ -218,20 +219,117 @@ describe('5xx diagnostics of the Formal AI client (#257)', () => {
 });
 
 describe('5xx diagnostics through the CLI (#257)', () => {
+  const checkout = fakeCheckout();
+  const MOCK_ENTRY = path.join(checkout, 'js', 'server', 'main.mjs');
+  const mocks = [];
+
+  afterAll(() => {
+    for (const mock of mocks) {
+      mock.child.kill('SIGKILL');
+    }
+  });
+
+  /** Ask a helper process for a free IPv4 loopback port. */
+  function freePort() {
+    const result = spawnSync(
+      process.execPath,
+      [
+        '-e',
+        "const s = require('net').createServer();" +
+          "s.listen(0, '127.0.0.1', () => {" +
+          'process.stdout.write(String(s.address().port));' +
+          's.close();' +
+          '});',
+      ],
+      { encoding: 'utf8', timeout: 10000 }
+    );
+    if (result.status !== 0 || !result.stdout) {
+      throw new Error('no free loopback port for the mock server');
+    }
+    return Number(result.stdout);
+  }
+
+  /**
+   * Start the offline stand-in as its own process on the IPv4 literal address.
+   * Windows CI resolves the hostname `localhost` to ::1 first, so the spawned
+   * CLI must dial the literal 127.0.0.1 through START_FORMAL_AI_URL — the
+   * environment variable the CLI reads for its Formal AI endpoint (see
+   * src/lib/formal-ai-runtime.js) — never a hostname. The stand-in is a child
+   * process because the spawnSync below blocks this process's event loop, and
+   * readiness is probed through helper processes too. Every request body goes
+   * to `log`, so sentRequests(root) keeps working.
+   */
+  function startMock(log) {
+    const port = freePort();
+    const child = spawn(
+      process.execPath,
+      [
+        MOCK_ENTRY,
+        '--agent-mode',
+        '--host',
+        '127.0.0.1',
+        '--port',
+        String(port),
+        '--silent',
+      ],
+      {
+        cwd: checkout,
+        env: { PATH: process.env.PATH || '', FORMAL_AI_MEMORY_PATH: log },
+        stdio: 'ignore',
+      }
+    );
+    child.unref();
+    mocks.push({ child });
+    const url = `http://127.0.0.1:${port}`;
+    const probe =
+      `fetch(${JSON.stringify(`${url}/api/openai/v1/models`)})` +
+      '.then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1));';
+    const deadline = Date.now() + 30000;
+    let ready = false;
+    while (!ready && Date.now() < deadline) {
+      const status = spawnSync(process.execPath, ['-e', probe], {
+        timeout: 5000,
+      }).status;
+      if (status === 0) {
+        ready = true;
+        break;
+      }
+      const until = Date.now() + 100;
+      while (Date.now() < until) {
+        // Busy wait: the event loop stays blocked, the stand-in answers from
+        // its own process, and the probe is a fresh process each round.
+      }
+    }
+    if (!ready) {
+      child.kill('SIGKILL');
+      throw new Error('the mock server did not become ready');
+    }
+    return { child, url };
+  }
+
   it('exits 70 with the cause in stderr, log and evidence', () => {
-    const checkout = fakeCheckout();
     const root = tempDir('cli-257');
     const cwd = receiptFixture();
     dirs.push(checkout, root, cwd);
     const before = snapshot(cwd);
+    const mock = startMock(path.join(root, 'requests.jsonl'));
     const result = spawnSync(
       process.execPath,
       [CLI, '--use-formal-ai', '--', 'synthetic: server error (captured #257)'],
       {
         cwd,
         env: cliEnv(root, {
-          START_FORMAL_AI_ROOT: checkout,
+          // The endpoint the CLI dials: the explicit IPv4 literal and the port
+          // the mock listens on. A URL runtime reports no version, so it is
+          // used with START_FORMAL_AI_ALLOW_UNVERIFIED=1 (and cannot be paired
+          // with START_FORMAL_AI_ROOT). START_FORMAL_AI_MAX_RETRIES stays 0 so
+          // the evidence carries the first attempt only, and
+          // XDG_CONFIG_HOME keeps the run away from the operator's global
+          // natural-language configuration.
+          START_FORMAL_AI_URL: mock.url,
+          START_FORMAL_AI_ALLOW_UNVERIFIED: '1',
           START_FORMAL_AI_MAX_RETRIES: '0',
+          XDG_CONFIG_HOME: path.join(root, 'config'),
         }),
         encoding: 'utf8',
         timeout: 60000,

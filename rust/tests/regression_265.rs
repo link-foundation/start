@@ -618,9 +618,17 @@ fn docker_resume_reloads_environment_and_keeps_hardening() {
         .contains("second-host:second-inline:second-file"));
     let format = "{{.HostConfig.CapDrop}} {{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} {{.HostConfig.ReadonlyRootfs}} {{.Config.User}} {{.HostConfig.PidsLimit}}";
     for container in [&name.0, &resumed.0] {
-        assert_eq!(
-            docker(&["inspect", "-f", format, container]).1,
-            "[ALL] [CAP_CHOWN] [no-new-privileges] true 12345:12345 32"
+        // Docker daemons differ in whether inspect echoes the CAP_ prefix a
+        // capability was given with; both forms preserve the setting.
+        let inspected = docker(&["inspect", "-f", format, container]).1;
+        assert!(inspected.starts_with("[ALL] ["), "{inspected}");
+        assert!(
+            inspected.contains("[CAP_CHOWN]") || inspected.contains("[CHOWN]"),
+            "{inspected}"
+        );
+        assert!(
+            inspected.ends_with("[no-new-privileges] true 12345:12345 32"),
+            "{inspected}"
         );
     }
     docker(&["rm", "-f", &resumed.0]);

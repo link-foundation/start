@@ -51,7 +51,7 @@ process.exit(result.exitCode === 0 && checkInput ? 7 : result.exitCode);
     START_DISABLE_SUBSTITUTIONS: '1',
     START_DISABLE_AUTO_ISSUE: '1',
     START_DISABLE_LOG_UPLOAD: '1',
-    START_SHADOW_MODE: '0',
+    START_NL_MODE: '0',
     START_DEBUG: streaming ? '1' : '0',
     START_SSH_LITERAL: 'shell expanded the variable',
   };

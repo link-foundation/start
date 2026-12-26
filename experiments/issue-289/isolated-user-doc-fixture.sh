@@ -22,7 +22,7 @@ cd "$fixture/project"
 export START_APP_FOLDER="$fixture/store"
 export START_LOG_DIR="$fixture/logs"
 export START_DISABLE_AUTO_ISSUE=1 START_DISABLE_LOG_UPLOAD=1
-export START_SHADOW_MODE=0 START_DISABLE_SUBSTITUTIONS=1
+export START_NL_MODE=0 START_DISABLE_SUBSTITUTIONS=1
 
 cat > package.json <<'JSON'
 {

@@ -8,9 +8,8 @@
 
 use std::env;
 use std::io::{self, IsTerminal};
-use std::path::{Path, PathBuf};
-use std::process::{self, Command, ExitStatus};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use std::path::PathBuf;
+use std::process::{self, Command};
 
 // Non-panicking print macros: a closed stdout pipe must not abort (issue #222)
 use start_command::{
@@ -19,6 +18,7 @@ use start_command::{
         generate_session_name, generate_uuid, get_effective_mode, has_isolation, parse_args,
     },
     build_display_command, build_isolation_options_map, clear_current_execution, command_name,
+    command_stream_relay::run_command_stream,
     create_finish_block, create_log_footer, create_log_header, create_log_path_for_execution,
     create_start_block,
     detached_finalize::{
@@ -40,10 +40,12 @@ use start_command::{
         apply_launch, claim_launch, direct_execution_env, isolated_user_command, prepare_launch,
         write_launch_log, ClaimError, LaunchPlan,
     },
+    natural_language_cli::{
+        finish_natural_language, maybe_run_natural_language_task, start_natural_language,
+    },
     output_blocks::{FinishBlockOptions, StartBlockOptions},
     query_commands::dispatch_query_command,
     set_current_execution, setup_signal_handlers,
-    shadow_cli::{finish_shadow, start_shadow},
     substitution::{process_command, ProcessOptions},
     usage::print_usage,
     user_manager::{
@@ -256,7 +258,17 @@ fn main() {
         process::exit(1);
     }
 
-    let shadow = start_shadow(wrapper_options.shadow, launch.nested, &parsed.raw_command);
+    // Mirror receipts alongside a --use-formal-ai run: that path bypasses the
+    // shell itself, so logging can complete while the request runs.
+    let natural_language = if wrapper_options.use_formal_ai {
+        start_natural_language(
+            wrapper_options.natural_language,
+            launch.nested,
+            &parsed.raw_command,
+        )
+    } else {
+        None
+    };
 
     // A --use-formal-ai request bypasses shell execution and substitutions.
     if wrapper_options.use_formal_ai {
@@ -272,7 +284,18 @@ fn main() {
             cwd: &cwd,
             get_env: &get_env,
         });
-        finish_shadow(shadow);
+        finish_natural_language(natural_language);
+        process::exit(exit_code);
+    }
+
+    // Natural language mode: the input is natural language, not a shell command.
+    // The shell contract does not run; the configured agents answer the task.
+    if let Some(exit_code) = maybe_run_natural_language_task(
+        wrapper_options.natural_language,
+        launch.nested,
+        &parsed.raw_command,
+    ) {
+        finish_natural_language(natural_language);
         process::exit(exit_code);
     }
 
@@ -324,7 +347,7 @@ fn main() {
             use_command_stream,
         )
     };
-    finish_shadow(shadow);
+    finish_natural_language(natural_language);
     process::exit(exit_code);
 }
 
@@ -929,70 +952,4 @@ fn run_direct(
     }
 
     exit_code
-}
-
-fn run_command_stream(
-    shell: &str,
-    shell_args: Vec<&str>,
-    env: start_command::execution_env::ExecutionEnv,
-    log_path: &Path,
-) -> io::Result<ExitStatus> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_io()
-        .build()?;
-    runtime.block_on(async {
-        // Request pipes from command-stream while Start owns the output relay
-        // and keeps the child's native exit status and foreground process group.
-        let options = command_stream::RunOptions {
-            mirror: false,
-            capture: true,
-            env: Some(env.into_iter().collect()),
-            interactive: true,
-            trace: false,
-            ..Default::default()
-        };
-        let mut runner = command_stream::ProcessRunner::from_argv(shell, shell_args, options);
-        runner.start().await.map_err(io::Error::other)?;
-        let mut process = runner
-            .child()
-            .ok_or_else(|| io::Error::other("command-stream did not start a child"))?;
-        let child = process.native_mut();
-        let stdout = child.stdout.take();
-        let stderr = child.stderr.take();
-        let (status, (), ()) = tokio::join!(
-            child.wait(),
-            relay_command_stream_output(stdout, tokio::io::stdout(), log_path),
-            relay_command_stream_output(stderr, tokio::io::stderr(), log_path),
-        );
-        status
-    })
-}
-
-async fn relay_command_stream_output(
-    pipe: Option<impl AsyncRead + Unpin>,
-    mut terminal: impl AsyncWrite + Unpin,
-    log_path: &Path,
-) {
-    let Some(mut pipe) = pipe else { return };
-    let mut log = tokio::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path)
-        .await
-        .ok();
-    let mut buffer = [0; 8192];
-    while let Ok(size) = pipe.read(&mut buffer).await {
-        if size == 0 {
-            break;
-        }
-        let bytes = &buffer[..size];
-        let _ = terminal.write_all(bytes).await;
-        let _ = terminal.flush().await;
-        if let Some(log) = &mut log {
-            let _ = log.write_all(bytes).await;
-        }
-    }
-    if let Some(log) = &mut log {
-        let _ = log.flush().await;
-    }
 }

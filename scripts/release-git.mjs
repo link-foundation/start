@@ -236,6 +236,7 @@ export async function isCrateVersionPublished(name, version) {
       'User-Agent': 'link-foundation/start version-and-commit',
     },
   });
+  await response.body?.cancel();
   debug('isCrateVersionPublished', { url, status: response.status });
   if (response.status === 200) {
     return true;

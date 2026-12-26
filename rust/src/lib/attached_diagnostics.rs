@@ -47,12 +47,16 @@ impl AttachedDiagnostics {
         Self { worker, file }
     }
 
-    pub fn finish(mut self, name: &str, log: Option<&PathBuf>) -> DiagnosticFacts {
-        let started = self.worker.is_some();
+    fn stop(&mut self) {
         if let Some(mut worker) = self.worker.take() {
             drop(worker.stdin.take());
             let _ = worker.wait();
         }
+    }
+
+    pub fn finish(mut self, name: &str, log: Option<&PathBuf>) -> DiagnosticFacts {
+        let started = self.worker.is_some();
+        self.stop();
         let sample = std::fs::read_to_string(&self.file).unwrap_or_default();
         let reason_file = PathBuf::from(format!("{}.reason", self.file.to_string_lossy()));
         let unavailable = std::fs::read_to_string(&reason_file)
@@ -65,8 +69,7 @@ impl AttachedDiagnostics {
                     "sampler could not start (sh unavailable)".into()
                 }
             });
-        let _ = std::fs::remove_file(&self.file);
-        let _ = std::fs::remove_file(reason_file);
+        drop(self);
         let facts = crate::docker_cleanup::read_docker_container_state(name);
         let evidence = facts
             .as_ref()
@@ -116,5 +119,13 @@ impl AttachedDiagnostics {
             memory: cgroup_memory::parse_cgroup_memory_sample(&sample),
             evidence: crate::exit_evidence::evidence_json(Some(&evidence), main),
         }
+    }
+}
+
+impl Drop for AttachedDiagnostics {
+    fn drop(&mut self) {
+        self.stop();
+        let _ = std::fs::remove_file(&self.file);
+        let _ = std::fs::remove_file(format!("{}.reason", self.file.to_string_lossy()));
     }
 }

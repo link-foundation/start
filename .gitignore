@@ -148,3 +148,7 @@ Cargo.lock
 .translation/
 .cargo-target/
 .cargo-target.lock
+
+# Private task logs and local agent plans
+.start-nl/
+.formal-ai/

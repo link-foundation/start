@@ -221,12 +221,15 @@ fn text_with(text: &str, env: &Environment) -> Result<String, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|_| fail("ERR_UNAVAILABLE"))?;
-    let mut stdin = child.stdin.take().ok_or_else(|| fail("ERR_SANITIZER"))?;
+    let Some(mut stdin) = child.stdin.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(fail("ERR_SANITIZER"));
+    };
     let writer = std::thread::spawn(move || stdin.write_all(&input));
-    let output = child
-        .wait_with_output()
-        .map_err(|_| fail("ERR_SANITIZER"))?;
+    let output = child.wait_with_output();
     let written = writer.join().map(|result| result.is_ok()).unwrap_or(false);
+    let output = output.map_err(|_| fail("ERR_SANITIZER"))?;
     if !output.status.success() {
         return Err(fail(&error_code(&output.stderr)));
     }

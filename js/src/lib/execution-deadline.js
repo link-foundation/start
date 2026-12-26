@@ -314,13 +314,17 @@ function runTimedSsh(command, options, config) {
   ].join('\n');
   if (options.detached) {
     const log = options.logPath ? fs.openSync(options.logPath, 'a') : 'ignore';
-    const child = spawn('sh', ['-c', script], {
-      env,
-      detached: true,
-      stdio: ['ignore', log, log],
-    });
-    if (typeof log === 'number') {
-      fs.closeSync(log);
+    let child;
+    try {
+      child = spawn('sh', ['-c', script], {
+        env,
+        detached: true,
+        stdio: ['ignore', log, log],
+      });
+    } finally {
+      if (typeof log === 'number') {
+        fs.closeSync(log);
+      }
     }
     return new Promise((resolve) => {
       child.once('error', (err) =>
@@ -338,24 +342,26 @@ function runTimedSsh(command, options, config) {
   }
   return new Promise((resolve) => {
     const child = spawn('sh', ['-c', script], { env, stdio: 'inherit' });
-    const finish = (code, message) => {
-      const file = path.join(localState, 'result');
-      const timedOut =
-        fs.existsSync(file) && fs.readFileSync(file, 'utf8') === 'true';
-      fs.rmSync(localState, { recursive: true, force: true });
+    child.once('error', (err) => resolve({ code: 1, message: err.message }));
+    child.once('exit', (code) =>
       resolve({
+        code: code ?? 1,
+        message: `${sessionMessage} exited with code ${code ?? 1}`,
+      })
+    );
+  })
+    .then(({ code, message }) => {
+      const file = path.join(localState, 'result');
+      return {
         success: code === 0,
         sessionName,
         exitCode: code,
-        timedOut,
+        timedOut:
+          fs.existsSync(file) && fs.readFileSync(file, 'utf8') === 'true',
         message,
-      });
-    };
-    child.once('error', (err) => finish(1, err.message));
-    child.once('exit', (code) =>
-      finish(code ?? 1, `${sessionMessage} exited with code ${code ?? 1}`)
-    );
-  });
+      };
+    })
+    .finally(() => fs.rmSync(localState, { recursive: true, force: true }));
 }
 
 function finalizeTimedSession(executionId, attemptNumber, code, timedOut) {

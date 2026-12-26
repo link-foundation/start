@@ -49,14 +49,21 @@ function parseLinoContent(content) {
   }
   const rules = [];
   for (const { id, values } of links) {
+    // Anonymous relations are graph-safe. Older rule: records are local to
+    // this ordered table, so keep each occurrence even when the ID repeats.
+    const fields =
+      id === null && values[0]?.id === 'rule' && !values[0].values.length
+        ? values.slice(1)
+        : id === 'rule'
+          ? values
+          : [];
     if (
-      id !== 'rule' ||
-      values.length !== 2 ||
-      values.some((value) => !value.id || value.values.length !== 0)
+      fields.length !== 2 ||
+      fields.some((value) => !value.id || value.values.length !== 0)
     ) {
       continue;
     }
-    const rule = createRule(values[0].id, values[1].id);
+    const rule = createRule(fields[0].id, fields[1].id);
     if (rule) {
       rules.push(rule);
     }

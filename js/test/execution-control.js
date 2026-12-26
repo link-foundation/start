@@ -14,6 +14,7 @@ import {
   controlExecution,
   getControlCommand,
   parseScreenPid,
+  runCommand,
 } from '../src/lib/execution-control.js';
 import {
   ExecutionRecord,
@@ -289,4 +290,13 @@ describe('process id collection', () => {
       commandPids: [222, 333],
     });
   });
+});
+
+it('stops a control helper that does not exit before its deadline', () => {
+  const result = runCommand(
+    process.execPath,
+    ['-e', 'setTimeout(() => {}, 2000)'],
+    { timeout: 100 }
+  );
+  assert.strictEqual(result.success, false);
 });

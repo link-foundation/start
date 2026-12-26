@@ -52,7 +52,7 @@ KbdInteractiveAuthentication no
 UsePAM yes
 SetEnv PATH=$fixture/bin:/usr/local/bin:/usr/bin:/bin
 ForceCommand $fixture/bin/workspace-shell
-AcceptEnv START_APP_FOLDER START_LOG_DIR START_TEMP_ROOT START_DISABLE_SUBSTITUTIONS START_DISABLE_LOG_UPLOAD START_DISABLE_AUTO_ISSUE START_SHADOW_MODE START_NESTED_DOCKER_ENV
+AcceptEnv START_APP_FOLDER START_LOG_DIR START_TEMP_ROOT START_DISABLE_SUBSTITUTIONS START_DISABLE_LOG_UPLOAD START_DISABLE_AUTO_ISSUE START_NL_MODE START_NESTED_DOCKER_ENV
 EOF
   /usr/sbin/sshd -E "$fixture/sshd-$port.log" -f "$fixture/sshd-$port"
   printf '[127.0.0.1]:%s %s\n' "$port" "$(cat "$fixture/host-key.pub")" >> "$fixture/known-hosts"
@@ -70,7 +70,7 @@ Host start-stack-first start-stack-second
   IdentityFile $fixture/client-key
   UserKnownHostsFile $fixture/known-hosts
   StrictHostKeyChecking yes
-  SendEnv START_APP_FOLDER START_LOG_DIR START_TEMP_ROOT START_DISABLE_SUBSTITUTIONS START_DISABLE_LOG_UPLOAD START_DISABLE_AUTO_ISSUE START_SHADOW_MODE
+  SendEnv START_APP_FOLDER START_LOG_DIR START_TEMP_ROOT START_DISABLE_SUBSTITUTIONS START_DISABLE_LOG_UPLOAD START_DISABLE_AUTO_ISSUE START_NL_MODE
 EOF
 cat > "$fixture/bin/ssh" <<EOF
 #!/bin/sh
@@ -86,7 +86,7 @@ bun "$reproduction" stacked-mixed "$@"
 
 grep -Fqx '$ --isolated ssh --endpoint user@remote.server -- npm test' "$readme"
 export START_APP_FOLDER="$fixture/app" START_LOG_DIR="$fixture/logs"
-export START_DISABLE_AUTO_ISSUE=1 START_DISABLE_LOG_UPLOAD=1 START_SHADOW_MODE=0
+export START_DISABLE_AUTO_ISSUE=1 START_DISABLE_LOG_UPLOAD=1 START_NL_MODE=0
 for use_command_stream in 0 1; do
   printf 'Documented SSH command with START_USE_COMMAND_STREAM=%s\n' "$use_command_stream"
   START_USE_COMMAND_STREAM=$use_command_stream "$fixture/bin/\$" \

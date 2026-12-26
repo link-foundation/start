@@ -9,6 +9,11 @@
 set -uo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 request="${1:-In draft.txt, replace «draft» with «verified».}"
+if [[ ! -t 0 || -n "${CI:-}" ]]; then echo "A terminal and individual approval are required." >&2; exit 1; fi
+read -r -p "Type run to approve one live request for '$request' " approval
+[[ "$approval" == run ]] || exit 1
+echo 'Convert the result into an offline regression before another run.' >&2
+export START_NL_MODE=0
 work="$(mktemp -d "${TMPDIR:-/tmp}/start-261.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/ws"

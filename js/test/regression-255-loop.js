@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveBounds, EXIT } from '../src/lib/formal-ai-policy.js';
 import { createClient } from '../src/lib/formal-ai-client.js';
+import { runTool } from '../src/lib/formal-ai-tool.js';
 import { runFormalAiTask } from '../src/lib/formal-ai.js';
 import { createFakeServer, receipts } from './fixtures/formal-ai/replay.js';
 import {
@@ -474,4 +475,55 @@ describe('--use-formal-ai failures and bounds (#255)', () => {
       }
     }
   );
+});
+
+it('releases abort handlers after each offline task, including failed responses', async () => {
+  const listeners = new Set();
+  const signal = {
+    addEventListener: (name, fn) => listeners.add(fn),
+    removeEventListener: (name, fn) => listeners.delete(fn),
+  };
+  for (const fails of [false, true]) {
+    const client = {
+      complete() {
+        expect(listeners.size).toBe(1);
+        if (fails) {
+          throw new Error('offline failure');
+        }
+        return { content: 'done', toolCalls: [] };
+      },
+    };
+    const result = await runFormalAiTask({
+      request: 'test',
+      signal,
+      client,
+      bounds: resolveBounds({}),
+    });
+    expect(result.outcome.status).toBe(fails ? 'protocol-error' : 'answered');
+    expect(listeners.size).toBe(0);
+  }
+});
+
+it('stops the tool before reporting a failed output callback', async () => {
+  let pid;
+  const tool = runTool({
+    argv: [
+      process.execPath,
+      '-e',
+      'console.log(process.pid); setTimeout(() => {}, 3000)',
+    ],
+    cwd: process.cwd(),
+    env: process.env,
+    timeoutMs: 4000,
+    maxOutputBytes: 1024,
+    stdout: {
+      write(chunk) {
+        pid = Number(chunk.toString().trim());
+        throw new Error('output failed');
+      },
+    },
+  });
+  await expect(tool).rejects.toThrow('output failed');
+  expect(pid).toBeGreaterThan(0);
+  expect(() => process.kill(pid, 0)).toThrow();
 });

@@ -56,7 +56,7 @@ fn records_a_failed_detached_ssh_launch_with_the_client_exit_status() {
             .env("START_LOG_DIR", temp.path().join("logs"))
             .env("START_DISABLE_AUTO_ISSUE", "1")
             .env("START_DISABLE_LOG_UPLOAD", "1")
-            .env("START_SHADOW_MODE", "0")
+            .env("START_NL_MODE", "0")
             .env_remove("START_EXECUTION_ID")
             .env_remove("START_ATTEMPT")
             .output()

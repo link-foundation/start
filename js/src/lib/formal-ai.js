@@ -58,11 +58,22 @@ function describeEffects(effects) {
  * @returns {Promise<object>} Evidence with `outcome`
  */
 async function runFormalAiTask(options) {
+  const { signal, evidence = {} } = options;
+  const cancel = () => evidence.activeKill?.('SIGTERM');
+  signal?.addEventListener('abort', cancel);
+  try {
+    return await runTaskLoop(options, evidence);
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    delete evidence.activeKill;
+  }
+}
+
+async function runTaskLoop(options, evidence) {
   const { request, cwd, env, bounds, client, signal = null } = options;
   const io = options.io || {};
   const note = io.note || (() => {});
   const deadline = options.deadline || Date.now() + bounds.timeoutMs;
-  const evidence = options.evidence || {};
   Object.assign(evidence, {
     request,
     cwd,
@@ -105,14 +116,6 @@ async function runFormalAiTask(options) {
       `cancelled by ${(signal && signal.reason) || 'SIGINT'}`,
       ['the task was interrupted; later steps did not run']
     );
-  if (signal) {
-    // Cancellation stops the running tool's whole process group.
-    signal.addEventListener('abort', () => {
-      if (evidence.activeKill) {
-        evidence.activeKill('SIGTERM');
-      }
-    });
-  }
   const messages = [{ role: 'user', content: request }];
   let lastExit = null;
   let toolCalls = 0;

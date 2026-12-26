@@ -398,3 +398,19 @@ describe('Docker Container Cleanup Policy', () => {
     );
   });
 });
+
+it('the detached watcher waits for both monitors before recording completion', () => {
+  for (const log of [null, '/tmp/unused.log']) {
+    const script = buildDetachedDockerCompletionScript(
+      'fixture',
+      DOCKER_CONTAINER_CLEANUP_POLICY.KEEP,
+      log,
+      'fixture-id',
+      { timeoutMs: 50 }
+    );
+    assert.match(
+      script,
+      /wait "\$start_deadline_pid".*wait "\$__start_cpu_monitor"/s
+    );
+  }
+});

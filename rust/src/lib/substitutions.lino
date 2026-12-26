@@ -1,5 +1,6 @@
 # Substitutions file for start-command
-# Format: Each rule has two quoted references: pattern and replacement
+# Ordered anonymous records, first match wins. No global definitions.
+# Format: rule "pattern" "replacement"
 # Variables: $packageName, $version, $repository, $url, $path, $branch, etc.
 #
 # This file uses Links Notation patterns for matching natural language commands
@@ -8,253 +9,157 @@
 # === NPM Package Installation ===
 
 # install {packageName} npm package
-rule:
-  "install $packageName npm package"
-  "npm install $packageName"
+rule "install $packageName npm package" "npm install $packageName"
 
 # install {version} version of {packageName} npm package
-rule:
-  "install $version version of $packageName npm package"
-  "npm install $packageName@$version"
+rule "install $version version of $packageName npm package" "npm install $packageName@$version"
 
 # install {packageName} npm package globally
-rule:
-  "install $packageName npm package globally"
-  "npm install -g $packageName"
+rule "install $packageName npm package globally" "npm install -g $packageName"
 
 # install {packageName} globally
-rule:
-  "install $packageName globally"
-  "npm install -g $packageName"
+rule "install $packageName globally" "npm install -g $packageName"
 
 # install {version} version of {packageName} npm package globally
-rule:
-  "install $version version of $packageName npm package globally"
-  "npm install -g $packageName@$version"
+rule "install $version version of $packageName npm package globally" "npm install -g $packageName@$version"
 
 # uninstall {packageName} npm package
-rule:
-  "uninstall $packageName npm package"
-  "npm uninstall $packageName"
+rule "uninstall $packageName npm package" "npm uninstall $packageName"
 
 # uninstall {packageName} npm package globally
-rule:
-  "uninstall $packageName npm package globally"
-  "npm uninstall -g $packageName"
+rule "uninstall $packageName npm package globally" "npm uninstall -g $packageName"
 
 # remove {packageName} npm package
-rule:
-  "remove $packageName npm package"
-  "npm uninstall $packageName"
+rule "remove $packageName npm package" "npm uninstall $packageName"
 
 # update {packageName} npm package
-rule:
-  "update $packageName npm package"
-  "npm update $packageName"
+rule "update $packageName npm package" "npm update $packageName"
 
 # === Git Repository Operations ===
 
 # clone {repository} repository
-rule:
-  "clone $repository repository"
-  "git clone $repository"
+rule "clone $repository repository" "git clone $repository"
 
 # clone {url}
-rule:
-  "clone $url"
-  "git clone $url"
+rule "clone $url" "git clone $url"
 
 # clone {repository} repository to {path}
-rule:
-  "clone $repository repository to $path"
-  "git clone $repository $path"
+rule "clone $repository repository to $path" "git clone $repository $path"
 
 # clone {repository} repository into {path}
-rule:
-  "clone $repository repository into $path"
-  "git clone $repository $path"
+rule "clone $repository repository into $path" "git clone $repository $path"
 
 # checkout {branch} branch
-rule:
-  "checkout $branch branch"
-  "git checkout $branch"
+rule "checkout $branch branch" "git checkout $branch"
 
 # create {branch} branch
-rule:
-  "create $branch branch"
-  "git checkout -b $branch"
+rule "create $branch branch" "git checkout -b $branch"
 
 # switch to {branch} branch
-rule:
-  "switch to $branch branch"
-  "git checkout $branch"
+rule "switch to $branch branch" "git checkout $branch"
 
 # push to {remote}
-rule:
-  "push to $remote"
-  "git push $remote"
+rule "push to $remote" "git push $remote"
 
 # push to {remote} {branch}
-rule:
-  "push to $remote $branch"
-  "git push $remote $branch"
+rule "push to $remote $branch" "git push $remote $branch"
 
 # pull from {remote}
-rule:
-  "pull from $remote"
-  "git pull $remote"
+rule "pull from $remote" "git pull $remote"
 
 # pull from {remote} {branch}
-rule:
-  "pull from $remote $branch"
-  "git pull $remote $branch"
+rule "pull from $remote $branch" "git pull $remote $branch"
 
 # === Common Operations ===
 
 # list files
-rule:
-  "list files"
-  "ls -la"
+rule "list files" "ls -la"
 
 # list files in {path}
-rule:
-  "list files in $path"
-  "ls -la $path"
+rule "list files in $path" "ls -la $path"
 
 # show current directory
-rule:
-  "show current directory"
-  "pwd"
+rule "show current directory" "pwd"
 
 # show working directory
-rule:
-  "show working directory"
-  "pwd"
+rule "show working directory" "pwd"
 
 # create {name} directory
-rule:
-  "create $name directory"
-  "mkdir -p $name"
+rule "create $name directory" "mkdir -p $name"
 
 # create directory {name}
-rule:
-  "create directory $name"
-  "mkdir -p $name"
+rule "create directory $name" "mkdir -p $name"
 
 # remove {name} directory
-rule:
-  "remove $name directory"
-  "rm -rf $name"
+rule "remove $name directory" "rm -rf $name"
 
 # delete {name} directory
-rule:
-  "delete $name directory"
-  "rm -rf $name"
+rule "delete $name directory" "rm -rf $name"
 
 # remove {name} file
-rule:
-  "remove $name file"
-  "rm $name"
+rule "remove $name file" "rm $name"
 
 # delete {name} file
-rule:
-  "delete $name file"
-  "rm $name"
+rule "delete $name file" "rm $name"
 
 # show {file} contents
-rule:
-  "show $file contents"
-  "cat $file"
+rule "show $file contents" "cat $file"
 
 # read {file}
-rule:
-  "read $file"
-  "cat $file"
+rule "read $file" "cat $file"
 
 # === Process/System Operations ===
 
 # show running processes
-rule:
-  "show running processes"
-  "ps aux"
+rule "show running processes" "ps aux"
 
 # find process {name}
-rule:
-  "find process $name"
-  "ps aux | grep $name"
+rule "find process $name" "ps aux | grep $name"
 
 # kill process {pid}
-rule:
-  "kill process $pid"
-  "kill $pid"
+rule "kill process $pid" "kill $pid"
 
 # === Docker Operations ===
 
 # list docker containers
-rule:
-  "list docker containers"
-  "docker ps"
+rule "list docker containers" "docker ps"
 
 # list all docker containers
-rule:
-  "list all docker containers"
-  "docker ps -a"
+rule "list all docker containers" "docker ps -a"
 
 # start {container} container
-rule:
-  "start $container container"
-  "docker start $container"
+rule "start $container container" "docker start $container"
 
 # stop {container} container
-rule:
-  "stop $container container"
-  "docker stop $container"
+rule "stop $container container" "docker stop $container"
 
 # remove {container} container
-rule:
-  "remove $container container"
-  "docker rm $container"
+rule "remove $container container" "docker rm $container"
 
 # build docker image from {path}
-rule:
-  "build docker image from $path"
-  "docker build $path"
+rule "build docker image from $path" "docker build $path"
 
 # build docker image {name} from {path}
-rule:
-  "build docker image $name from $path"
-  "docker build -t $name $path"
+rule "build docker image $name from $path" "docker build -t $name $path"
 
 # === Python/Pip Operations ===
 
 # install {packageName} python package
-rule:
-  "install $packageName python package"
-  "pip install $packageName"
+rule "install $packageName python package" "pip install $packageName"
 
 # install {packageName} pip package
-rule:
-  "install $packageName pip package"
-  "pip install $packageName"
+rule "install $packageName pip package" "pip install $packageName"
 
 # install {version} version of {packageName} python package
-rule:
-  "install $version version of $packageName python package"
-  "pip install $packageName==$version"
+rule "install $version version of $packageName python package" "pip install $packageName==$version"
 
 # uninstall {packageName} python package
-rule:
-  "uninstall $packageName python package"
-  "pip uninstall $packageName"
+rule "uninstall $packageName python package" "pip uninstall $packageName"
 
 # === Help Patterns ===
 
 # show help
-rule:
-  "show help"
-  "$ --help"
+rule "show help" "$ --help"
 
 # help
-rule:
-  "help"
-  "$ --help"
+rule "help" "$ --help"

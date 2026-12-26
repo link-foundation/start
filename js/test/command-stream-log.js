@@ -60,7 +60,7 @@ describe('--use-command-stream log (#253)', () => {
             START_DISABLE_TRACKING: '0',
             START_DISABLE_AUTO_ISSUE: '1',
             START_DISABLE_LOG_UPLOAD: '1',
-            START_SHADOW_MODE: '0',
+            START_NL_MODE: '0',
             START_USE_COMMAND_STREAM: environment,
           };
           delete env.START_EXECUTION_ID;

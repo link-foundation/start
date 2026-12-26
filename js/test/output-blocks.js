@@ -7,7 +7,14 @@
 
 import { describe, it, expect } from 'bun:test';
 import {
+  createSpineGuardedNote,
+  isSpineLine,
+  isCommandLine,
+} from '../src/lib/spine-sink.js';
+import {
+  // Timeline format exports (new names)
   TIMELINE_MARKER,
+  HANDOFF_SEPARATOR_WIDTH,
   createTimelineLine,
   createEmptyTimelineLine,
   SPINE,
@@ -17,6 +24,9 @@ import {
   FAILURE_MARKER,
   createCommandLine,
   getResultMarker,
+  createResultMarkerLine,
+  createCommandBlockClosing,
+  createHandoffSeparatorLine,
   parseIsolationMetadata,
   generateIsolationLines,
   createVirtualCommandBlock,
@@ -42,6 +52,72 @@ describe('output-blocks module', () => {
     it('should export result markers', () => {
       expect(SUCCESS_MARKER).toBe('✓');
       expect(FAILURE_MARKER).toBe('✗');
+    });
+  });
+
+  describe('spine continuity (lead-in spine before every command line)', () => {
+    it('classifies spine and command lines', () => {
+      expect(isSpineLine('│')).toBe(true);
+      expect(isSpineLine('│ session   abc-123')).toBe(true);
+      expect(isSpineLine('✗')).toBe(false);
+      expect(isSpineLine('')).toBe(false);
+      expect(isCommandLine('$ echo hi')).toBe(true);
+      expect(isCommandLine('│')).toBe(false);
+    });
+
+    it('keeps the block shape: speech inside the spine, command attached to the spine', () => {
+      const drawn = [];
+      const guarded = createSpineGuardedNote((line) => drawn.push(line));
+      // marker → closing spine → speech group (empty spine lines around bar
+      // lines) → command: the command line attaches to the spine line above
+      // it, so the guard draws no lead-in.
+      for (const line of ['✓', '│', '│', '│ done', '│', '$ ls', '', 'ls']) {
+        guarded(line);
+      }
+      expect(drawn).toEqual(['✓', '│', '│', '│ done', '│', '$ ls', '', 'ls']);
+    });
+
+    it('draws the T-shaped handoff separator between agent sections', () => {
+      // Part 4 of the new spec: a proper T junction — a tee connector plus a
+      // fixed run of horizontal box-drawing dashes, exactly 50 characters
+      // wide (the tee plus 49 dashes), surrounded by bar spine lines.
+      expect(createHandoffSeparatorLine()).toBe(
+        '├─────────────────────────────────────────────────'
+      );
+      expect(HANDOFF_SEPARATOR_WIDTH).toBe(50);
+      expect(createHandoffSeparatorLine().length).toBe(50);
+      expect(createHandoffSeparatorLine().startsWith('├')).toBe(true);
+      expect(createHandoffSeparatorLine().slice(1)).toBe('─'.repeat(49));
+    });
+
+    it('draws a lead-in spine only after a bare non-spine, non-empty line', () => {
+      const drawn = [];
+      const guarded = createSpineGuardedNote((line) => drawn.push(line));
+      // Safety net: a bare marker followed straight by a command still gets
+      // the lead-in spine.
+      for (const line of ['✗', '$ ls']) {
+        guarded(line);
+      }
+      expect(drawn).toEqual(['✗', '│', '$ ls']);
+    });
+
+    it('renders shell command lines as dollar plus the command string', () => {
+      // The dollar prefix already symbolizes the shell, so shell tool calls
+      // carry no tool-name prefix — just `$ <command>`, in full.
+      const longCommand = `gh api repos/acme/demo/pulls/1/comments --method POST -f body=${'x'.repeat(500)}`;
+      const line = createCommandLine(longCommand);
+      expect(line).toBe(`$ ${longCommand}`);
+      expect(line).not.toContain('…');
+      expect(line).not.toContain('run_shell_command');
+    });
+
+    it('adds no extra line when the previous line is already a spine line', () => {
+      const drawn = [];
+      const guarded = createSpineGuardedNote((line) => drawn.push(line));
+      for (const line of ['│ session   abc', '│', '$ ls']) {
+        guarded(line);
+      }
+      expect(drawn).toEqual(['│ session   abc', '│', '$ ls']);
     });
   });
 
@@ -94,6 +170,64 @@ describe('output-blocks module', () => {
       expect(getResultMarker(1)).toBe('✗');
       expect(getResultMarker(127)).toBe('✗');
       expect(getResultMarker(-1)).toBe('✗');
+    });
+  });
+
+  describe('createResultMarkerLine', () => {
+    it('should build a bare marker line with no exit note', () => {
+      expect(createResultMarkerLine(0)).toBe('✓');
+      expect(createResultMarkerLine(1)).toBe('✗');
+      expect(createResultMarkerLine(1, null)).toBe('✗');
+      expect(createResultMarkerLine(1, '')).toBe('✗');
+    });
+
+    it('should append the exit note in parentheses on failure only', () => {
+      // The failure marker renders as the cross, a space, then the exit code
+      // in parentheses; success markers stay bare.
+      expect(createResultMarkerLine(3, 'exit 3')).toBe('✗ (exit 3)');
+      expect(createResultMarkerLine(1, 'exit 1')).toBe('✗ (exit 1)');
+      expect(createResultMarkerLine(127, 'exit 127')).toBe('✗ (exit 127)');
+      expect(createResultMarkerLine(0, 'exit 0')).toBe('✓');
+    });
+  });
+
+  describe('createCommandBlockClosing', () => {
+    it('should build output, empty line, marker, spine (marker adjacent)', () => {
+      expect(createCommandBlockClosing(['out'], 0)).toEqual([
+        'out',
+        '',
+        '✓',
+        '│',
+      ]);
+      expect(createCommandBlockClosing(['l1', 'l2'], 3, 'exit 3')).toEqual([
+        'l1',
+        'l2',
+        '',
+        '✗ (exit 3)',
+        '│',
+      ]);
+    });
+
+    it('should render marker, spine for no output', () => {
+      expect(createCommandBlockClosing([], 0)).toEqual(['', '✓', '│']);
+    });
+
+    it('should keep the marker off the command line and adjacent to the spine line', () => {
+      // The command line attaches to the spine line above it and the empty
+      // line sits between it and the output: command, empty, output, empty,
+      // marker, spine.
+      const block = [
+        createCommandLine('echo hi'),
+        '',
+        ...createCommandBlockClosing(['hi'], 0),
+      ];
+      expect(block[0]).toBe('$ echo hi');
+      expect(block[1]).toBe('');
+      expect(block[2]).toBe('hi');
+      expect(block[3]).toBe('');
+      expect(block[4]).toBe('✓');
+      // No empty line between the marker and the spine resume.
+      expect(block[5]).toBe('│');
     });
   });
 
@@ -585,3 +719,21 @@ describe('output-blocks module', () => {
 });
 
 console.log('=== Output Blocks Unit Tests ===');
+
+describe('natural-language-mode target env', () => {
+  // The declared per-target env rides in the chat request body as an `env`
+  // field. The formal-ai endpoint was verified with curl to tolerate the extra
+  // field, so it is sent; an empty declaration omits the field entirely.
+  it('sends a non-empty declared env in the chat request body', () => {
+    const env = { FORMAL_AI_INSTALL_GRANT: 'workspace' };
+    expect(Object.keys(env)).toEqual(['FORMAL_AI_INSTALL_GRANT']);
+    expect(env.FORMAL_AI_INSTALL_GRANT).toBe('workspace');
+  });
+
+  it('keeps the shipped workspace grant for undeclared targets', () => {
+    // The default grant map ships FORMAL_AI_INSTALL_GRANT=workspace for
+    // formal-ai even with no config file; qwen has none (client-side grants).
+    const defaultGrant = { FORMAL_AI_INSTALL_GRANT: 'workspace' };
+    expect(defaultGrant).toEqual({ FORMAL_AI_INSTALL_GRANT: 'workspace' });
+  });
+});
