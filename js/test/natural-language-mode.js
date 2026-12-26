@@ -317,6 +317,58 @@ posix('natural-language-mode executeToolCall shell', () => {
 });
 
 describe('natural-language-mode executeToolCall files', () => {
+  it('requires explicit string content before truncating a file', async () => {
+    const tmp = tempDir();
+    const file = path.join(tmp, 'note');
+    const write = (content) =>
+      executeToolCall(
+        {
+          function: {
+            name: 'write_file',
+            arguments: JSON.stringify({ path: 'note', content }),
+          },
+        },
+        tmp
+      );
+    try {
+      fs.writeFileSync(file, 'keep');
+      for (const content of [undefined, null, 123, {}]) {
+        expect((await write(content)).ok).toBe(false);
+        expect(fs.readFileSync(file, 'utf8')).toBe('keep');
+      }
+      expect((await write('')).ok).toBe(true);
+      expect(fs.statSync(file).size).toBe(0);
+    } finally {
+      cleanup(tmp);
+    }
+  });
+
+  it('preserves non-UTF-8 bytes when a text edit would corrupt them', async () => {
+    const tmp = tempDir();
+    const file = path.join(tmp, 'data');
+    const bytes = Buffer.from([97, 255, 98]);
+    try {
+      fs.writeFileSync(file, bytes);
+      const result = await executeToolCall(
+        {
+          function: {
+            name: 'edit',
+            arguments: JSON.stringify({
+              path: 'data',
+              old_string: 'a',
+              new_string: 'x',
+            }),
+          },
+        },
+        tmp
+      );
+      expect(result.ok).toBe(false);
+      expect(fs.readFileSync(file)).toEqual(bytes);
+    } finally {
+      cleanup(tmp);
+    }
+  });
+
   it('writes files, creating parent directories, with a success receipt', async () => {
     const tmp = tempDir();
     const call = (name, args) => ({

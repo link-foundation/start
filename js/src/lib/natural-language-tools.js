@@ -1,5 +1,6 @@
 // Agent tool implementations. Bound bytes at the I/O boundary before
 // building receipts or allocating a replacement result.
+import { isUtf8 } from 'node:buffer';
 import fs from 'node:fs';
 import path from 'node:path';
 import { defaultShellQuotingStyle } from './shell-utils.js';
@@ -112,7 +113,10 @@ function readBoundedFile(file, limit) {
     }
     return {
       text: buffer.toString('utf8', 0, length),
-      complete: length <= limit && length === stat.size,
+      complete:
+        length <= limit &&
+        length === stat.size &&
+        isUtf8(buffer.subarray(0, length)),
     };
   } finally {
     fs.closeSync(fd);
@@ -249,7 +253,7 @@ async function executeToolCall(
         MAX_EDIT_BYTES
       );
       if (!complete) {
-        throw new Error('Incomplete or oversized edit input');
+        throw new Error('Incomplete, oversized or non-UTF-8 edit input');
       }
       if (replaceAll) {
         let replacements = 0;
@@ -332,7 +336,13 @@ async function executeToolCall(
     if (!target) {
       return { ok: false, output: JSON.stringify({ error: 'missing path' }) };
     }
-    const content = typeof args.content === 'string' ? args.content : '';
+    const { content } = args;
+    if (typeof content !== 'string') {
+      return {
+        ok: false,
+        output: JSON.stringify({ error: 'content must be a string' }),
+      };
+    }
     try {
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, content, 'utf8');

@@ -52,6 +52,9 @@ the following settings under the existing `natural-language:` definition.
 Only select a target you trust. Its tools can read, write and edit files and
 run commands with your account's permissions. The working directory does
 not provide isolation. Parallel agents can modify the same files.
+The built-in `edit` tool requires complete UTF-8 input and limits both the
+original file and the edited result to 16 MiB. The `write_file` tool requires
+an explicit content string. An empty string clears the file.
 
 ```lino
   agentTargets:
