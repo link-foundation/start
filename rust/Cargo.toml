@@ -48,3 +48,9 @@ incremental = false
 [profile.test]
 debug = 0
 incremental = false
+
+[lints.clippy]
+zombie_processes = "deny"
+mem_forget = "deny"
+let_underscore_future = "deny"
+disallowed_methods = "deny"
