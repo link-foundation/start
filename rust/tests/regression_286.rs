@@ -120,15 +120,24 @@ fn natural_language_cli_matches_shared_contract() {
         fs::create_dir_all(&config_dir).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
-        let config = json!({
-            "enabled": case["enabled"],
-            "targets": case["targets"],
-            "logDir": case["logDir"],
-            "prDir": (case["standalone"] != true).then_some("pr"),
-            "formalAiBaseUrl": format!("{base}/formal-ai/"),
-            "qwenBaseUrl": format!("{base}/qwen"),
-        });
-        fs::write(config_dir.join("natural-language.json"), config.to_string()).unwrap();
+        let mut bytes = case["config"]
+            .as_str()
+            .unwrap()
+            .replace("@BASE@", &base)
+            .into_bytes();
+        if let Some(trailing) = case["trailingBytes"].as_array() {
+            bytes.extend(
+                trailing
+                    .iter()
+                    .map(|byte| u8::try_from(byte.as_u64().unwrap()).unwrap()),
+            );
+        }
+        let file = if case["json"] == true {
+            "natural-language.json"
+        } else {
+            "natural-language.lino"
+        };
+        fs::write(config_dir.join(file), bytes).unwrap();
         let observed = root.join("observed.txt");
         let endpoints = contract["endpoints"].clone();
         let (finished, done) = mpsc::channel();
@@ -154,6 +163,12 @@ fn natural_language_cli_matches_shared_contract() {
             "{name}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+        if let Some(message) = case["expectedDiagnostic"].as_str() {
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(message),
+                "{name}"
+            );
+        }
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let targets = case["expectedTargets"].as_array().unwrap();
         let task = root
@@ -185,7 +200,10 @@ fn natural_language_cli_matches_shared_contract() {
             let mut expected_body =
                 json!({"model": target, "messages": [{"role": "user", "content": request}]});
             if target == "formal-ai" {
-                expected_body["env"] = json!({"FORMAL_AI_INSTALL_GRANT": "workspace"});
+                expected_body["env"] = case
+                    .get("grant")
+                    .cloned()
+                    .unwrap_or_else(|| json!({"FORMAL_AI_INSTALL_GRANT": "workspace"}));
             }
             assert_eq!(body, expected_body);
             let expected = &contract["endpoints"][target];

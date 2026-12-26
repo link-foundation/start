@@ -13,6 +13,7 @@
  */
 
 import fs from 'node:fs';
+import { Parser } from 'links-notation';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -193,8 +194,8 @@ function configDirectory(env) {
  * @param {object} env - Environment (process.env)
  * @returns {string}
  */
-function configFilePath(env) {
-  return path.join(configDirectory(env), 'natural-language.json');
+function configFilePath(env, format = 'lino') {
+  return path.join(configDirectory(env), `natural-language.${format}`);
 }
 
 /**
@@ -230,7 +231,7 @@ function parseTargets(value, fallback) {
   if (value === undefined || value === null || value === '') {
     return fallback;
   }
-  const list = Array.isArray(value) ? value : String(value).split(/[,\\s]+/);
+  const list = Array.isArray(value) ? value : String(value).split(/[,\s]+/);
   const targets = list
     .filter((target) => typeof target === 'string')
     .map((target) => target.trim().toLowerCase());
@@ -252,7 +253,7 @@ function parsePositiveInt(value, fallback) {
     return fallback;
   }
   const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  if (!Number.isSafeInteger(Math.floor(parsed)) || parsed < 1) {
     return fallback;
   }
   return Math.floor(parsed);
@@ -270,7 +271,7 @@ function parseTimeoutMs(value, fallback) {
     return fallback;
   }
   const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
+  if (!Number.isSafeInteger(Math.floor(parsed)) || parsed < 1) {
     return fallback;
   }
   return Math.floor(parsed);
@@ -385,25 +386,80 @@ function parseAgentSystemPrompts(value) {
   return prompts;
 }
 
-/**
- * Read the optional JSON config file, tolerating a missing or malformed file.
- * @param {string} file - Config file path
- * @returns {object} Parsed config, or an empty object
- */
-function readFileConfig(file) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (
-      typeof parsed === 'object' &&
-      parsed !== null &&
-      !Array.isArray(parsed)
+// Scalar fields are two references. Named lists hold target names and
+// nested definitions describe per-target environment and prompt maps.
+function linoSettings(links) {
+  const fields = new Map();
+  const isRef = (field) => field.id !== null && field.values.length === 0;
+  for (const { id, values } of links) {
+    let key = id;
+    let value;
+    if (id === null && values.length === 2 && values.every(isRef)) {
+      [key, value] = values.map((field) => field.id);
+    } else if (
+      ['targets', 'agentTargets'].includes(id) &&
+      values.every(isRef)
     ) {
-      return parsed;
+      value = values.map((field) => field.id);
+    } else if (id && values.length && values.every((child) => !isRef(child))) {
+      value = linoSettings(values);
+    } else {
+      throw new Error('Invalid setting');
     }
-  } catch {
-    // A missing or malformed config file simply contributes no overrides.
+    if (fields.has(key)) throw new Error('Duplicate setting');
+    fields.set(key, value);
   }
+  return Object.fromEntries(fields);
+}
+
+function readFileConfig(env) {
+  const report = (message) => {
+    if (parseEnabled(env.START_VERBOSE, false))
+      console.error(`[natural-language] ${message}`);
+  };
+  let source;
+  try {
+    source = new globalThis.TextDecoder('utf-8', {
+      fatal: true,
+      ignoreBOM: true,
+    }).decode(fs.readFileSync(configFilePath(env)));
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      report('could not read natural-language.lino');
+      return {};
+    }
+    // Compatibility with JSON configurations from earlier builds. Only an
+    // absent primary file permits fallback, never an invalid definition.
+    try {
+      const json = JSON.parse(
+        fs.readFileSync(configFilePath(env, 'json'), 'utf8')
+      );
+      return json && typeof json === 'object' && !Array.isArray(json)
+        ? json
+        : {};
+    } catch (jsonError) {
+      if (jsonError.code !== 'ENOENT') report('invalid natural-language.json');
+      return {};
+    }
+  }
+  try {
+    const [root, ...extra] = new Parser({ maxDepth: 8 }).parse(source);
+    if (root?.id === 'natural-language' && extra.length === 0)
+      return linoSettings(root.values);
+  } catch {
+    // File contents may contain private paths and endpoint credentials.
+  }
+  report(
+    'invalid natural-language.lino; expected a natural-language: definition'
+  );
   return {};
+}
+
+function commanderProtocol(value, fallback = 'auto') {
+  const protocol = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  return ['auto', 'native', 'stdin'].includes(protocol) ? protocol : fallback;
 }
 
 /**
@@ -412,7 +468,7 @@ function readFileConfig(file) {
  * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, maxRounds: number|null, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
-  const fileConfig = readFileConfig(configFilePath(env));
+  const fileConfig = readFileConfig(env);
   const setting = (key, fileKey) =>
     env[key] ||
     (typeof fileConfig[fileKey] === 'string' && fileConfig[fileKey]) ||
@@ -429,6 +485,23 @@ function loadNaturalLanguageConfig(env = process.env) {
     agentTargets: parseTargets(
       env.START_NL_AGENT_TARGETS,
       parseTargets(fileConfig.agentTargets, DEFAULT_AGENT_TARGETS)
+    ),
+    agentCommander: setting('START_NL_AGENT_COMMANDER', 'agentCommander'),
+    agentCommanderProtocol: commanderProtocol(
+      env.START_NL_AGENT_COMMANDER_PROTOCOL,
+      commanderProtocol(fileConfig.agentCommanderProtocol)
+    ),
+    agentCleanup: parseEnabled(
+      env.START_NL_AGENT_CLEANUP,
+      parseEnabled(fileConfig.agentCleanup, true)
+    ),
+    agentMaxOutputBytes: parsePositiveInt(
+      env.START_NL_AGENT_MAX_OUTPUT_BYTES,
+      parsePositiveInt(fileConfig.agentMaxOutputBytes, 32 * 1024 * 1024)
+    ),
+    agentHistoryBytes: parsePositiveInt(
+      env.START_NL_AGENT_HISTORY_BYTES,
+      parsePositiveInt(fileConfig.agentHistoryBytes, 32 * 1024 * 1024)
     ),
     logDir: setting('START_NL_LOG_DIR', 'logDir'),
     prDir: setting('START_NL_PR_DIR', 'prDir'),

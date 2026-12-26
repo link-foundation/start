@@ -67,17 +67,16 @@ for (const fixture of fixtures.cases) {
       fs.mkdirSync(config, { recursive: true });
       const base = `http://127.0.0.1:${server.port}`;
       fs.writeFileSync(
-        path.join(config, 'natural-language.json'),
-        JSON.stringify({
-          enabled: fixture.enabled,
-          targets: fixture.targets,
-          logDir: fixture.logDir,
-          prDir: fixture.standalone ? undefined : 'pr',
-          formalAiBaseUrl: `${base}/formal-ai/`,
-          qwenBaseUrl: `${base}/qwen`,
-        })
+        path.join(
+          config,
+          fixture.json ? 'natural-language.json' : 'natural-language.lino'
+        ),
+        Buffer.concat([
+          Buffer.from(fixture.config.replaceAll('@BASE@', base)),
+          Buffer.from(fixture.trailingBytes ?? []),
+        ])
       );
-      const env = {};
+      const env = fixture.verbose ? { START_VERBOSE: '1' } : {};
       if (fixture.mode) {
         env.START_NL_MODE = fixture.mode;
       }
@@ -87,6 +86,8 @@ for (const fixture of fixtures.cases) {
       const args = fixture.flag ? ['--natural-language'] : [];
       const result = await run(root, env, [...args, '--', ...fixtures.argv]);
       expect(result.status).toBe(0);
+      if (fixture.expectedDiagnostic)
+        expect(result.stderr).toContain(fixture.expectedDiagnostic);
       const taskDir = path.join(root, fixture.expectedRoot, fixtures.taskName);
       const request = fixtures.argv.join(' ');
       if (fixture.expectedTargets.length === 0) {
@@ -109,7 +110,7 @@ for (const fixture of fixtures.cases) {
         const { model } = call.body;
         expect(call.endpoint).toBe(`/${model}/chat/completions`);
         expect(call.method).toBe('POST');
-        const grant = DEFAULT_TARGET_GRANTS[model];
+        const grant = fixture.grant ?? DEFAULT_TARGET_GRANTS[model];
         expect(call.body).toEqual({
           model,
           messages: [{ role: 'user', content: request }],

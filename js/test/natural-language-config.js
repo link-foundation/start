@@ -81,9 +81,11 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
     const off = isolatedEnv({ START_NL_HANDOFF_TRACE: '0' });
     expect(loadNaturalLanguageConfig(off.env).handoffTrace).toBe(false);
     const file = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(file.env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(file.env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(file.env),
+      configFilePath(file.env, 'json'),
       JSON.stringify({ handoffTrace: true })
     );
     expect(loadNaturalLanguageConfig(file.env).handoffTrace).toBe(true);
@@ -114,9 +116,11 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
       DEFAULT_TIMELINE_STYLE
     );
     const file = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(file.env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(file.env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(file.env),
+      configFilePath(file.env, 'json'),
       JSON.stringify({ timelineStyle: 'nested' })
     );
     expect(loadNaturalLanguageConfig(file.env).timelineStyle).toBe('nested');
@@ -131,9 +135,11 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
     const off = isolatedEnv({ START_NL_EMBED_JSON: '0' });
     expect(loadNaturalLanguageConfig(off.env).embedJson).toBe(false);
     const file = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(file.env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(file.env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(file.env),
+      configFilePath(file.env, 'json'),
       JSON.stringify({ embedJson: true })
     );
     expect(loadNaturalLanguageConfig(file.env).embedJson).toBe(true);
@@ -221,9 +227,11 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
 
   it('reads a config file when env is absent', () => {
     const { tmp, env } = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({
         enabled: true,
         targets: ['qwen'],
@@ -243,16 +251,23 @@ describe('natural-language-config loadNaturalLanguageConfig', () => {
 
   it('env wins over the config file', () => {
     const { tmp, env } = isolatedEnv({ START_NL_MODE: '1' });
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
-    fs.writeFileSync(configFilePath(env), JSON.stringify({ enabled: false }));
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      configFilePath(env, 'json'),
+      JSON.stringify({ enabled: false })
+    );
     expect(loadNaturalLanguageConfig(env).enabled).toBe(true);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
   it('tolerates a malformed config file', () => {
     const { tmp, env } = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
-    fs.writeFileSync(configFilePath(env), 'not json');
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
+    fs.writeFileSync(configFilePath(env, 'json'), 'not json');
     expect(loadNaturalLanguageConfig(env).enabled).toBe(false);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
@@ -262,7 +277,9 @@ describe('natural-language-config targetEnv', () => {
   // Write a config file into an isolated config home and load it.
   const withFile = (extra) => {
     const { tmp, env } = isolatedEnv(extra);
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     return { tmp, env };
   };
 
@@ -280,7 +297,7 @@ describe('natural-language-config targetEnv', () => {
   it('reads the declared env per target from the config file', () => {
     const { tmp, env } = withFile();
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({
         targetEnv: {
           'formal-ai': { FORMAL_AI_INSTALL_GRANT: 'workspace' },
@@ -305,7 +322,7 @@ describe('natural-language-config targetEnv', () => {
   it('drops invalid entries and keeps the string values it can use', () => {
     const { tmp, env } = withFile();
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({
         targetEnv: {
           'formal-ai': {
@@ -324,7 +341,10 @@ describe('natural-language-config targetEnv', () => {
 
   it('treats a non-object declaration as empty', () => {
     const { tmp, env } = withFile();
-    fs.writeFileSync(configFilePath(env), JSON.stringify({ targetEnv: [] }));
+    fs.writeFileSync(
+      configFilePath(env, 'json'),
+      JSON.stringify({ targetEnv: [] })
+    );
     expect(loadNaturalLanguageConfig(env).targetEnv).toEqual(
       DEFAULT_TARGET_ENV
     );
@@ -375,9 +395,11 @@ describe('natural-language-config summary output', () => {
 
   it('reads summaryFormat and summarySpine from the config file', () => {
     const { tmp, env } = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({ summaryFormat: 'markdown', summarySpine: true })
     );
     const cfg = loadNaturalLanguageConfig(env);
@@ -388,9 +410,11 @@ describe('natural-language-config summary output', () => {
 
   it('env wins over the config file for the summary keys', () => {
     const { tmp, env } = isolatedEnv({ START_NL_SUMMARY_SPINE: '0' });
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({ summarySpine: true })
     );
     expect(loadNaturalLanguageConfig(env).summarySpine).toBe(false);
@@ -439,9 +463,11 @@ describe('natural-language-config agentSystemPrompts', () => {
 
   it('reads the formalAi and qwen prompts from the config file', () => {
     const { tmp, env } = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({
         agentSystemPrompts: {
           formalAi: { executing: 'exec-formal', summarizing: 'sum-formal' },
@@ -466,9 +492,11 @@ describe('natural-language-config agentSystemPrompts', () => {
       START_NL_FORMAL_AI_EXECUTING_SYSTEM_PROMPT: 'env-exec',
       START_NL_QWEN_SUMMARIZING_SYSTEM_PROMPT: 'env-sum',
     });
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({
         agentSystemPrompts: {
           formalAi: { executing: 'file-exec', summarizing: 'file-sum' },
@@ -490,9 +518,11 @@ describe('natural-language-config agentSystemPrompts', () => {
 
   it('drops non-string prompt entries back to the empty default', () => {
     const { tmp, env } = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({
         agentSystemPrompts: {
           formalAi: { executing: 42, summarizing: 'kept' },
@@ -536,9 +566,11 @@ describe('natural-language-config agentContextBudget', () => {
 
   it('reads the budget from the config file', () => {
     const { tmp, env } = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({ agentContextBudget: 8000 })
     );
     expect(loadNaturalLanguageConfig(env).agentContextBudget).toBe(8000);
@@ -549,20 +581,22 @@ describe('natural-language-config agentContextBudget', () => {
     const { tmp, env } = isolatedEnv({
       START_NL_AGENT_CONTEXT_BUDGET: 'not-a-number',
     });
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({ agentContextBudget: 8000 })
     );
     // An invalid environment value falls back to the config file.
     expect(loadNaturalLanguageConfig(env).agentContextBudget).toBe(8000);
     fs.rmSync(tmp, { recursive: true, force: true });
     const override = isolatedEnv({ START_NL_AGENT_CONTEXT_BUDGET: '5000' });
-    fs.mkdirSync(path.dirname(configFilePath(override.env)), {
+    fs.mkdirSync(path.dirname(configFilePath(override.env, 'json')), {
       recursive: true,
     });
     fs.writeFileSync(
-      configFilePath(override.env),
+      configFilePath(override.env, 'json'),
       JSON.stringify({ agentContextBudget: 8000 })
     );
     expect(loadNaturalLanguageConfig(override.env).agentContextBudget).toBe(
@@ -574,5 +608,103 @@ describe('natural-language-config agentContextBudget', () => {
       DEFAULT_AGENT_CONTEXT_BUDGET
     );
     fs.rmSync(bare.tmp, { recursive: true, force: true });
+  });
+});
+
+describe('natural-language.lino', () => {
+  it('prefers indented settings over JSON and allows per-key overrides', () => {
+    const { tmp, env } = isolatedEnv();
+    const file = configFilePath(env);
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(
+        path.join(path.dirname(file), 'natural-language.json'),
+        '{"enabled":false}'
+      );
+      fs.writeFileSync(
+        file,
+        `natural-language:
+  enabled true
+  targets:
+    formal-ai
+    qwen
+  agentTargets:
+    qwen
+  agentCommander "wrapper path"
+  agentCommanderProtocol stdin
+  agentCleanup false
+  agentHistoryBytes 777
+  agentMaxOutputBytes 888
+  targetEnv:
+    formal-ai:
+      ACCESS "read only"
+  agentSystemPrompts:
+    qwen:
+      executing "List files"
+`
+      );
+      const settings = loadNaturalLanguageConfig(env);
+      expect(settings).toMatchObject({
+        enabled: true,
+        targets: ['formal-ai', 'qwen'],
+        agentTargets: ['qwen'],
+        agentCommander: 'wrapper path',
+        agentCommanderProtocol: 'stdin',
+        agentCleanup: false,
+        agentHistoryBytes: 777,
+        agentMaxOutputBytes: 888,
+      });
+      expect(targetEnvFor('formal-ai', settings)).toEqual({
+        ACCESS: 'read only',
+      });
+      expect(agentSystemPromptFor('qwen', 'executing', settings)).toBe(
+        'List files'
+      );
+      expect(
+        loadNaturalLanguageConfig({
+          ...env,
+          START_NL_TARGETS: 'qwen formal-ai',
+          START_NL_AGENT_COMMANDER: 'another',
+          START_NL_AGENT_COMMANDER_PROTOCOL: 'native',
+          START_NL_AGENT_CLEANUP: 'yes',
+          START_NL_AGENT_HISTORY_BYTES: '999',
+          START_NL_AGENT_MAX_OUTPUT_BYTES: '222',
+        })
+      ).toMatchObject({
+        targets: ['qwen', 'formal-ai'],
+        agentCommander: 'another',
+        agentCommanderProtocol: 'native',
+        agentCleanup: true,
+        agentHistoryBytes: 999,
+        agentMaxOutputBytes: 222,
+      });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+  it('does not activate a fallback file when the primary configuration is malformed', () => {
+    const { tmp, env } = isolatedEnv();
+    try {
+      const file = configFilePath(env);
+      expect(path.basename(file)).toBe('natural-language.lino');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(
+        path.join(path.dirname(file), 'natural-language.json'),
+        '{"enabled":true}'
+      );
+      fs.writeFileSync(
+        file,
+        'natural-language:\n  enabled false\n  enabled true\n'
+      );
+      expect(loadNaturalLanguageConfig(env)).toMatchObject({
+        enabled: false,
+        agentCleanup: true,
+        agentCommanderProtocol: 'auto',
+        agentHistoryBytes: 33554432,
+        agentMaxOutputBytes: 33554432,
+      });
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

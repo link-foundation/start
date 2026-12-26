@@ -8,7 +8,6 @@ use std::{
     path::{Path, PathBuf},
     sync::mpsc::Receiver,
     thread,
-    time::Duration,
 };
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use uuid::Uuid;
@@ -131,10 +130,10 @@ fn post_chat_completion(
     base_url: &str,
     target: &str,
     request: &str,
-    timeout: Duration,
+    config: &NaturalLanguageConfig,
 ) -> Result<(u16, String), ureq::Error> {
     let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(timeout))
+        .timeout_global(Some(config.timeout()))
         .http_status_as_error(false)
         .max_redirects(20)
         .proxy(None)
@@ -147,7 +146,12 @@ fn post_chat_completion(
         .build()
         .new_agent();
     let url = format!("{}/chat/completions", base_url.trim_end_matches('/'));
-    let payload = json!({"model": target, "messages": [{"role": "user", "content": request}]});
+    let mut payload = json!({"model": target, "messages": [{"role": "user", "content": request}]});
+    let target_env: std::collections::BTreeMap<_, _> =
+        config.target_env_for(target).into_iter().collect();
+    if !target_env.is_empty() {
+        payload["env"] = json!(target_env);
+    }
     let body = payload.to_string();
     let mut response = agent
         .post(url)
@@ -210,13 +214,13 @@ fn receive_target<'a>(
     target: &'a str,
     endpoint: Option<&'a str>,
     request: &str,
-    timeout: Duration,
+    config: &NaturalLanguageConfig,
 ) -> TargetReceipt<'a> {
     let (text, response) = match endpoint {
         None => ("Error: endpoint not configured\n".to_owned(), String::new()),
         Some(url) => {
-            eprintln!("[natural-language] {target}: {url}");
-            match post_chat_completion(url, target, request, timeout) {
+            eprintln!("[natural-language] contacting {target}");
+            match post_chat_completion(url, target, request, config) {
                 Ok((status, body)) if body.is_empty() => {
                     (format!("Status: {status}\n"), String::new())
                 }
@@ -270,7 +274,6 @@ pub(crate) fn run_natural_language_mode(
         Utc::now().format("%Y-%m-%dT%H-%M-%S-%3fZ"),
         Uuid::new_v4()
     );
-    let timeout = config.timeout();
     let receipts: Vec<TargetReceipt<'_>> = if config.execution_mode == "parallel" {
         thread::scope(|scope| {
             let handles: Vec<_> = config
@@ -279,7 +282,7 @@ pub(crate) fn run_natural_language_mode(
                 .map(|&target| {
                     let endpoint = endpoint_for(target, config);
                     thread::Builder::new().spawn_scoped(scope, move || {
-                        receive_target(target, endpoint, request, timeout)
+                        receive_target(target, endpoint, request, config)
                     })
                 })
                 .collect();
@@ -304,7 +307,7 @@ pub(crate) fn run_natural_language_mode(
         let mut receipts = Vec::new();
         for &target in &config.targets {
             let endpoint = endpoint_for(target, config);
-            receipts.push(receive_target(target, endpoint, request, timeout));
+            receipts.push(receive_target(target, endpoint, request, config));
         }
         receipts
     };

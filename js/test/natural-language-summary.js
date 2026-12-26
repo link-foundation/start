@@ -229,9 +229,11 @@ describe('natural-language-summary config keys', () => {
 
   it('reads the budget and part count from the config file', () => {
     const { tmp, env } = isolatedEnv();
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({ summaryInputBudget: 2000, summaryParts: 3 })
     );
     const cfg = loadNaturalLanguageConfig(env);
@@ -245,9 +247,11 @@ describe('natural-language-summary config keys', () => {
       START_NL_SUMMARY_INPUT_BUDGET: '500',
       START_NL_SUMMARY_PARTS: 'not-a-number',
     });
-    fs.mkdirSync(path.dirname(configFilePath(env)), { recursive: true });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
     fs.writeFileSync(
-      configFilePath(env),
+      configFilePath(env, 'json'),
       JSON.stringify({ summaryInputBudget: 2000, summaryParts: 3 })
     );
     const cfg = loadNaturalLanguageConfig(env);

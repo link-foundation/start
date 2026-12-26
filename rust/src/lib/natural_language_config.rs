@@ -1,4 +1,5 @@
 //! Global natural-language-mode configuration. Mirrors js/src/lib/natural-language-config.js.
+use links_notation::{parse_lino_to_links_with_config, LiNo, ParserConfig};
 use serde_json::Value;
 use std::{env, fs, path::PathBuf, time::Duration};
 
@@ -10,12 +11,10 @@ pub(crate) const TARGETS: [&str; 2] = ["formal-ai", "qwen"];
 /// environment variables because its tool permissions are granted client-side. A
 /// declared `targetEnv` entry replaces the default grant entirely with the declared
 /// values; unknown targets get an empty environment.
-#[allow(dead_code)]
 pub(crate) const DEFAULT_TARGET_GRANT_ENV: [(&str, &str, &str); 1] =
     [("formal-ai", "FORMAL_AI_INSTALL_GRANT", "workspace")];
 
 /// The shipped default grant for one target; empty for qwen and unknown targets.
-#[allow(dead_code)]
 pub(crate) fn default_target_grant(target: &str) -> Vec<(String, String)> {
     DEFAULT_TARGET_GRANT_ENV
         .iter()
@@ -40,7 +39,6 @@ pub(crate) struct NaturalLanguageConfig {
     pub qwen_base_url: Option<String>,
     pub timeout_ms: u64,
     pub execution_mode: &'static str,
-    #[allow(dead_code)]
     pub target_env_declared: Value,
 }
 
@@ -89,7 +87,7 @@ fn timeout_ms(value: &Value) -> Option<u64> {
         Value::String(text) => text.trim().parse::<f64>().ok(),
         _ => None,
     }?;
-    if !number.is_finite() || number <= 0.0 {
+    if !number.is_finite() || number < 1.0 {
         return None;
     }
     Some(number as u64)
@@ -99,6 +97,74 @@ fn timeout_ms(value: &Value) -> Option<u64> {
 fn execution_mode(value: &Value) -> Option<&'static str> {
     let text = value.as_str()?.trim().to_ascii_lowercase();
     EXECUTION_MODES.iter().copied().find(|mode| *mode == text)
+}
+
+fn lino_settings(links: &[LiNo<String>]) -> Option<Value> {
+    let mut fields = serde_json::Map::new();
+    for link in links {
+        let LiNo::Link { id, values } = link else {
+            return None;
+        };
+        let (key, value) = match (id, values.as_slice()) {
+            (None, [LiNo::Ref(key), LiNo::Ref(value)]) => (key, Value::String(value.clone())),
+            (Some(key), items) if matches!(key.as_str(), "targets" | "agentTargets") => {
+                let targets = items
+                    .iter()
+                    .map(|item| match item {
+                        LiNo::Ref(text) => Some(Value::String(text.clone())),
+                        _ => None,
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                (key, Value::Array(targets))
+            }
+            (Some(key), items) if !items.is_empty() => (key, lino_settings(items)?),
+            _ => return None,
+        };
+        if fields.insert(key.clone(), value).is_some() {
+            return None;
+        }
+    }
+    Some(Value::Object(fields))
+}
+
+fn parse_lino_config(source: &str) -> Option<Value> {
+    let config = ParserConfig::new().with_max_depth(8);
+    let links = parse_lino_to_links_with_config(source, &config).ok()?;
+    match links.as_slice() {
+        [LiNo::Link {
+            id: Some(id),
+            values,
+        }] if id == "natural-language" => lino_settings(values),
+        _ => None,
+    }
+}
+
+fn read_config(path: PathBuf) -> Option<Value> {
+    let report = |message: &str| {
+        if matches!(env::var("START_VERBOSE").as_deref(), Ok("1" | "true")) {
+            eprintln!("[natural-language] {message}");
+        }
+    };
+    match fs::read_to_string(&path) {
+        Ok(source) => parse_lino_config(&source).or_else(|| {
+            report("invalid natural-language.lino; expected a natural-language: definition");
+            None
+        }),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let text = fs::read_to_string(path.with_extension("json")).ok()?;
+            serde_json::from_str::<Value>(&text)
+                .ok()
+                .filter(Value::is_object)
+                .or_else(|| {
+                    report("invalid natural-language.json");
+                    None
+                })
+        }
+        Err(_) => {
+            report("could not read natural-language.lino");
+            None
+        }
+    }
 }
 
 impl NaturalLanguageConfig {
@@ -115,11 +181,8 @@ impl NaturalLanguageConfig {
                     .or_else(dirs::home_dir)
                     .map(|home| home.join(".config"))
             })
-            .map(|base| base.join("start-command").join("natural-language.json"));
-        let file: Value = config_path
-            .and_then(|path| fs::read_to_string(path).ok())
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or(Value::Null);
+            .map(|base| base.join("start-command").join("natural-language.lino"));
+        let file: Value = config_path.and_then(read_config).unwrap_or(Value::Null);
         let setting = |name, key: &str| {
             env_text(name).or_else(|| {
                 file[key]
@@ -158,7 +221,6 @@ impl NaturalLanguageConfig {
     /// Per-target environment: a declared entry (an object of string values)
     /// replaces the default grant entirely; an undeclared target falls back to
     /// the shipped default grants; unknown targets get an empty environment.
-    #[allow(dead_code)]
     pub(crate) fn target_env_for(&self, target: &str) -> Vec<(String, String)> {
         if let Value::Object(map) = &self.target_env_declared {
             if let Some(entry) = map.get(target) {

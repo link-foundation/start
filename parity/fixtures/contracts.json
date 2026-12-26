@@ -24,20 +24,16 @@
     "cases": [
       {
         "name": "environment disables an enabled file",
-        "enabled": true,
+        "config": "natural-language:\n  # Natural language settings\n  enabled true\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "mode": "0",
         "expectedTargets": [],
         "expectedRoot": "pr"
       },
       {
         "name": "environment enables Formal AI and overrides the file targets",
-        "enabled": false,
+        "config": "natural-language:\n  # Natural language settings\n  enabled false\n  targets:\n    \"qwen\"\n  logDir \"receipts\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "mode": " yes ",
-        "targets": [
-          "qwen"
-        ],
         "envTargets": " unknown, Formal-AI ",
-        "logDir": "receipts",
         "expectedTargets": [
           "formal-ai"
         ],
@@ -45,14 +41,9 @@
       },
       {
         "name": "CLI override enables Qwen only",
-        "enabled": true,
+        "config": "natural-language:\n  # Natural language settings\n  enabled true\n  targets:\n    \"QWEN\"\n    \"qwen\"\n    \"unknown\"\n  prDir \"pr\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "mode": "no",
         "flag": true,
-        "targets": [
-          "QWEN",
-          "qwen",
-          "unknown"
-        ],
         "expectedTargets": [
           "qwen"
         ],
@@ -60,15 +51,58 @@
       },
       {
         "name": "enabled file defaults to both and uses a standalone log directory",
-        "enabled": true,
+        "config": "natural-language:\n  # Natural language settings\n  enabled true\n  logDir \"receipts\"\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n",
         "envTargets": "unknown",
-        "standalone": true,
-        "logDir": "receipts",
         "expectedTargets": [
           "formal-ai",
           "qwen"
         ],
         "expectedRoot": "receipts"
+      },
+      {
+        "name": "a malformed Links Notation file falls back to defaults",
+        "config": "natural-language:\n  enabled true extra\n",
+        "verbose": true,
+        "expectedDiagnostic": "[natural-language] invalid natural-language.lino; expected a natural-language: definition",
+        "expectedTargets": [],
+        "expectedRoot": ".start-nl"
+      },
+      {
+        "name": "invalid UTF-8 cannot enable natural-language mode",
+        "config": "natural-language:\n  enabled true\n  formalAiBaseUrl \"@BASE@/formal-ai/\"\n  qwenBaseUrl \"@BASE@/qwen\"\n  # comment: ",
+        "trailingBytes": [
+          255
+        ],
+        "verbose": true,
+        "expectedDiagnostic": "[natural-language] could not read natural-language.lino",
+        "expectedTargets": [],
+        "expectedRoot": ".start-nl"
+      },
+      {
+        "name": "duplicate keys cannot enable natural-language mode",
+        "config": "natural-language:\n  enabled false\n  enabled true\n",
+        "expectedTargets": [],
+        "expectedRoot": ".start-nl"
+      },
+      {
+        "name": "explicit JSON compatibility when no LiNo file exists",
+        "json": true,
+        "config": "{\"enabled\":true,\"targets\":[\"qwen\"],\"qwenBaseUrl\":\"@BASE@/qwen\"}",
+        "expectedTargets": [
+          "qwen"
+        ],
+        "expectedRoot": ".start-nl"
+      },
+      {
+        "name": "per-target environment overrides the built-in grant",
+        "config": "natural-language:\n  enabled true\n  targets formal-ai\n  formalAiBaseUrl \"@BASE@/formal-ai\"\n  targetEnv:\n    formal-ai:\n      ACCESS \"read only\"\n",
+        "expectedTargets": [
+          "formal-ai"
+        ],
+        "expectedRoot": ".start-nl",
+        "grant": {
+          "ACCESS": "read only"
+        }
       }
     ]
   },
