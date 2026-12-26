@@ -130,9 +130,9 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "command-stream"
-version = "3.0.1"
+version = "3.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f8dbc359452dd06f5714b3254acec733596a59ee13571e0ae7ad4aefe3b78bb"
+checksum = "e1590da0e823f770d27d656c23a1ee18e114545c931929d4a1e4ea7eb29f9592"
 dependencies = [
  "async-trait",
  "font8x8",
