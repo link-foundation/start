@@ -101,7 +101,18 @@ test('auto handoff chooses an installed shell inside the existing container', ()
   assert.ok(
     script.includes('command -v bash || command -v zsh || command -v sh')
   );
-  const result = spawnSync('sh', ['-c', script], { encoding: 'utf8' });
-  assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout, 'auto');
+  // The script opens an interactive shell. A user's .bashrc may print
+  // banners, change aliases or run arbitrary initialization here.
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'handoff-home-'));
+  try {
+    fs.writeFileSync(path.join(home, '.hushlogin'), '');
+    const result = spawnSync('sh', ['-c', script], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, ZDOTDIR: home },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, 'auto');
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
 });
