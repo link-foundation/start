@@ -477,6 +477,7 @@ function fetchText(url) {
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!response.ok) {
+      await response.body?.cancel();
       const error = new Error(`${url}: HTTP ${response.status}`);
       error.permanent = response.status < 500 && response.status !== 429;
       throw error;

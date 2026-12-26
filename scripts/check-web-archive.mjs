@@ -170,6 +170,7 @@ async function checkWaybackMachine(url) {
     });
 
     if (!response.ok) {
+      await response.body?.cancel();
       console.warn(`  Wayback API returned ${response.status} for ${url}`);
       return { available: false, archiveUrl: null, timestamp: null };
     }

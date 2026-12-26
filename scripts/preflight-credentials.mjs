@@ -129,6 +129,7 @@ async function checkNpmOidc() {
       }
     );
     if (!response.ok) {
+      await response.body?.cancel();
       fail(
         'npm-oidc',
         `OIDC token mint returned HTTP ${response.status}. Trusted publishing may be misconfigured for this workflow.`
@@ -159,6 +160,7 @@ async function checkCratesIo() {
     const response = await fetch(probeUrl, {
       headers: { 'User-Agent': 'link-foundation/start preflight' },
     });
+    await response.body?.cancel();
     if (response.status >= 500) {
       fail('crates-io', `crates.io returned HTTP ${response.status}.`);
       return;

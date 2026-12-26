@@ -1,3 +1,4 @@
+import resourceOwnership from './resource-ownership.mjs';
 import js from '@eslint/js';
 import prettierConfig from 'eslint-config-prettier';
 import prettierPlugin from 'eslint-plugin-prettier';
@@ -9,6 +10,7 @@ export default [
     files: ['**/*.js', '**/*.mjs'],
     plugins: {
       prettier: prettierPlugin,
+      resources: { rules: { ownership: resourceOwnership } },
     },
     languageOptions: {
       ecmaVersion: 'latest',
@@ -32,6 +34,7 @@ export default [
     rules: {
       // Prettier integration
       'prettier/prettier': 'error',
+      'resources/ownership': 'error',
 
       // Code quality rules
       'no-unused-vars': 'error',

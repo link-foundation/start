@@ -184,6 +184,7 @@ async function waitReady(baseUrl, child, deadline) {
       const response = await fetch(`${baseUrl}${API_PREFIX}/models`, {
         signal: AbortSignal.timeout(2000),
       });
+      await response.body?.cancel();
       if (response.ok) {
         return;
       }
@@ -253,33 +254,50 @@ async function spawnServer(root, node, identity, env, bounds) {
     ...(env.SYSTEMROOT ? { SYSTEMROOT: env.SYSTEMROOT } : {}),
   };
   identity.memory = memory ? 'START_FORMAL_AI_MEMORY_PATH' : 'private';
-  const child = spawn(
-    node,
-    [
-      `--max-old-space-size=${bounds.maxMemoryMb}`,
-      path.join(root, SERVER_ENTRY),
-      '--agent-mode',
-      '--host',
-      '127.0.0.1',
-      '--port',
-      String(port),
-      '--silent',
-    ],
-    { cwd: root, env: childEnv, stdio: ['ignore', 'ignore', 'pipe'] }
-  );
+  let child;
+  try {
+    child = spawn(
+      node,
+      [
+        `--max-old-space-size=${bounds.maxMemoryMb}`,
+        path.join(root, SERVER_ENTRY),
+        '--agent-mode',
+        '--host',
+        '127.0.0.1',
+        '--port',
+        String(port),
+        '--silent',
+      ],
+      { cwd: root, env: childEnv, stdio: ['ignore', 'ignore', 'pipe'] }
+    );
+  } catch (error) {
+    fs.rmSync(home, { recursive: true, force: true });
+    throw error;
+  }
   let stderr = '';
-  child.stderr.on('data', (chunk) => {
+  child.stderr?.on('data', (chunk) => {
     stderr = (stderr + chunk).slice(-4096);
   });
   child.on('error', (error) => {
     stderr += error.message;
   });
+  let stopped = false;
   const stop = () => {
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill('SIGKILL');
+    if (stopped) {
+      return;
     }
-    fs.rmSync(home, { recursive: true, force: true });
+    stopped = true;
+    process.off('exit', stop);
+    try {
+      if (child.pid && child.exitCode === null && child.signalCode === null) {
+        child.kill('SIGKILL');
+      }
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   };
+  // Signals can end the CLI before readiness completes.
+  process.once('exit', stop);
   const baseUrl = `http://127.0.0.1:${port}`;
   try {
     await waitReady(baseUrl, child, Date.now() + bounds.startupTimeoutMs);
