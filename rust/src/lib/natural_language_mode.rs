@@ -48,7 +48,7 @@ fn slugify_request(request: &str) -> String {
 /// leading and trailing words and omitting the middle, marked with '-_-'.
 fn slug_truncated(slug: &str) -> String {
     let words: Vec<&str> = slug.split('-').collect();
-    let mut keep = words.len() / 2;
+    let mut keep = (words.len() / 2).min(SLUG_BYTE_LIMIT.div_ceil(4));
     while keep > 0 {
         let candidate = format!(
             "{}{TRUNCATION_MARKER}{}",
@@ -93,9 +93,14 @@ fn claim_task_dir(root: &Path, request: &str) -> io::Result<(PathBuf, String)> {
         let name = if suffix == 1 {
             base.clone()
         } else {
-            format!("{base}-{suffix}")
+            let ending = format!("-{suffix}");
+            let stem = &base[..base.len().min(SLUG_BYTE_LIMIT - ending.len())];
+            format!("{stem}{ending}")
         };
         let dir = root.join(&name);
+        if fs::symlink_metadata(&dir).is_ok_and(|item| !item.is_dir()) {
+            continue;
+        }
         let prompt_path = dir.join("prompt.md");
         loop {
             match fs::symlink_metadata(&prompt_path) {
@@ -241,7 +246,7 @@ fn receive_target<'a>(
 }
 
 impl NaturalLanguageRun<'_> {
-    fn save_target_log(&self, receipt: TargetReceipt<'_>) -> io::Result<()> {
+    fn save_target_log(&self, receipt: &TargetReceipt<'_>) -> io::Result<()> {
         let TargetReceipt {
             target,
             endpoint,
@@ -250,6 +255,9 @@ impl NaturalLanguageRun<'_> {
         } = receipt;
         let target_dir = self.task_dir.join(target);
         fs::create_dir_all(&target_dir)?;
+        if !fs::symlink_metadata(&target_dir)?.is_dir() {
+            return Err(io::Error::other("invalid target log directory"));
+        }
         let path = target_dir.join(format!("{}.log", self.stamp));
         let task = self.task_name;
         let request = self.request;
@@ -329,14 +337,33 @@ pub(crate) fn run_natural_language_mode(
         started_at,
         stamp,
     };
+    let dataset = if let Some(pr) = &config.pr_dir {
+        fs::create_dir_all(pr)?;
+        if fs::canonicalize(pr)? != fs::canonicalize(&root)? {
+            Some(claim_task_dir(pr, request)?)
+        } else {
+            None
+        }
+    } else {
+        None
+    };
     let mut outcomes = Vec::new();
     for receipt in receipts {
-        let target = receipt.target.to_owned();
-        let response = receipt.response.clone();
-        match run.save_target_log(receipt) {
-            Ok(()) => outcomes.push((target, response)),
-            Err(error) => eprintln!("[natural-language] could not write target log: {error}"),
+        run.save_target_log(&receipt)?;
+        if let Some((dir, name)) = &dataset {
+            NaturalLanguageRun {
+                task_dir: dir,
+                task_name: name,
+                started_at: run.started_at.clone(),
+                stamp: run.stamp.clone(),
+                request,
+            }
+            .save_target_log(&receipt)?;
         }
+        outcomes.push((receipt.target.to_owned(), receipt.response));
+    }
+    if outcomes.len() != config.targets.len() {
+        return Err(io::Error::other("incomplete natural-language receipts"));
     }
     Ok(NaturalLanguageSummary {
         task_dir: Some(task_dir),

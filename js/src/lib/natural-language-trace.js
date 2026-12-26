@@ -103,8 +103,14 @@ function reasoningTextOf(message) {
  * @returns {string} The trace text for the system message
  */
 function buildTrace(target, agent, text, settled) {
+  const reason =
+    {
+      'round-cap': 'round cap reached',
+      'history-budget': 'history budget reached',
+      'time-budget': 'time budget elapsed',
+    }[agent?.stopReason] ?? 'target failed';
   const lines = [
-    `Trace of previous target ${target}${settled ? '' : ' (time budget elapsed without settling)'}.`,
+    `Trace of previous target ${target}${settled ? '' : ' (' + reason + ' without settling)'}.`,
   ];
   const executed = agent?.executed ?? [];
   if (executed.length === 0) {
@@ -124,7 +130,7 @@ function buildTrace(target, agent, text, settled) {
     lines.push(`Failure: ${clampTraceText(error, TRACE_FAILURE_BYTE_LIMIT)}`);
   }
   if (settled === false && !error) {
-    lines.push('Failure: the agent ran out of time without settling.');
+    lines.push(`Failure: ${reason} without settling.`);
   }
   lines.push(
     'Do not recheck this work; it is already done. Continue only with what remains.'

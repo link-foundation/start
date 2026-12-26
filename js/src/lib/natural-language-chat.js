@@ -32,6 +32,14 @@ const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
  */
 async function postChatMessages(baseUrl, target, messages, options = {}) {
   const { timeoutMs = DEFAULT_TIMEOUT_MS, tools, toolChoice, env } = options;
+  if (!baseUrl) {
+    return {
+      ok: false,
+      status: null,
+      body: '',
+      error: 'endpoint not configured',
+    };
+  }
   const url = `${baseUrl.replace(/\/+$/, '')}${DEFAULT_CHAT_PATH}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -50,7 +58,9 @@ async function postChatMessages(baseUrl, target, messages, options = {}) {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(payload),
-      signal: controller.signal,
+      signal: options.signal
+        ? globalThis.AbortSignal.any([options.signal, controller.signal])
+        : controller.signal,
     });
     const chunks = [];
     let bytes = 0;

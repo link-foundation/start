@@ -298,3 +298,28 @@ fn overlapping_launches_keep_each_receipt_for_colliding_slugs() {
     assert_eq!(counts.get("# echo wow"), Some(&2));
     assert_eq!(counts.get("# echo wow!"), Some(&1));
 }
+
+#[test]
+fn long_slug_collisions_reserve_suffix_space_in_both_collections() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let root = sandbox.path();
+    let slug = "a".repeat(255);
+    for task in [&slug, &format!("{slug}!")] {
+        let output = command(root)
+            .env("START_NL_MODE", "1")
+            .env("START_NL_TARGETS", "qwen")
+            .env("START_NL_LOG_DIR", root.join("local"))
+            .env("START_NL_PR_DIR", root.join("dataset"))
+            .args(["--", task])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    }
+    for collection in ["local", "dataset"] {
+        for name in [&slug, &format!("{}-2", "a".repeat(253))] {
+            let folder = root.join(collection).join(name);
+            assert!(folder.join("prompt.md").is_file());
+            assert_eq!(fs::read_dir(folder.join("qwen")).unwrap().count(), 1);
+        }
+    }
+}

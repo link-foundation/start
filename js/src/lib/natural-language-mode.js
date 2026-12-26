@@ -685,7 +685,10 @@ async function runNaturalLanguageMode(options) {
   const callTarget = async (target) => {
     const baseUrl = targetBaseUrl(target, config);
     // An unconfigured endpoint renders once as a failed session block.
-    if (!baseUrl) {
+    if (
+      !baseUrl &&
+      !(agentTargets.includes(target) && agentCommander.available)
+    ) {
       const failure = 'endpoint not configured';
       separateSessions();
       // Header metadata then the failed footer; nothing ran.
@@ -694,7 +697,7 @@ async function runNaturalLanguageMode(options) {
       return { target, baseUrl, ok: false, error: failure };
     }
     separateSessions();
-    openSession(target, baseUrl);
+    openSession(target, baseUrl || 'agent-commander');
     if (agentTargets.includes(target)) {
       // Agent targets execute with the agentic tool set; trace rides along.
       let agent;
@@ -740,7 +743,7 @@ async function runNaturalLanguageMode(options) {
                     : 'time budget elapsed without settling';
             // The verdict reflects actual work (agentVerdict).
             const verdict = agentVerdict(
-              receipt?.ok === true,
+              receipt?.ok === true && agent?.settled === true,
               agent?.progress,
               detail
             );
@@ -758,6 +761,7 @@ async function runNaturalLanguageMode(options) {
       timeoutMs: config.timeoutMs,
       traceMessage: previousAgentTrace,
       env: targetEnvFor(target, config),
+      signal: options.signal,
     });
     // The session closes with the answer and the verdict footer.
     try {
@@ -853,6 +857,7 @@ async function runNaturalLanguageMode(options) {
           text: responseText(receipt.body),
           ranAsAgent: Boolean(receipt.agent),
           settled: receipt.agent?.settled ?? false,
+          stopReason: receipt.agent?.stopReason ?? null,
           maxRounds: receipt.agent?.maxRounds ?? null,
           executed: receipt.agent?.executed ?? [],
           progress: receipt.agent?.progress ?? null,
@@ -879,14 +884,11 @@ async function runNaturalLanguageMode(options) {
         ? authorityVerdict === 'succeeded'
         : executed.every((entry) => entry.ok));
 
-    // Accumulate into the dataset folder while the local task folder keeps its
-    // own copies; datasetDir is null when no prDir is configured.
-
-    if (datasetDir) {
-      datasetTaskDir = accumulateTaskFolder(datasetDir, taskDir, request);
-    }
-
     if (summarizeEnabled) {
+      // Reserve the final destination for the footer before writing summaries.
+      if (datasetDir) {
+        datasetTaskDir = claimTaskDir(datasetDir, request).dir;
+      }
       // Layered summarization: formal-ai summarizes the full CLI output of both
       // task agents (captured completely above), qwen produces the final
       // summary from the task outputs plus the first summary; print the final
@@ -932,10 +934,9 @@ async function runNaturalLanguageMode(options) {
   } finally {
     cliOutputLog.close();
   }
-  // Summarization wrote the summary logs, run record and convergence marker
-  // after the pass above; re-accumulate (same request reuses the same folder).
+  // Copy once, after the last write to the transcript.
   if (datasetDir) {
-    datasetTaskDir = accumulateTaskFolder(datasetDir, taskDir, request);
+    datasetTaskDir = accumulateTaskFolder(datasetDir, taskDir, request, stamp);
   }
 
   return {

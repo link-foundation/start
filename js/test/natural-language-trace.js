@@ -18,6 +18,14 @@ import path from 'node:path';
 
 import { runNaturalLanguageMode } from '../src/lib/natural-language-mode.js';
 
+import { buildTrace } from '../src/lib/natural-language-trace.js';
+
+it('distinguishes a history limit from a timeout during handoff', () => {
+  const trace = buildTrace('qwen', { stopReason: 'history-budget' }, '', false);
+  expect(trace).toContain('history budget');
+  expect(trace).not.toContain('time');
+});
+
 function tempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'nl-handoff-'));
 }

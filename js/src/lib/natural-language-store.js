@@ -12,7 +12,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-import { slugifyRequest } from './natural-language-config.js';
+import {
+  slugifyRequest,
+  SLUG_BYTE_LIMIT,
+  KNOWN_TARGETS,
+} from './natural-language-config.js';
 
 import { renderAgentTranscript } from './natural-language-console.js';
 
@@ -71,34 +75,54 @@ function resolveDatasetDir(config, logDir, cwd) {
   return datasetDir === path.resolve(logDir) ? null : datasetDir;
 }
 
-/**
- * Accumulate a finished task folder into the dataset directory: the folder is
- * claimed there with the same prompt-reuse rules, then every recorded artifact
- * is copied across - the agent log folders, the CLI-output log, the run record
- * (*<stamp>.run-record.txt) and the summary artifacts
- * (*<stamp>.summary-convergence.json) - so the dataset holds a complete copy
- * of the run (the prompt is already published by the claim) and the local
- * collection folder keeps its own working copy.
- * @param {string} datasetDir - Dataset collection folder
- * @param {string} taskDir - The finished local task folder
- * @param {string} request - Task text
- * @returns {string} The dataset task folder
- */
-function accumulateTaskFolder(datasetDir, taskDir, request) {
-  fs.mkdirSync(datasetDir, { recursive: true });
+// Copy only this run's known artifacts. A reused task folder may contain
+// years of earlier runs or unrelated files that must stay local.
+function accumulateTaskFolder(datasetDir, taskDir, request, stamp) {
   const { dir } = claimTaskDir(datasetDir, request);
-  for (const entry of fs.readdirSync(taskDir, { withFileTypes: true })) {
-    const source = path.join(taskDir, entry.name);
-    if (entry.isDirectory()) {
-      // Agent logs: one subfolder per target, copied whole.
-      fs.cpSync(source, path.join(dir, entry.name), { recursive: true });
-    } else if (entry.name !== 'prompt.md') {
-      // Recorded artifacts: the CLI-output log, the run record and the
-      // summary artifacts, copied beside the prompt the claim published.
-      fs.copyFileSync(source, path.join(dir, entry.name));
+  if (fs.realpathSync(dir) === fs.realpathSync(taskDir)) {
+    return dir;
+  }
+  const copy = (relative, name) => {
+    const source = path.join(taskDir, relative, name);
+    if (!fs.lstatSync(source, { throwIfNoEntry: false })?.isFile()) {
+      return;
+    }
+    const parent = path.join(dir, relative);
+    fs.mkdirSync(parent, { recursive: true });
+    if (!fs.lstatSync(parent).isDirectory()) {
+      throw new Error('Invalid dataset destination');
+    }
+    fs.copyFileSync(
+      source,
+      path.join(parent, name),
+      fs.constants.COPYFILE_EXCL
+    );
+  };
+  for (const target of KNOWN_TARGETS) {
+    if (
+      fs
+        .lstatSync(path.join(taskDir, target), { throwIfNoEntry: false })
+        ?.isDirectory()
+    ) {
+      copy(target, stamp + '.log');
     }
   }
+  for (const suffix of [
+    'cli-output.log',
+    'run-record.txt',
+    'formal-ai-summary.log',
+    'qwen-summary.log',
+    'summary-convergence.json',
+  ]) {
+    copy('', stamp + '.' + suffix);
+  }
   return dir;
+}
+
+// Slugs are ASCII. Reserve space for the suffix inside the filename limit.
+function suffixed(base, n) {
+  const suffix = '-' + n;
+  return base.slice(0, SLUG_BYTE_LIMIT - suffix.length) + suffix;
 }
 
 /**
@@ -111,7 +135,7 @@ function promptFolderName(base, isTaken) {
   let name = base;
   let n = 2;
   while (isTaken(name)) {
-    name = `${base}-${n}`;
+    name = suffixed(base, n);
     n += 1;
   }
   return name;
@@ -142,6 +166,11 @@ function resolveTaskDir(logDir, request) {
   for (;;) {
     const dir = path.join(logDir, name);
     const promptFile = path.join(dir, 'prompt.md');
+    const candidate = fs.lstatSync(dir, { throwIfNoEntry: false });
+    if (candidate && !candidate.isDirectory()) {
+      name = suffixed(base, n++);
+      continue;
+    }
     try {
       const prompt = fs.lstatSync(promptFile, { throwIfNoEntry: false });
       if (!prompt) {
@@ -151,13 +180,13 @@ function resolveTaskDir(logDir, request) {
         return { dir, name, reused: true };
       }
     } catch (error) {
-      if (error.code !== 'EEXIST') {
+      if (!['EEXIST', 'ENOTDIR'].includes(error.code)) {
         throw error;
       }
       // Only a collision at this candidate can be resolved with a suffix.
       fs.lstatSync(dir);
     }
-    name = `${base}-${n}`;
+    name = suffixed(base, n);
     n += 1;
   }
 }
@@ -204,7 +233,9 @@ function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
     `Endpoint: ${baseUrl || '(not configured)'}`,
   ];
   if (agent) {
-    // The hard round cap this agent run honoured.
+    if (agent.stopReason) {
+      lines.push('Stop reason: ' + agent.stopReason);
+    }
     lines.push(`Round cap: ${agent.maxRounds ?? '(none)'}`);
   }
   // System messages: written once, at the top of the log, before the prompts.
@@ -270,7 +301,7 @@ function publishNewFile(destination, text) {
     path.dirname(destination),
     `.${randomUUID()}.tmp`
   );
-  const fd = fs.openSync(temporary, 'wx');
+  const fd = fs.openSync(temporary, 'wx', 0o600);
   try {
     try {
       fs.writeFileSync(fd, text);

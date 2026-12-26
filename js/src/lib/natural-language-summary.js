@@ -389,6 +389,7 @@ function runRecordSections(results, rejected) {
       `### ${result.target}`,
       `status: ${result.ok ? 'ok' : 'failed'}`,
       cap.trim(),
+      result.stopReason ? `stop reason: ${result.stopReason}` : '',
       failure.trim(),
       `final answer:\n${result.text?.trim() || '(no output)'}`,
       `executed tool calls:\n${calls || '(none)'}`,

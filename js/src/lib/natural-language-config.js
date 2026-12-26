@@ -607,7 +607,12 @@ function slugifyRequest(request) {
  */
 function slugTruncated(slug) {
   const words = slug.split('-');
-  for (let keep = Math.floor(words.length / 2); keep > 0; keep -= 1) {
+  // Even one-letter words and separators cost four bytes per pair.
+  const pairs = Math.min(
+    Math.floor(words.length / 2),
+    Math.ceil(SLUG_BYTE_LIMIT / 4)
+  );
+  for (let keep = pairs; keep > 0; keep -= 1) {
     const candidate = `${words.slice(0, keep).join('-')}${TRUNCATION_MARKER}${words.slice(words.length - keep).join('-')}`;
     if (Buffer.byteLength(candidate, 'utf8') <= SLUG_BYTE_LIMIT) {
       return candidate;

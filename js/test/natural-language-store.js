@@ -37,7 +37,14 @@ describe('natural-language-store accumulateTaskFolder', () => {
     const summary = path.join(taskDir, `${stamp}.summary-convergence.json`);
     fs.writeFileSync(summary, '{"converged": true}\n');
 
-    const datasetTaskDir = accumulateTaskFolder(datasetDir, taskDir, request);
+    fs.writeFileSync(path.join(taskDir, 'notes.md'), 'private');
+    fs.writeFileSync(path.join(taskDir, 'qwen', 'old.log'), 'prior run');
+    const datasetTaskDir = accumulateTaskFolder(
+      datasetDir,
+      taskDir,
+      request,
+      stamp
+    );
 
     try {
       // The dataset folder is a distinct claim beside the local task folder.
@@ -47,7 +54,10 @@ describe('natural-language-store accumulateTaskFolder', () => {
       expect(
         fs.readFileSync(path.join(datasetTaskDir, 'prompt.md'), 'utf8')
       ).toBe(promptMarkdown(request));
-      // The agent log folder is copied whole.
+      expect(fs.existsSync(path.join(datasetTaskDir, 'notes.md'))).toBe(false);
+      expect(fs.existsSync(path.join(datasetTaskDir, 'qwen', 'old.log'))).toBe(
+        false
+      );
       expect(
         fs.readFileSync(
           path.join(datasetTaskDir, 'qwen', `${stamp}.log`),
@@ -81,4 +91,19 @@ describe('natural-language-store accumulateTaskFolder', () => {
       cleanup(root);
     }
   });
+});
+
+it('reserves room for suffixes even on a full length slug and skips non-directories', () => {
+  const root = tempDir();
+  try {
+    const slug = 'a'.repeat(255);
+    fs.writeFileSync(path.join(root, 'x'), 'unrelated');
+    expect(claimTaskDir(root, 'x').name).toBe('x-2');
+    expect(claimTaskDir(root, slug).name).toBe(slug);
+    const second = claimTaskDir(root, slug + '!');
+    expect(second.name).toBe('a'.repeat(253) + '-2');
+    expect(claimTaskDir(root, slug + '!').reused).toBe(true);
+  } finally {
+    cleanup(root);
+  }
 });
