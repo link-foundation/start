@@ -1,21 +1,16 @@
-import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
-const resolve = createRequire(
-  new URL('../../js/package.json', import.meta.url)
-).resolve;
-const { ProcessRunner } = await import(
-  pathToFileURL(resolve('command-stream/process-runner'))
-);
+import { ProcessRunner } from '../../js/node_modules/command-stream/src/process-runner.mjs';
+
 const child = 'setTimeout(() => {}, 3000)';
 const leader = `
-  const worker = require('node:child_process').spawn(
+  import { spawn } from 'node:child_process';
+  const worker = spawn(
     process.execPath, ['-e', '${child}'], { stdio: 'ignore' }
   );
   console.log(worker.pid);
   worker.unref();
 `;
 const runner = new ProcessRunner(
-  { mode: 'exec', file: process.execPath, args: ['-e', leader] },
+  { mode: 'exec', file: process.execPath, args: ['--input-type=module', '-e', leader] },
   { stdin: 'ignore', mirror: false, capture: false }
 );
 let pid = '';
