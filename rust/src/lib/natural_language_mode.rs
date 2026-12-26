@@ -77,11 +77,16 @@ fn log_dir(config: &NaturalLanguageConfig) -> io::Result<PathBuf> {
     }
 }
 
-fn publish_new_file(dir: &Path, path: &Path, text: &str) -> io::Result<()> {
+fn publish_new_file(dir: &Path, file_name: &str, text: &str) -> io::Result<()> {
+    // tempfile 3.27 passes both paths directly to Win32 when persisting
+    // (Stebalien/tempfile#444). Use the existing directory's extended-length
+    // path for both names, even when only the destination exceeds MAX_PATH.
+    #[cfg(windows)]
+    let dir = &fs::canonicalize(dir)?;
     let mut temporary = tempfile::NamedTempFile::new_in(dir)?;
     temporary.write_all(text.as_bytes())?;
     temporary
-        .persist_noclobber(path)
+        .persist_noclobber(dir.join(file_name))
         .map_err(|error| error.error)?;
     Ok(())
 }
@@ -121,7 +126,7 @@ fn claim_task_dir(root: &Path, request: &str) -> io::Result<(PathBuf, String)> {
             }
             fs::create_dir_all(&dir)?;
             // Publish a complete prompt without replacing another process's claim.
-            match publish_new_file(&dir, &prompt_path, &markdown) {
+            match publish_new_file(&dir, "prompt.md", &markdown) {
                 Ok(()) => return Ok((dir, name)),
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
@@ -258,7 +263,6 @@ impl NaturalLanguageRun<'_> {
         if !fs::symlink_metadata(&target_dir)?.is_dir() {
             return Err(io::Error::other("invalid target log directory"));
         }
-        let path = target_dir.join(format!("{}.log", self.stamp));
         let task = self.task_name;
         let request = self.request;
         let started_at = &self.started_at;
@@ -267,7 +271,7 @@ impl NaturalLanguageRun<'_> {
             "=== Start Command Natural Language Log ===\nTimestamp: {started_at}\nTask: {task}\nTarget: {target}\nRequest: {request}\nEndpoint: {url}\n{SEPARATOR}\n\n{text}\n{SEPARATOR}\nFinished: {}\n",
             timestamp()
         );
-        publish_new_file(&target_dir, &path, &log)
+        publish_new_file(&target_dir, &format!("{}.log", self.stamp), &log)
     }
 }
 

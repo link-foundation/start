@@ -184,3 +184,33 @@ it('keeps every receipt when launches overlap on the same task slug', async () =
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('publishes and reuses full-length task names in both collections', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-long-'));
+  const slug = 'a'.repeat(255);
+  const env = {
+    START_NL_MODE: '1',
+    START_NL_TARGETS: 'qwen',
+    START_NL_LOG_DIR: path.join(root, 'local'),
+    START_NL_PR_DIR: path.join(root, 'dataset'),
+  };
+  try {
+    for (const request of [slug, `${slug}!`, slug]) {
+      const result = await run(root, env, ['--', request]);
+      expect(result.status, result.stderr).toBe(0);
+    }
+    const second = `${'a'.repeat(253)}-2`;
+    for (const collection of [env.START_NL_LOG_DIR, env.START_NL_PR_DIR]) {
+      for (const [name, count] of [
+        [slug, 2],
+        [second, 1],
+      ]) {
+        const dir = path.join(collection, name);
+        expect(fs.statSync(path.join(dir, 'prompt.md')).isFile()).toBe(true);
+        expect(fs.readdirSync(path.join(dir, 'qwen'))).toHaveLength(count);
+      }
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -304,7 +304,7 @@ fn long_slug_collisions_reserve_suffix_space_in_both_collections() {
     let sandbox = tempfile::tempdir().unwrap();
     let root = sandbox.path();
     let slug = "a".repeat(255);
-    for task in [&slug, &format!("{slug}!")] {
+    for task in [&slug, &format!("{slug}!"), &slug] {
         let output = command(root)
             .env("START_NL_MODE", "1")
             .env("START_NL_TARGETS", "qwen")
@@ -313,13 +313,17 @@ fn long_slug_collisions_reserve_suffix_space_in_both_collections() {
             .args(["--", task])
             .output()
             .unwrap();
-        assert!(output.status.success());
+        assert!(
+            output.status.success(),
+            "could not publish full-length task: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
     for collection in ["local", "dataset"] {
-        for name in [&slug, &format!("{}-2", "a".repeat(253))] {
+        for (name, count) in [(&slug, 2), (&format!("{}-2", "a".repeat(253)), 1)] {
             let folder = root.join(collection).join(name);
             assert!(folder.join("prompt.md").is_file());
-            assert_eq!(fs::read_dir(folder.join("qwen")).unwrap().count(), 1);
+            assert_eq!(fs::read_dir(folder.join("qwen")).unwrap().count(), count);
         }
     }
 }
