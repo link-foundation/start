@@ -2,7 +2,7 @@
  * Agent-commander routing for natural-language mode (context overflow fix).
  *
  * Agent control is routed through agent-commander (the `start-agent` CLI of
- * the `@link-assistant/agent-commander` package) instead of direct chat
+ * the `agent-commander` package) instead of direct chat
  * completions POSTs: agent-commander owns the connection to the configured
  * models, reads the opencode global config (~/.config/opencode/opencode.json)
  * and applies each connected model's context window, so a qwen request never
@@ -11,11 +11,10 @@
  *
  * Availability: agent-commander is found in this order — the configured
  * override (START_NL_AGENT_COMMANDER / the `agentCommander` config key), the
- * `start-agent` CLI on PATH, then the `@link-assistant/agent-commander`
+ * `start-agent` CLI on PATH, then the `agent-commander`
  * package in node_modules. When none is present the direct-HTTP chat
  * completions path stays the fallback; when one is present every agent round
- * is dispatched through it and falls back to direct HTTP if the dispatch
- * fails.
+ * is dispatched through it. HTTP fallback only covers launch failures.
  *
  * Model limits come from the opencode global config: each provider model may
  * declare `limit: { context, input, output }` (qwen declares context 172032,
@@ -30,24 +29,18 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
+import { ProcessRunner } from 'command-stream/process-runner';
+import { DEFAULT_TIMEOUT_MS } from './natural-language-config.js';
 
 // The npm package and the CLI it installs.
-const AGENT_COMMANDER_PACKAGE = '@link-assistant/agent-commander';
+const AGENT_COMMANDER_PACKAGE = 'agent-commander';
 const AGENT_COMMANDER_BIN = 'start-agent';
 
 // Install hint reported when agent-commander is not available.
 const AGENT_COMMANDER_INSTALL_HINT = `npm install -g ${AGENT_COMMANDER_PACKAGE} (provides the ${AGENT_COMMANDER_BIN} CLI)`;
 
-// Verbose dispatch tracing (diagnostic). The agent-commander dispatch is a
-// synchronous spawnSync, so it cannot stream: while a dispatch blocks there is
-// no output and nothing on disk shows progress, which makes a slow or stuck
-// dispatch indistinguishable from a hang. When START_NL_VERBOSE is set, every
-// dispatch appends timestamped start/end entries to a trace file and captures
-// the child's stderr to a companion file, so the dispatch stays observable
-// while it runs. The trace path is START_NL_VERBOSE_LOG when set, otherwise a
-// file under the system temp directory. Tracing is best effort and never
-// changes the receipt: with the flag unset the dispatch behaves exactly as before.
 function verboseEnabled(env = process.env) {
   const value = env.START_NL_VERBOSE;
   if (value === undefined || value === null || value === '') {
@@ -198,12 +191,16 @@ function findOnPath(name, pathValue) {
     if (!dir) {
       continue;
     }
-    const candidate = path.join(dir, name);
-    try {
-      fs.accessSync(candidate, fs.constants.X_OK);
-      return candidate;
-    } catch {
-      // Not executable here; keep looking.
+    for (const suffix of process.platform === 'win32'
+      ? ['.exe', '.cmd', '.bat', '']
+      : ['']) {
+      const candidate = path.resolve(dir, name + suffix);
+      try {
+        fs.accessSync(candidate, fs.constants.X_OK);
+        return candidate;
+      } catch {
+        // Not executable here; keep looking.
+      }
     }
   }
   return null;
@@ -211,7 +208,7 @@ function findOnPath(name, pathValue) {
 
 /**
  * Resolve how agent-commander is reached: the configured override first, then
- * the `start-agent` CLI on PATH, then the `@link-assistant/agent-commander`
+ * the `start-agent` CLI on PATH, then the `agent-commander`
  * package in node_modules (this package's or the working directory's). When
  * none is present the result reports unavailability and the install hint, and
  * the caller keeps the direct-HTTP fallback.
@@ -233,7 +230,7 @@ function resolveAgentCommander(source = process.env) {
       fs.accessSync(configured, fs.constants.X_OK);
       return {
         available: true,
-        bin: configured,
+        bin: path.resolve(configured),
         source: 'config',
         hint: AGENT_COMMANDER_INSTALL_HINT,
       };
@@ -282,16 +279,16 @@ function resolveAgentCommander(source = process.env) {
   // The package's own bin directory, then the working directory's.
   const candidates = [
     path.resolve(
-      path.dirname(new URL(import.meta.url).pathname),
-      '..',
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../node_modules',
       AGENT_COMMANDER_PACKAGE
     ),
     path.join(process.cwd(), 'node_modules', AGENT_COMMANDER_PACKAGE),
   ];
   for (const dir of candidates) {
-    const bin = path.join(dir, 'bin', AGENT_COMMANDER_BIN);
+    const bin = path.join(dir, 'bin', 'start-agent.mjs');
     try {
-      fs.accessSync(bin, fs.constants.X_OK);
+      fs.accessSync(bin, fs.constants.R_OK);
       return {
         available: true,
         bin,
@@ -310,112 +307,394 @@ function resolveAgentCommander(source = process.env) {
   };
 }
 
-/**
- * Dispatch one agent round through agent-commander: the assembled request is
- * handed to the CLI as JSON on stdin and its JSON stdout becomes the receipt.
- * The receipt keeps the direct-HTTP shape ({ok, status, body, error}) so the
- * agent loop and the logs are identical whichever path served the round.
- * @param {{bin: string}} commander - Resolved agent-commander (resolveAgentCommander)
- * @param {string} target - Target model name
- * @param {Array<object>} messages - The bounded request messages
- * @param {object} [options] - Options
- * @param {number} [options.timeoutMs] - Dispatch time limit
- * @param {Array<object>} [options.tools] - Advertised tool set
- * @param {string} [options.toolChoice] - Tool choice
- * @param {object} [options.env] - Environment variables declared for the target
- * @returns {object} Receipt {ok, status, body, error}
- */
-function dispatchViaAgentCommander(commander, target, messages, options = {}) {
-  const { timeoutMs, tools, toolChoice, env } = options;
-  const payload = { model: target, messages };
-  if (Array.isArray(tools) && tools.length > 0) {
-    payload.tools = tools;
-    payload.tool_choice = toolChoice || 'auto';
+// ProcessRunner owns timeout, abort, escalation and pipe draining. Its normal
+// exit leaves daemons alone. For managed agents, also close the private POSIX
+// group after a successful or failed leader exit. Never signal an individual
+// PID after it has exited or search for processes by executable name.
+async function closeOwnedGroup(pid) {
+  if (process.platform === 'win32' || !Number.isInteger(pid) || pid <= 1) {
+    return;
   }
-  if (env !== undefined && env !== null && Object.keys(env).length > 0) {
-    payload.env = { ...env };
-  }
-  // Verbose dispatch tracing: record the start, capture the child's stderr to a
-  // companion file so a blocking dispatch stays observable while it runs, then
-  // record the end with the outcome and elapsed time.
-  const verbose = verboseEnabled();
-  const tracePath = verbose ? verboseTracePath() : null;
-  const stderrPath = verbose ? `${tracePath}.${target}.stderr` : null;
-  if (verbose) {
-    verboseTrace(
-      tracePath,
-      `dispatch:start target=${target} bin=${commander.bin} payloadBytes=${Buffer.byteLength(JSON.stringify(payload))} timeoutMs=${timeoutMs}`
-    );
-  }
-  const startedAt = Date.now();
-  let result;
-  let capturedStderr = null;
   try {
-    if (verbose) {
-      // Route the child's stderr to a file descriptor so its progress is visible
-      // during the run (spawnSync captures it otherwise, hiding a blocked child).
-      const stderrFd = fs.openSync(stderrPath, 'w');
-      try {
-        result = spawnSync(commander.bin, ['--model', target, '--json'], {
-          input: JSON.stringify(payload),
-          encoding: 'utf8',
-          timeout: timeoutMs,
-          maxBuffer: 32 * 1024 * 1024,
-          stdio: ['pipe', 'pipe', stderrFd],
-        });
-      } finally {
-        fs.closeSync(stderrFd);
-      }
-      try {
-        capturedStderr = fs.readFileSync(stderrPath, 'utf8');
-      } catch {
-        capturedStderr = result.stderr;
-      }
-    } else {
-      result = spawnSync(commander.bin, ['--model', target, '--json'], {
-        input: JSON.stringify(payload),
-        encoding: 'utf8',
-        timeout: timeoutMs,
-        maxBuffer: 32 * 1024 * 1024,
-      });
-    }
+    process.kill(-pid, 'SIGTERM');
+    await delay(150);
+    process.kill(-pid, 'SIGKILL');
   } catch (error) {
-    if (verbose) {
-      verboseTrace(
-        tracePath,
-        `dispatch:throw target=${target} error=${error.message}`
-      );
+    if (error.code !== 'ESRCH') {
+      throw error;
     }
-    return { ok: false, status: null, body: '', error: error.message };
   }
-  if (verbose) {
-    verboseTrace(
-      tracePath,
-      `dispatch:end target=${target} status=${result.status} spawnError=${result.error ? result.error.message : 'none'} durationMs=${Date.now() - startedAt}`
-    );
+}
+
+function commandSpec(file, args, env) {
+  if (/\.[cm]?js$/i.test(file)) {
+    return { mode: 'exec', file: process.execPath, args: [file, ...args] };
   }
-  const body = result.stdout ?? '';
-  // The child's stderr is the error source; under verbose tracing it was captured
-  // to a file (spawnSync leaves result.stderr empty), so read it back here.
-  const stderrText = capturedStderr ?? result.stderr ?? '';
-  if (result.error) {
-    return { ok: false, status: null, body, error: result.error.message };
-  }
-  if (result.status !== 0) {
+  if (process.platform === 'win32' && /\.(cmd|bat)$/i.test(file)) {
+    // cmd scripts cannot be spawned as executables. Pass each quoted value
+    // via a single environment expansion so spaces, & and % survive intact.
+    const argv = [file, ...args].map((value, i) => {
+      if (/["\r\n]/.test(value)) {
+        throw new Error('Invalid batch argument');
+      }
+      const key = `START_NL_ARG_${i}`;
+      env[key] = `"${value}"`;
+      return `%${key}%`;
+    });
     return {
-      ok: false,
-      status: result.status,
-      body,
-      error: (stderrText || '').trim() || `exit ${result.status}`,
+      mode: 'exec',
+      file: 'cmd.exe',
+      args: ['/d', '/v:off', '/c', ...argv],
     };
   }
-  return { ok: true, status: result.status, body, error: null };
+  return { mode: 'exec', file, args };
+}
+
+// The supervisor joins its own unnamed job *before* launching the command.
+// Its non-inheritable handle closes on normal exit, timeout or cancellation,
+// so even a short-lived .cmd shim cannot orphan its descendants. The script
+// is constant; user data never enters PowerShell source.
+const WINDOWS_JOB = String.raw`
+$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class OwnedJob {
+  [DllImport("kernel32.dll", SetLastError=true)]
+  public static extern IntPtr CreateJobObject(IntPtr attributes, string name);
+  [DllImport("kernel32.dll", SetLastError=true)]
+  public static extern bool SetInformationJobObject(IntPtr job, int kind, byte[] info, int size);
+  [DllImport("kernel32.dll", SetLastError=true)]
+  public static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+  public static void Attach() {
+    IntPtr job = CreateJobObject(IntPtr.Zero, null);
+    // JOBOBJECT_EXTENDED_LIMIT_INFORMATION.BasicLimitInformation.LimitFlags
+    byte[] limits = new byte[IntPtr.Size == 8 ? 144 : 112];
+    BitConverter.GetBytes(0x2000).CopyTo(limits, 16); // KILL_ON_JOB_CLOSE
+    if (job == IntPtr.Zero || !SetInformationJobObject(job, 9, limits, limits.Length)
+        || !AssignProcessToJobObject(job, System.Diagnostics.Process.GetCurrentProcess().Handle))
+      throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  }
+}
+'@
+[OwnedJob]::Attach()
+$info = New-Object System.Diagnostics.ProcessStartInfo
+$info.FileName = $env:START_NL_JOB_FILE
+$info.Arguments = $env:START_NL_JOB_ARGS
+$info.UseShellExecute = $false
+$child = [System.Diagnostics.Process]::Start($info)
+try { $child.WaitForExit(); exit $child.ExitCode } finally { $child.Dispose() }
+`;
+
+function windowsJob(spec, env) {
+  env.START_NL_JOB_FILE = spec.file;
+  // Standard Windows argv quoting. For batch shims only fixed /c options
+  // and environment placeholders reach cmd.exe; the prompt stays on stdin.
+  env.START_NL_JOB_ARGS = spec.args
+    .map((arg) =>
+      /[\s"]/.test(arg) || !arg
+        ? `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`
+        : arg
+    )
+    .join(' ');
+  return {
+    mode: 'exec',
+    file: 'powershell.exe',
+    args: [
+      '-NoProfile',
+      '-NonInteractive',
+      '-EncodedCommand',
+      Buffer.from(WINDOWS_JOB, 'utf16le').toString('base64'),
+    ],
+  };
+}
+
+// One pair of listeners for all concurrent agents. Restore the host's signal
+// behavior after reaping children. A host with its own listeners owns exit.
+const activeAgents = new Set();
+let pendingSignal = null;
+function interruptAgents(signal) {
+  if (process.listenerCount(signal) === 1) {
+    pendingSignal = signal;
+  }
+  for (const abort of activeAgents) {
+    abort();
+  }
+}
+function observeAgent(abort) {
+  if (!activeAgents.size) {
+    process.on('SIGINT', interruptAgents);
+    process.on('SIGTERM', interruptAgents);
+  }
+  activeAgents.add(abort);
+  return () => {
+    activeAgents.delete(abort);
+    if (!activeAgents.size) {
+      process.off('SIGINT', interruptAgents);
+      process.off('SIGTERM', interruptAgents);
+      if (pendingSignal) {
+        const received = pendingSignal;
+        pendingSignal = null;
+        // Let dispatch's finally block reclaim the private prompt first.
+        globalThis.setImmediate(() => process.kill(process.pid, received));
+      }
+    }
+  };
+}
+
+async function runAgentProcess(
+  file,
+  args,
+  {
+    cwd,
+    env,
+    input = 'ignore',
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    agentCleanup = true,
+    agentMaxOutputBytes = 32 * 1024 * 1024,
+    stderrPath,
+    signal,
+  }
+) {
+  if (signal?.aborted) {
+    return { status: null, error: 'agent aborted', stdout: '', stderr: '' };
+  }
+  const childEnv = { ...process.env, ...env, START_NL_MODE: '0' };
+  const spec = commandSpec(file, args, childEnv);
+  const owned =
+    agentCleanup && process.platform === 'win32'
+      ? windowsJob(spec, childEnv)
+      : spec;
+  const runner = new ProcessRunner(owned, {
+    cwd,
+    env: childEnv,
+    stdin: input,
+    timeout: timeoutMs,
+    interruption: 'caller',
+    capture: false,
+    mirror: false,
+    windowsDetached: false,
+    killGrace: 250,
+  });
+  const chunks = { stdout: [], stderr: [] };
+  let bytes = 0;
+  let overflow = false;
+  for (const stream of Object.keys(chunks)) {
+    runner.on(stream, (chunk) => {
+      if (overflow) {
+        return;
+      }
+      bytes += chunk.length;
+      if (bytes > agentMaxOutputBytes) {
+        overflow = true;
+        runner.kill();
+        return;
+      }
+      chunks[stream].push(chunk);
+      if (stream === 'stderr' && stderrPath) {
+        try {
+          fs.appendFileSync(stderrPath, chunk, { mode: 0o600 });
+        } catch {
+          // Diagnostics are optional.
+        }
+      }
+    });
+  }
+  let result;
+  let aborted = false;
+  const abort = () => {
+    aborted = true;
+    runner.kill();
+  };
+  const release = observeAgent(abort);
+  // command-stream 4.0.2 retains listeners on caller-owned signals.
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    result = await runner;
+  } finally {
+    try {
+      if (!result) {
+        runner.kill();
+      }
+      await runner.waitForExit();
+      if (agentCleanup || aborted || result?.timedOut || overflow) {
+        await closeOwnedGroup(runner.pid);
+      }
+    } finally {
+      signal?.removeEventListener('abort', abort);
+      release();
+    }
+  }
+  const error = overflow
+    ? 'agent output too large'
+    : result.timedOut
+      ? `command timed out after ${timeoutMs}ms`
+      : aborted
+        ? 'agent aborted'
+        : (result.error?.message ?? null);
+  return {
+    status: error ? null : result.code,
+    launchFailed: !runner.pid && !aborted && !result.timedOut && !overflow,
+    pid: runner.pid,
+    timedOut: result.timedOut,
+    error,
+    stdout: Buffer.concat(chunks.stdout).toString('utf8'),
+    stderr: Buffer.concat(chunks.stderr).toString('utf8'),
+  };
+}
+
+// Published start-agent uses a prompt file and --result-json. Older custom
+// bridges accept a chat-completions envelope on stdin and return a planner
+// response. Native tool_calls describe completed work and must never replay.
+function nativeProtocol(commander, protocol = 'auto') {
+  if (protocol !== 'auto') {
+    return protocol === 'native';
+  }
+  return ['package', 'cli'].includes(commander.source);
+}
+
+// The original response stays in the raw appendix. Match tools by id because
+// completion order can differ from call order (agent-commander #97).
+function completedTools(body) {
+  const results = JSON.parse(body).tool_results ?? [];
+  const byId = new Map();
+  for (const { tool_call_id: id, status, output } of results) {
+    byId.set(id, {
+      ok: status === 'completed',
+      output:
+        typeof output === 'string' ? output : JSON.stringify(output ?? status),
+    });
+  }
+  return (id) =>
+    byId.get(id) ?? { ok: false, output: 'tool result unavailable' };
+}
+
+async function dispatchViaAgentCommander(
+  commander,
+  target,
+  messages,
+  options = {}
+) {
+  const {
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    tools,
+    toolChoice,
+    env,
+    cwd = process.cwd(),
+  } = options;
+  const native = nativeProtocol(commander, options.agentCommanderProtocol);
+  const tracePath = verboseEnabled() ? verboseTracePath() : null;
+  const stderrPath = tracePath
+    ? `${tracePath}.${target.replace(/[^\w-]/g, '_')}.stderr`
+    : null;
+  const startedAt = Date.now();
+  let promptDir;
+  try {
+    let args;
+    let input;
+    if (native) {
+      promptDir = fs.mkdtempSync(path.join(os.tmpdir(), 'start-agent-'));
+      const prompt = path.join(promptDir, 'prompt.txt');
+      fs.writeFileSync(
+        prompt,
+        messages.map(({ content }) => content).join('\n\n'),
+        { mode: 0o600 }
+      );
+      args = [
+        '--tool',
+        'opencode',
+        '--model',
+        target,
+        '--working-directory',
+        path.resolve(cwd),
+        '--prompt-file',
+        prompt,
+        '--result-json',
+        '--timeout-ms',
+        String(timeoutMs),
+      ];
+      if (options.agentCleanup !== false) {
+        args.push('--close-timeout-ms', '1000');
+      }
+    } else {
+      const payload = { model: target, messages };
+      if (Array.isArray(tools) && tools.length) {
+        payload.tools = tools;
+        payload.tool_choice = toolChoice || 'auto';
+      }
+      if (env && Object.keys(env).length) {
+        payload.env = { ...env };
+      }
+      input = JSON.stringify(payload);
+      args = ['--model', target, '--json'];
+    }
+    verboseTrace(
+      tracePath,
+      `dispatch:start target=${target} bin=${commander.bin} timeoutMs=${timeoutMs}`
+    );
+    const result = await runAgentProcess(commander.bin, args, {
+      ...options,
+      cwd,
+      input,
+      stderrPath,
+      env: native ? env : undefined,
+    });
+    const { status, stdout: body, stderr, error } = result;
+    verboseTrace(
+      tracePath,
+      `dispatch:end target=${target} pid=${result.pid} status=${status} timedOut=${result.timedOut} durationMs=${Date.now() - startedAt}`
+    );
+    if (error || status !== 0) {
+      return {
+        ok: false,
+        status,
+        body,
+        error: error || stderr.trim() || `exit ${status}`,
+        ...(result.launchFailed ? { launchFailed: true } : {}),
+      };
+    }
+    let response;
+    try {
+      response = JSON.parse(body);
+    } catch {
+      return { ok: false, status, body, error: 'invalid agent response' };
+    }
+    if (!response?.choices?.[0]?.message && !native) {
+      return { ok: false, status, body, error: 'missing assistant response' };
+    }
+    if (native || Array.isArray(response?.tool_results)) {
+      if (
+        !response.success ||
+        response.status !== 'settled' ||
+        !response.choices?.[0]?.message
+      ) {
+        return {
+          ok: false,
+          status,
+          body,
+          error: response.error_type || 'agent did not settle',
+        };
+      }
+      return { ok: true, status, body, error: null, native: true };
+    }
+    return { ok: true, status, body, error: null };
+  } catch (error) {
+    verboseTrace(
+      tracePath,
+      `dispatch:throw target=${target} error=${error.message}`
+    );
+    return { ok: false, status: null, body: '', error: error.message };
+  } finally {
+    if (promptDir) {
+      fs.rmSync(promptDir, { recursive: true, force: true });
+    }
+  }
 }
 
 /**
  * Dispatch one agent round: through agent-commander when it is available, and
  * through the direct-HTTP chat completions post only as the fallback — when
- * agent-commander is unavailable, or when its dispatch fails. The poster may
+ * agent-commander is unavailable or cannot launch. The poster may
  * be sync or async; the receipt keeps the direct-HTTP shape ({ok, status,
  * body, error}) either way.
  * @param {{available: boolean, bin: string|null}} commander - Resolved agent-commander
@@ -426,7 +705,7 @@ function dispatchViaAgentCommander(commander, target, messages, options = {}) {
  * @param {object} [options] - Request options (timeoutMs, tools, toolChoice, env)
  * @returns {object} Receipt {ok, status, body, error}
  */
-function dispatchAgentRound(
+async function dispatchAgentRound(
   commander,
   postMessages,
   baseUrl,
@@ -434,30 +713,42 @@ function dispatchAgentRound(
   messages,
   options
 ) {
-  if (!commander?.available) {
+  if (options?.signal?.aborted) {
+    return { ok: false, status: null, body: '', error: 'agent aborted' };
+  }
+  if (
+    !commander?.available ||
+    (path.isAbsolute(commander.bin) && !fs.existsSync(commander.bin))
+  ) {
     return postMessages(baseUrl, target, messages, options);
   }
-  const receipt = dispatchViaAgentCommander(
+  const receipt = await dispatchViaAgentCommander(
     commander,
     target,
     messages,
     options
   );
-  if (receipt.ok) {
-    // The dispatch ran through agent-commander: the target executed its own
-    // agentic work internally (opencode), so its tool calls are not visible to
-    // the caller's loop. Mark the receipt delegated so the verdict judges the
-    // settled answer instead of demanding tool calls this loop cannot see.
-    return { ...receipt, delegated: true };
+  if (options?.signal?.aborted || receipt.error === 'agent aborted') {
+    return receipt;
   }
-  // The dispatch failed: the direct-HTTP path is the fallback for this round.
-  return postMessages(baseUrl, target, messages, options);
+  if (receipt.ok) {
+    // A text-only bridge may omit historical tools entirely.
+    return {
+      ...receipt,
+      delegated: true,
+    };
+  }
+  // Once a CLI has started, retrying can duplicate edits or commands.
+  return receipt.launchFailed
+    ? postMessages(baseUrl, target, messages, options)
+    : receipt;
 }
 
 export {
   AGENT_COMMANDER_PACKAGE,
   AGENT_COMMANDER_BIN,
   AGENT_COMMANDER_INSTALL_HINT,
+  completedTools,
   dispatchAgentRound,
   dispatchViaAgentCommander,
   effectiveContextBudget,
@@ -466,6 +757,7 @@ export {
   opencodeConfigPath,
   readOpenCodeModelLimits,
   resolveAgentCommander,
+  runAgentProcess,
   verboseEnabled,
   verboseTrace,
   verboseTracePath,

@@ -1,6 +1,7 @@
-import { describe, it, expect, afterEach } from 'bun:test';
+import { describe, it, expect, afterEach, beforeEach } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 
 import {
@@ -15,8 +16,23 @@ import {
 } from '../src/lib/natural-language-agent-commander.js';
 import { runAgentTarget } from '../src/lib/natural-language-mode.js';
 
+const originalFetch = globalThis.fetch;
+beforeEach(() => {
+  globalThis.fetch = async () => {
+    throw new Error('unexpected HTTP fallback');
+  };
+});
+const dirs = [];
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+  for (const dir of dirs.splice(0)) {
+    cleanup(dir);
+  }
+});
 function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'nl-cmdr-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nl cmdr-'));
+  dirs.push(dir);
+  return dir;
 }
 
 function cleanup(dir) {
@@ -41,7 +57,7 @@ function writeConfig(dir, parsed) {
   return file;
 }
 
-// spawnSync() on Windows cannot execute an extensionless #!/bin/sh script, so
+// Windows cannot execute an extensionless #!/bin/sh script, so
 // the fake CLI is a Bun script plus a thin per-platform shim that execs it with
 // the current runtime. The script body is the single source of truth and runs
 // unchanged on every platform.
@@ -73,6 +89,7 @@ function fakeCommander(dir, { fail = false } = {}) {
         'const payload = fs.readFileSync(0, "utf8");',
         'if (process.env.NL_CAPTURE)',
         '  fs.appendFileSync(process.env.NL_CAPTURE, payload + "\\n");',
+        "console.log(JSON.stringify({choices:[{message:{content:'done'}}]}));",
       ].join('\n');
   const bin = writeFakeAgent(dir, 'start-agent', script);
   return { bin, capture };
@@ -260,11 +277,11 @@ describe('natural-language-agent-commander dispatch', () => {
     delete process.env.NL_CAPTURE;
   });
 
-  it('routes a round through the CLI and returns its receipt', () => {
+  it('routes a round through the CLI and returns its receipt', async () => {
     const tmp = tempDir();
     const { bin, capture } = fakeCommander(tmp);
     process.env.NL_CAPTURE = capture;
-    const receipt = dispatchViaAgentCommander(
+    const receipt = await dispatchViaAgentCommander(
       { available: true, bin },
       'qwen',
       [{ role: 'user', content: 'task' }],
@@ -278,10 +295,10 @@ describe('natural-language-agent-commander dispatch', () => {
     cleanup(tmp);
   });
 
-  it('reports failure receipts for a failing CLI', () => {
+  it('reports failure receipts for a failing CLI', async () => {
     const tmp = tempDir();
     const { bin } = fakeCommander(tmp, { fail: true });
-    const receipt = dispatchViaAgentCommander(
+    const receipt = await dispatchViaAgentCommander(
       { available: true, bin },
       'qwen',
       []
@@ -332,4 +349,209 @@ describe('natural-language-agent-commander dispatch', () => {
     expect(calls).toHaveLength(2);
     cleanup(tmp);
   });
+});
+
+describe('owned agent dispatch', () => {
+  it('runs native CLI on PATH, reclaims prompt files and never replays completed calls', async () => {
+    const tmp = tempDir();
+    const capture = path.join(tmp, 'native.json');
+    const bin = writeFakeAgent(
+      tmp,
+      'start-agent',
+      `
+      import fs from 'node:fs';
+      const args = process.argv.slice(2);
+      const file = args[args.indexOf('--prompt-file') + 1];
+      const input = fs.readFileSync(file, 'utf8');
+      fs.writeFileSync(process.env.CAPTURE, JSON.stringify({file,input,args,mode:process.env.START_NL_MODE}));
+      console.log(JSON.stringify({success:true,status:'settled',choices:[{message:{
+        content:'done',tool_calls:[{id:'c1',function:{name:'write_file', arguments:'{}'}}]
+      }}],tool_results:[{tool_call_id:'c1',status:'completed',output:'saved'}]}));
+    `
+    );
+    const agentCommander = resolveAgentCommander({ PATH: tmp });
+    expect(agentCommander.bin).toBe(bin);
+    const agent = await runAgentTarget(
+      'https://example.invalid',
+      'qwen',
+      'inspect & report',
+      {
+        agentCommander,
+        cwd: tmp,
+        systemPrompt: 'guide',
+        env: { CAPTURE: capture, START_NL_MODE: '1' },
+        maxRounds: 1,
+      }
+    );
+    expect(agent.settled).toBe(true);
+    expect(agent.executed).toHaveLength(1);
+    expect(agent.rounds[0].toolResults[0].output).toBe('saved');
+    expect(agent.progress.okCalls).toBe(1);
+    expect(agent.progress.speech).toBe('done');
+    const { file, input, args, mode } = JSON.parse(
+      fs.readFileSync(capture, 'utf8')
+    );
+    expect(input).toBe('guide\n\ninspect & report');
+    expect(mode).toBe('0');
+    expect(args.slice(0, 4)).toEqual(['--tool', 'opencode', '--model', 'qwen']);
+    expect(args).toContain('--result-json');
+    expect(args).toContain('--close-timeout-ms');
+    expect(fs.existsSync(file)).toBe(false);
+    const explicit = await dispatchViaAgentCommander(
+      resolveAgentCommander(bin),
+      'qwen',
+      [],
+      {
+        env: { CAPTURE: capture },
+        agentCommanderProtocol: 'native',
+        agentCleanup: false,
+      }
+    );
+    expect(explicit.ok).toBe(true);
+    expect(JSON.parse(fs.readFileSync(capture, 'utf8')).args).not.toContain(
+      '--close-timeout-ms'
+    );
+  });
+
+  it('rejects a native no-work result even on process success', async () => {
+    const bin = writeFakeAgent(
+      tempDir(),
+      'start-agent',
+      'console.log(JSON.stringify({success:false,status:"no_work"}));'
+    );
+    const receipt = await dispatchViaAgentCommander({ bin }, 'qwen', [], {
+      agentCommanderProtocol: 'native',
+    });
+    expect(receipt.ok).toBe(false);
+    expect(receipt.error).toContain('did not settle');
+  });
+
+  it('bounds both output streams, including verbose diagnostics', async () => {
+    const dir = tempDir();
+    const bin = writeFakeAgent(
+      dir,
+      'start-agent',
+      'process.stderr.write("x".repeat(1024));process.stdout.write("x".repeat(1024));'
+    );
+    const verbose = process.env.START_NL_VERBOSE;
+    const log = process.env.START_NL_VERBOSE_LOG;
+    const trace = path.join(dir, 'trace');
+    try {
+      process.env.START_NL_VERBOSE = '1';
+      process.env.START_NL_VERBOSE_LOG = trace;
+      const receipt = await dispatchViaAgentCommander({ bin }, 'qwen', [], {
+        agentMaxOutputBytes: 1536,
+      });
+      expect(receipt.ok).toBe(false);
+      expect(receipt.error).toContain('output too large');
+      expect(receipt.body.length).toBeLessThanOrEqual(1536);
+      expect(fs.readFileSync(trace, 'utf8')).toContain('dispatch:end');
+    } finally {
+      if (verbose === undefined) {
+        delete process.env.START_NL_VERBOSE;
+      } else {
+        process.env.START_NL_VERBOSE = verbose;
+      }
+      if (log === undefined) {
+        delete process.env.START_NL_VERBOSE_LOG;
+      } else {
+        process.env.START_NL_VERBOSE_LOG = log;
+      }
+    }
+  });
+
+  it('times out a stubborn CLI without retaining signal handlers', async () => {
+    const bin = writeFakeAgent(
+      tempDir(),
+      'start-agent',
+      'process.on("SIGTERM",()=>{});setTimeout(()=>{},3000);'
+    );
+    const before = process.listenerCount('SIGTERM');
+    const receipt = await dispatchAgentRound(
+      { available: true, bin },
+      () => {
+        throw new Error('must not retry timeout');
+      },
+      '',
+      'qwen',
+      [],
+      { timeoutMs: 150 }
+    );
+    expect(receipt.ok).toBe(false);
+    expect(receipt.error).toContain('timed out');
+    expect(process.listenerCount('SIGTERM')).toBe(before);
+  });
+
+  it('does not retry cancelled work through HTTP', async () => {
+    const bin = writeFakeAgent(
+      tempDir(),
+      'start-agent',
+      'setTimeout(()=>{},3000);'
+    );
+    const controller = new globalThis.AbortController();
+    let subscriptions = 0;
+    const signal = {
+      get aborted() {
+        return controller.signal.aborted;
+      },
+      addEventListener(...args) {
+        subscriptions++;
+        controller.signal.addEventListener(...args);
+      },
+      removeEventListener(...args) {
+        subscriptions--;
+        controller.signal.removeEventListener(...args);
+      },
+    };
+    const pending = dispatchAgentRound(
+      { available: true, bin },
+      () => {
+        throw new Error('unexpected retry');
+      },
+      '',
+      'qwen',
+      [],
+      { signal }
+    );
+    controller.abort();
+    expect((await pending).ok).toBe(false);
+    expect(subscriptions).toBe(0);
+  });
+
+  for (const cleanupEnabled of [true, false]) {
+    it(`respects ownership of background children with cleanup=${cleanupEnabled}`, async () => {
+      const tmp = tempDir();
+      const marker = path.join(tmp, 'alive');
+      const child = path.join(tmp, 'child.mjs');
+      fs.writeFileSync(
+        child,
+        `
+        import fs from 'node:fs';
+        fs.writeFileSync('ready','');
+        setTimeout(()=>fs.writeFileSync('alive',''),450);
+      `
+      );
+      const bin = writeFakeAgent(
+        tmp,
+        'start-agent',
+        `
+        import fs from 'node:fs';
+        import {spawn} from 'node:child_process';
+        import {setTimeout as wait} from 'node:timers/promises';
+        const child = spawn(process.execPath,['child.mjs'],{stdio:'ignore'});
+        child.unref();
+        for(let i=0;i<100 && !fs.existsSync('ready');i++) await wait(10);
+        if(!fs.existsSync('ready')) process.exit(3);
+        console.log(JSON.stringify({choices:[{message:{content:'done'}}]}));
+      `
+      );
+      const receipt = await dispatchViaAgentCommander({ bin }, 'qwen', [], {
+        cwd: tmp,
+        ...(cleanupEnabled ? {} : { agentCleanup: false }),
+      });
+      expect(receipt.ok).toBe(true);
+      await delay(650);
+      expect(fs.existsSync(marker)).toBe(!cleanupEnabled);
+    });
+  }
 });

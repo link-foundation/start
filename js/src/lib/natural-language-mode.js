@@ -19,9 +19,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
-// The host shell dialect (posix vs powershell) comes from the shared shell
-// utilities so executor and start-command agree on the shell.
 import { defaultShellQuotingStyle } from './shell-utils.js';
 
 import {
@@ -54,19 +51,15 @@ import {
   postChatMessages,
   responseText,
 } from './natural-language-chat.js';
-// Agent-commander routing and the opencode connected-model limits live in a
-// sibling module: agent control routes through agent-commander when available,
-// with direct HTTP only as the fallback.
 import {
+  completedTools,
   dispatchAgentRound,
+  runAgentProcess,
   effectiveContextBudget,
   opencodeConfigPath,
   readOpenCodeModelLimits,
   resolveAgentCommander,
 } from './natural-language-agent-commander.js';
-// The summarization chain lives in its sibling module (line budget). Its
-// default algorithm is the recursive map-reduce summarization (summarizeContent),
-// applied to both the formal-ai and qwen steps inside the chain.
 import {
   SUMMARY_INSTRUCTION,
   buildRunRecord,
@@ -102,8 +95,6 @@ import {
   timestamp,
 } from './natural-language-store.js';
 
-// Agentic execution bounds: bounded by the wall-clock budget, the hard round
-// cap and the command timeout.
 const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
 const MAX_TOOL_OUTPUT_BYTES = 256 * 1024;
 
@@ -167,10 +158,6 @@ const EDIT_TOOL_NAMES = aliasSet(
   'edit edit_file str_replace_editor str_replace apply_patch Edit patch replace'
 );
 
-// Endpoint URL for a target (formal-ai / qwen), or null: the shared resolver
-// lives in the config module so the summarization chain resolves targets the
-// same way.
-
 // Clamp tool output to the log-friendly byte cap, marking the cut.
 function clampToolOutput(text) {
   const buffer = Buffer.from(String(text ?? ''), 'utf8');
@@ -192,10 +179,11 @@ function pathArgOf(args) {
 // Execute one planned tool call locally; the result text is fed back as the
 // tool message (shell: a JSON receipt Formal AI's planner parses; file: the
 // content or a JSON error receipt). Bounded by commandTimeoutMs.
-function executeToolCall(
+async function executeToolCall(
   call,
   cwd,
-  commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS
+  commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
+  { agentCleanup, signal } = {}
 ) {
   const name = String(call?.function?.name ?? '');
   const args = parseToolCallArguments(call);
@@ -214,42 +202,27 @@ function executeToolCall(
     }
     // Shell resolved per platform; the command is the whole argv, bounded.
     const isPowerShell = defaultShellQuotingStyle() === 'powershell';
-    let result;
-    try {
-      // codeql[js/command-line-injection]
-      result = spawnSync(
-        isPowerShell ? 'powershell' : '/bin/sh',
-        isPowerShell
-          ? ['-NoProfile', '-NonInteractive', '-Command', command]
-          : ['-c', command],
-        {
-          cwd,
-          timeout: commandTimeoutMs,
-          maxBuffer: MAX_TOOL_OUTPUT_BYTES * 2,
-          encoding: 'utf8',
-        }
-      );
-    } catch (error) {
-      return {
-        ok: false,
-        output: JSON.stringify({
-          exit_code: null,
-          stdout: '',
-          stderr: error.message,
-          error: error.message,
-        }),
-      };
-    }
-    const timedOut =
-      result.signal === 'SIGTERM' && result.error?.code === 'ETIMEDOUT';
-    const exitCode = typeof result.status === 'number' ? result.status : null;
+    const result = await runAgentProcess(
+      isPowerShell ? 'powershell' : '/bin/sh',
+      isPowerShell
+        ? ['-NoProfile', '-NonInteractive', '-Command', command]
+        : ['-c', command],
+      {
+        cwd,
+        timeoutMs: commandTimeoutMs,
+        agentCleanup,
+        signal,
+        agentMaxOutputBytes: MAX_TOOL_OUTPUT_BYTES * 2,
+      }
+    );
+    const { status: exitCode, timedOut } = result;
     const receipt = {
       exit_code: exitCode,
       stdout: clampToolOutput(result.stdout ?? ''),
     };
     // stderr only on failure: Formal AI treats non-empty stderr as an error.
     if (exitCode !== 0 || timedOut) {
-      receipt.stderr = clampToolOutput(result.stderr ?? '');
+      receipt.stderr = clampToolOutput(result.error || result.stderr || '');
     }
     if (timedOut) {
       receipt.timed_out = true;
@@ -423,21 +396,7 @@ function assistantMessageOf(body) {
   }
 }
 
-// Run the agentic loop for one agent target: post the task with the tool set
-// advertised, execute every planned tool call locally, feed the results back,
-// and continue until the target stops planning or the wall-clock budget elapses.
-// An optional hard round cap (`maxRounds`, default DEFAULT_MAX_ROUNDS = null =
-// unlimited) bounds a runaway planner only when a finite value is configured;
-// auto-compaction bounds context growth so a long task can continue.
-// Options: {timeoutMs, commandTimeoutMs, timeBudgetMs, maxRounds, cwd, note,
-// renderer, traceMessage, env, systemPrompt, contextBudget, agentCommander,
-// modelLimits}. Agent control routes through agent-commander when available
-// (resolved once and passed in, or resolved here); direct HTTP is only the
-// fallback. Each round's budget is the configured `agentContextBudget`
-// tightened to the target's opencode connected-model limit (qwen: context
-// 172032 / input 147456 / output 49152; formal-ai is uncapped), so a long
-// task never overflows the window. Returns {receipt, rounds, executed,
-// settled, stopReason, maxRounds, progress}.
+// Retain complete round records until settlement or a time, round or history limit.
 async function runAgentTarget(baseUrl, target, request, options = {}) {
   const {
     timeoutMs = DEFAULT_TIMEOUT_MS,
@@ -454,7 +413,10 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     agentCommander: commanderOption,
     modelLimits: limitsOption,
   } = options;
-  const commander = commanderOption ?? resolveAgentCommander();
+  const commander =
+    typeof commanderOption === 'string'
+      ? resolveAgentCommander(commanderOption)
+      : (commanderOption ?? resolveAgentCommander());
   const modelLimits = limitsOption ?? readOpenCodeModelLimits();
   // Never exceed the connected model's window (qwen bounded, formal-ai not).
   const contextBudget = effectiveContextBudget(target, rawBudget, modelLimits);
@@ -478,30 +440,34 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   let receipt;
   // Settled: ok receipt with no tool calls; else unsettled.
   let settled = false;
-  // Why the loop stopped without settling: 'time-budget', 'round-cap' or null.
   let stopReason = null;
   const startedAt = Date.now();
   let roundNumber = 0;
+  let historyBytes = 0;
   for (;;) {
     roundNumber += 1;
-    // Bound the assembled request before it goes out: older tool results are
-    // compacted and older reasoning dropped once the history grows past the
-    // safe budget, so the request can never overflow the target's window. The
-    // system message, the handoff trace and the task prompt always ride, and
-    // the most recent rounds stay byte-exact.
     const requestMessages = boundAgentMessages(messages, contextBudget);
-    // Agent control routes through agent-commander; direct HTTP is the
-    // fallback when it is unavailable or the dispatch fails.
     receipt = await dispatchAgentRound(
       commander,
       postChatMessages,
       baseUrl,
       target,
       requestMessages,
-      { timeoutMs, tools: AGENT_TOOLS, toolChoice: 'auto', env }
+      {
+        timeoutMs,
+        tools: AGENT_TOOLS,
+        toolChoice: 'auto',
+        env,
+        cwd,
+        agentCommanderProtocol: options.agentCommanderProtocol,
+        agentCleanup: options.agentCleanup,
+        agentMaxOutputBytes: options.agentMaxOutputBytes,
+        signal: options.signal,
+      }
     );
     const message = receipt.ok ? assistantMessageOf(receipt.body) : null;
     const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+    const historical = receipt.native ? completedTools(receipt.body) : null;
     const round = {
       round: roundNumber,
       request: { messages: requestMessages.map((entry) => ({ ...entry })) },
@@ -551,14 +517,16 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     }
     messages.push(assistantMessage);
     // Intermediate speech sits inside the spine (new spec, part 1).
-    for (const line of renderer.spacedSpeech(speech)) {
+    for (const line of historical ? [] : renderer.spacedSpeech(speech)) {
       note(line);
     }
     for (const call of calls) {
       const name = call?.function?.name ?? 'unknown';
       const args = call?.function?.arguments ?? null;
-      const result = executeToolCall(call, cwd, commandTimeoutMs);
-      // The command block breaks the spine, drawn as one piece (part 3).
+      const result = historical
+        ? historical(call.id)
+        : await executeToolCall(call, cwd, commandTimeoutMs, options);
+
       for (const line of renderer.result(name, args, result)) {
         note(line);
       }
@@ -593,6 +561,16 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
         }
       }
       messages.push(toolMessage);
+    }
+    if (historical) {
+      settled = true;
+      finalSpeech = speech;
+      break;
+    }
+    historyBytes += Buffer.byteLength(JSON.stringify(round));
+    if (historyBytes >= (options.agentHistoryBytes ?? 32 * 1024 * 1024)) {
+      stopReason = 'history-budget';
+      break;
     }
     // Keep planning until the task is done; continuationNudge fits each target.
     if (Date.now() - startedAt >= timeBudgetMs) {
@@ -643,15 +621,8 @@ async function runNaturalLanguageMode(options) {
   const renderer = createRenderers(config);
   // Spine invariant (docs/output-guidelines.md); the guard is idempotent.
   const note = spineGuardedNote(rawNote);
-  // Experimental summarization chaining: when enabled, nothing prints while
-  // targets execute; the summarization chain below replaces the summary print.
   const summarizeEnabled = config.summarize === true;
-  // The full CLI output of the run is streamed to disk as it is produced
-  // (complete, never a truncated excerpt, never buffered until the end): a
-  // streaming CLI-output log is opened the moment the task log folder opens
-  // and every line is flushed immediately, so the log holds the complete
-  // output even when the run fails or is interrupted. Lines produced before
-  // the folder opens are collected and flushed into the log as it opens.
+  // Buffer until the command releases the workspace, then stream to disk.
   const cliOutputLines = [];
   let cliOutputLog = null;
   const streamToCliLog = (line) => {
@@ -661,20 +632,21 @@ async function runNaturalLanguageMode(options) {
     }
     cliOutputLines.push(String(line ?? ''));
   };
-  const streamNote = summarizeEnabled ? streamToCliLog : note;
+  const streamNote = (line) => {
+    streamToCliLog(line);
+    if (!summarizeEnabled) {
+      note(line);
+    }
+  };
   const startedAt = timestamp();
   const stamp = `${fileStamp()}-${randomUUID()}`;
   const agentTargets = Array.isArray(config.agentTargets)
     ? config.agentTargets
     : DEFAULT_AGENT_TARGETS;
-  // Agent control routes through agent-commander (resolved once per run; the
-  // direct-HTTP path is the fallback when unavailable). The connected model
-  // limits come from the opencode global config
-  // (~/.config/opencode/opencode.json): qwen respects its context window,
-  // formal-ai stays essentially unlimited.
-  const agentCommander = resolveAgentCommander(
-    config.agentCommander ?? process.env
-  );
+  const agentCommander =
+    config.agentCommander?.available !== undefined
+      ? config.agentCommander
+      : resolveAgentCommander(config.agentCommander ?? process.env);
   const modelLimits = readOpenCodeModelLimits(
     config.opencodeConfigPath ?? opencodeConfigPath()
   );
@@ -742,6 +714,11 @@ async function runNaturalLanguageMode(options) {
           // Agent-commander routing and opencode model limits.
           contextBudget: agentContextBudgetFor(config),
           agentCommander,
+          signal: options.signal,
+          agentCleanup: config.agentCleanup,
+          agentCommanderProtocol: config.agentCommanderProtocol,
+          agentMaxOutputBytes: config.agentMaxOutputBytes,
+          agentHistoryBytes: config.agentHistoryBytes,
           modelLimits,
         });
       } finally {
@@ -758,7 +735,9 @@ async function runNaturalLanguageMode(options) {
                 ? `settled after ${agent.rounds?.length ?? 0} round(s)`
                 : agent?.stopReason === 'round-cap'
                   ? `round cap of ${agent.maxRounds} reached without settling`
-                  : 'time budget elapsed without settling';
+                  : agent?.stopReason === 'history-budget'
+                    ? 'history budget reached without settling'
+                    : 'time budget elapsed without settling';
             // The verdict reflects actual work (agentVerdict).
             const verdict = agentVerdict(
               receipt?.ok === true,
@@ -819,131 +798,140 @@ async function runNaturalLanguageMode(options) {
     name: taskName,
     reused,
   } = claimTaskDir(logDir, request);
-  // The CLI-output log opens here and stays open for the rest of the run:
-  // every CLI-output line is flushed to disk as it arrives. The lines
-  // collected before the folder opened are flushed into the log first, so no
-  // content is lost to a failure later in the run.
-  cliOutputLog = createStreamLog(path.join(taskDir, `${stamp}.cli-output.log`));
-  for (const line of cliOutputLines) {
-    cliOutputLog.writeLine(line);
-  }
-  cliOutputLines.length = 0;
   const results = [];
-  const rejectedTargets = [];
   let failures = 0;
-  for (const [index, result] of settled.entries()) {
-    if (result.status === 'rejected') {
-      failures += 1;
-      const failure = result.reason.message;
-      // A rejected target renders once here as a failed session block.
-      rejectedTargets.push({ target: config.targets[index], failure });
-      separateSessions();
-      closeSession(config.targets[index], false, failure);
-      streamNote(renderer.noteLine('error', failure));
-      continue;
-    }
-    const receipt = result.value;
-    const { target, baseUrl } = receipt;
-    try {
-      const targetDir = path.join(taskDir, target);
-      fs.mkdirSync(targetDir, { recursive: true });
-      const logPath = path.join(targetDir, `${stamp}.log`);
-      // The log file is opened at the start of the stage and flushed line by
-      // line as content arrives, so the log holds the partial session even
-      // when the run fails or is interrupted.
-      const targetLog = createStreamLog(logPath);
-      targetLog.writeLine(
-        agentLog({
-          receipt,
-          agent: receipt.agent ?? null,
-          startedAt,
-          taskName,
-          request,
-          baseUrl,
-        })
-      );
-      targetLog.close();
-      results.push({
-        target,
-        ok: receipt.ok,
-        logPath,
-        status: receipt.status ?? null,
-        error: receipt.error,
-        text: responseText(receipt.body),
-        ranAsAgent: Boolean(receipt.agent),
-        settled: receipt.agent?.settled ?? false,
-        maxRounds: receipt.agent?.maxRounds ?? null,
-        executed: receipt.agent?.executed ?? [],
-        progress: receipt.agent?.progress ?? null,
-      });
-    } catch (error) {
-      streamNote(renderer.noteLine('error', error.message));
-    }
-  }
-
-  // Corrector semantics: the last agent target is the final authority.
-  const authority = [...results].reverse().find((result) => result.ranAsAgent);
-  const executed = results.flatMap((result) => result.executed ?? []);
-  const authorityVerdict = authority
-    ? agentVerdict(
-        authority.ok && authority.settled === true,
-        authority.progress,
-        null
-      ).verdict
-    : 'failed';
-  const succeeded = authority
-    ? authorityVerdict === 'succeeded'
-    : failures === 0 && executed.every((entry) => entry.ok);
-
-  // Accumulate into the dataset folder while the local task folder keeps its
-  // own copies; datasetDir is null when no prDir is configured.
   let datasetTaskDir = null;
-  if (datasetDir) {
-    datasetTaskDir = accumulateTaskFolder(datasetDir, taskDir, request);
-  }
-
-  if (summarizeEnabled) {
-    // Layered summarization: formal-ai summarizes the full CLI output of both
-    // task agents (captured completely above), qwen produces the final
-    // summary from the task outputs plus the first summary; print the final
-    // summary and exactly one command-added line: the log folder path.
-    await runSummarizationChain({
-      config,
-      request,
-      results,
-      rejected: rejectedTargets,
-      taskDir,
-      stamp,
-      datasetTaskDir,
-      cliOutput: cliOutputLog,
-      cliOutputPath: cliOutputLog.path,
-      renderer,
-      note,
-    });
-  } else {
-    // Console rendering: the summary block closes the timeline. Rendering only.
-    const okCalls = executed.filter((entry) => entry.ok).length;
-    for (const line of renderer.summary({
-      verdict: succeeded ? 'succeeded' : 'failed',
-      total: executed.length,
-      ok: okCalls,
-      failed: executed.length - okCalls,
-      logged: results.map((result) => result.target).join(', '),
-      authority: authority ? `${authority.target} (${authorityVerdict})` : null,
-      logDir,
-    })) {
-      note(line);
+  let authority;
+  let succeeded;
+  cliOutputLog = createStreamLog(path.join(taskDir, `${stamp}.cli-output.log`));
+  try {
+    for (const line of cliOutputLines) {
+      cliOutputLog.writeLine(line);
     }
-    // The final answer is printed only when the session did not stream it.
-    const finalAnswer = authority?.text ? authority.text.trim() : '';
-    if (finalAnswer && !authority?.ranAsAgent) {
-      note(renderer.separator());
-      for (const line of renderer.spacedSpeech(finalAnswer)) {
-        note(line);
+    cliOutputLines.length = 0;
+
+    const rejectedTargets = [];
+
+    for (const [index, result] of settled.entries()) {
+      if (result.status === 'rejected') {
+        failures += 1;
+        const failure = result.reason.message;
+        // A rejected target renders once here as a failed session block.
+        rejectedTargets.push({ target: config.targets[index], failure });
+        separateSessions();
+        closeSession(config.targets[index], false, failure);
+        streamNote(renderer.noteLine('error', failure));
+        continue;
+      }
+      const receipt = result.value;
+      const { target, baseUrl } = receipt;
+      try {
+        const targetDir = path.join(taskDir, target);
+        fs.mkdirSync(targetDir, { recursive: true });
+        const logPath = path.join(targetDir, `${stamp}.log`);
+        const targetLog = createStreamLog(logPath);
+        try {
+          targetLog.writeLine(
+            agentLog({
+              receipt,
+              agent: receipt.agent ?? null,
+              startedAt,
+              taskName,
+              request,
+              baseUrl,
+            })
+          );
+        } finally {
+          targetLog.close();
+        }
+        results.push({
+          target,
+          ok: receipt.ok,
+          logPath,
+          status: receipt.status ?? null,
+          error: receipt.error,
+          text: responseText(receipt.body),
+          ranAsAgent: Boolean(receipt.agent),
+          settled: receipt.agent?.settled ?? false,
+          maxRounds: receipt.agent?.maxRounds ?? null,
+          executed: receipt.agent?.executed ?? [],
+          progress: receipt.agent?.progress ?? null,
+        });
+      } catch (error) {
+        failures += 1;
+        streamNote(renderer.noteLine('error', error.message));
       }
     }
-  }
 
+    // Corrector semantics: the last agent target is the final authority.
+    authority = [...results].reverse().find((result) => result.ranAsAgent);
+    const executed = results.flatMap((result) => result.executed ?? []);
+    const authorityVerdict = authority
+      ? agentVerdict(
+          authority.ok && authority.settled === true,
+          authority.progress,
+          null
+        ).verdict
+      : 'failed';
+    succeeded =
+      failures === 0 &&
+      (authority
+        ? authorityVerdict === 'succeeded'
+        : executed.every((entry) => entry.ok));
+
+    // Accumulate into the dataset folder while the local task folder keeps its
+    // own copies; datasetDir is null when no prDir is configured.
+
+    if (datasetDir) {
+      datasetTaskDir = accumulateTaskFolder(datasetDir, taskDir, request);
+    }
+
+    if (summarizeEnabled) {
+      // Layered summarization: formal-ai summarizes the full CLI output of both
+      // task agents (captured completely above), qwen produces the final
+      // summary from the task outputs plus the first summary; print the final
+      // summary and exactly one command-added line: the log folder path.
+      await runSummarizationChain({
+        config,
+        request,
+        results,
+        rejected: rejectedTargets,
+        taskDir,
+        stamp,
+        datasetTaskDir,
+        cliOutput: cliOutputLog,
+        cliOutputPath: cliOutputLog.path,
+        renderer,
+        note,
+      });
+    } else {
+      // Console rendering: the summary block closes the timeline. Rendering only.
+      const okCalls = executed.filter((entry) => entry.ok).length;
+      for (const line of renderer.summary({
+        verdict: succeeded ? 'succeeded' : 'failed',
+        total: executed.length,
+        ok: okCalls,
+        failed: executed.length - okCalls,
+        logged: results.map((result) => result.target).join(', '),
+        authority: authority
+          ? `${authority.target} (${authorityVerdict})`
+          : null,
+        logDir,
+      })) {
+        streamNote(line);
+      }
+      // The final answer is printed only when the session did not stream it.
+      const finalAnswer = authority?.text ? authority.text.trim() : '';
+      if (finalAnswer && !authority?.ranAsAgent) {
+        streamNote(renderer.separator());
+        for (const line of renderer.spacedSpeech(finalAnswer)) {
+          streamNote(line);
+        }
+      }
+    }
+  } finally {
+    cliOutputLog.close();
+  }
   // Summarization wrote the summary logs, run record and convergence marker
   // after the pass above; re-accumulate (same request reuses the same folder).
   if (datasetDir) {

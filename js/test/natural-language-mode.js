@@ -1,13 +1,5 @@
-import {
-  describe,
-  it,
-  expect,
-  afterEach,
-  afterAll,
-  beforeEach,
-} from 'bun:test';
+import { describe, it, expect, afterEach } from 'bun:test';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 
 import { HANDOFF_SEPARATOR_WIDTH } from '../src/lib/output-blocks.js';
@@ -35,28 +27,6 @@ import {
   tempDir,
   toolCallResponse,
 } from './natural-language-mode-helpers.js';
-
-// Hermetic guard: this file stubs globalThis.fetch for every agent round, but
-// resolveAgentCommander() would otherwise find a real commander on the host
-// (the bun wrapper at ~/.config/start-command/start-agent-bun) and dispatch
-// through live agents instead of the stub — rounds then time out and stray
-// agent processes accumulate. Pointing the configured bin at a missing path
-// makes resolveAgentCommander report unavailable, so every round falls back
-// to direct HTTP through the test's fetch stub.
-const originalCommanderEnv = process.env.START_NL_AGENT_COMMANDER;
-beforeEach(() => {
-  process.env.START_NL_AGENT_COMMANDER = path.join(
-    os.tmpdir(),
-    'absent-agent-commander-bin'
-  );
-});
-afterAll(() => {
-  if (originalCommanderEnv === undefined) {
-    delete process.env.START_NL_AGENT_COMMANDER;
-  } else {
-    process.env.START_NL_AGENT_COMMANDER = originalCommanderEnv;
-  }
-});
 
 describe('natural-language-mode slugifyRequest', () => {
   it('kebab-cases, lowercases and collapses separator runs', () => {
@@ -174,6 +144,30 @@ describe('natural-language-mode runNaturalLanguageMode', () => {
     cleanup(tmp);
   });
 
+  it('reports failed target log writes and persists the unsummarized transcript', async () => {
+    const tmp = tempDir();
+    const config = { ...plainConfig(tmp), targets: ['qwen'] };
+    const first = await runNaturalLanguageMode({ request: 'blocked', config });
+    cleanup(path.join(first.taskDir, 'qwen'));
+    fs.writeFileSync(
+      path.join(first.taskDir, 'qwen'),
+      'block directory creation'
+    );
+    const second = await runNaturalLanguageMode({ request: 'blocked', config });
+    expect(second.failures).toBe(1);
+    expect(second.succeeded).toBe(false);
+    const transcripts = fs
+      .readdirSync(first.taskDir)
+      .filter((name) => name.endsWith('.cli-output.log'));
+    expect(transcripts).toHaveLength(2);
+    for (const file of transcripts) {
+      const text = fs.readFileSync(path.join(first.taskDir, file), 'utf8');
+      expect(text).toContain('endpoint not configured');
+      expect(text).toContain('qwen');
+    }
+    cleanup(tmp);
+  });
+
   it('runs targets sequentially by default, in configured order', async () => {
     const tmp = tempDir();
     const order = [];
@@ -236,9 +230,9 @@ describe('natural-language-mode parseToolCallArguments', () => {
 });
 
 posix('natural-language-mode executeToolCall shell', () => {
-  it('runs a command and returns a success receipt without stderr on success', () => {
+  it('runs a command and returns a success receipt without stderr on success', async () => {
     const tmp = tempDir();
-    const result = executeToolCall(
+    const result = await executeToolCall(
       {
         function: {
           name: 'run_shell_command',
@@ -255,10 +249,10 @@ posix('natural-language-mode executeToolCall shell', () => {
     cleanup(tmp);
   });
 
-  it('accepts shell alias names', () => {
+  it('accepts shell alias names', async () => {
     const tmp = tempDir();
     for (const name of ['shell', 'bash']) {
-      const result = executeToolCall(
+      const result = await executeToolCall(
         { function: { name, arguments: JSON.stringify({ command: 'true' }) } },
         tmp
       );
@@ -267,9 +261,9 @@ posix('natural-language-mode executeToolCall shell', () => {
     cleanup(tmp);
   });
 
-  it('reports failure receipts with stderr when the command fails', () => {
+  it('reports failure receipts with stderr when the command fails', async () => {
     const tmp = tempDir();
-    const result = executeToolCall(
+    const result = await executeToolCall(
       {
         function: {
           name: 'run_shell_command',
@@ -285,9 +279,9 @@ posix('natural-language-mode executeToolCall shell', () => {
     cleanup(tmp);
   });
 
-  it('marks timed-out commands and reports ok=false', () => {
+  it('marks timed-out commands and reports ok=false', async () => {
     const tmp = tempDir();
-    const result = executeToolCall(
+    const result = await executeToolCall(
       {
         function: {
           name: 'run_shell_command',
@@ -304,9 +298,9 @@ posix('natural-language-mode executeToolCall shell', () => {
     cleanup(tmp);
   });
 
-  it('rejects empty commands without running anything', () => {
+  it('rejects empty commands without running anything', async () => {
     const tmp = tempDir();
-    const result = executeToolCall(
+    const result = await executeToolCall(
       {
         function: {
           name: 'run_shell_command',
@@ -322,12 +316,12 @@ posix('natural-language-mode executeToolCall shell', () => {
 });
 
 describe('natural-language-mode executeToolCall files', () => {
-  it('writes files, creating parent directories, with a success receipt', () => {
+  it('writes files, creating parent directories, with a success receipt', async () => {
     const tmp = tempDir();
     const call = (name, args) => ({
       function: { name, arguments: JSON.stringify(args) },
     });
-    const result = executeToolCall(
+    const result = await executeToolCall(
       call('write_file', { path: 'nested/proof.txt', content: 'hello world' }),
       tmp
     );
@@ -341,10 +335,10 @@ describe('natural-language-mode executeToolCall files', () => {
     cleanup(tmp);
   });
 
-  it('reads files and attaches source_read metadata for the planner', () => {
+  it('reads files and attaches source_read metadata for the planner', async () => {
     const tmp = tempDir();
     fs.writeFileSync(path.join(tmp, 'proof.txt'), 'hello world', 'utf8');
-    const result = executeToolCall(
+    const result = await executeToolCall(
       {
         function: {
           name: 'read_file',
@@ -367,9 +361,9 @@ describe('natural-language-mode executeToolCall files', () => {
     cleanup(tmp);
   });
 
-  it('reports missing reads as failures with source_read error metadata', () => {
+  it('reports missing reads as failures with source_read error metadata', async () => {
     const tmp = tempDir();
-    const result = executeToolCall(
+    const result = await executeToolCall(
       {
         function: {
           name: 'read_file',
@@ -384,9 +378,9 @@ describe('natural-language-mode executeToolCall files', () => {
     cleanup(tmp);
   });
 
-  it('rejects unsupported tools with an error receipt', () => {
+  it('rejects unsupported tools with an error receipt', async () => {
     const tmp = tempDir();
-    const result = executeToolCall(
+    const result = await executeToolCall(
       { function: { name: 'delete_everything', arguments: '{}' } },
       tmp
     );
@@ -457,6 +451,27 @@ describe('natural-language-mode runAgentTarget', () => {
       'hello world'
     );
     expect(agent.receipt.ok).toBe(true);
+    cleanup(tmp);
+  });
+
+  it('retains the complete last round when reaching the history byte budget', async () => {
+    const tmp = tempDir();
+    globalThis.fetch = async () =>
+      toolCallResponse('c1', 'read_file', { path: 'absent.txt' });
+    const agent = await runAgentTarget(
+      'http://example.test',
+      'formal-ai',
+      'loop',
+      {
+        cwd: tmp,
+        agentHistoryBytes: 1,
+        maxRounds: 2,
+      }
+    );
+    expect(agent.settled).toBe(false);
+    expect(agent.stopReason).toBe('history-budget');
+    expect(agent.rounds).toHaveLength(1);
+    expect(agent.rounds[0].toolResults).toHaveLength(1);
     cleanup(tmp);
   });
 
@@ -581,7 +596,6 @@ describe('natural-language-mode runAgentTarget', () => {
   it('draws the T-shaped handoff separator at the pinned 50-char width', async () => {
     const tmp = tempDir();
     const logDir = tempDir();
-    const realFetch = globalThis.fetch;
     globalThis.fetch = async () => stopResponse('done');
     const notes = [];
     await runNaturalLanguageMode({
@@ -598,7 +612,6 @@ describe('natural-language-mode runAgentTarget', () => {
     expect(separators).toHaveLength(1);
     expect(separators[0].length).toBe(50);
     expect(separators[0].slice(1)).toBe('─'.repeat(49));
-    globalThis.fetch = realFetch;
     cleanup(tmp);
     cleanup(logDir);
   });
