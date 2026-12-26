@@ -7,6 +7,7 @@ import path from 'node:path';
 import {
   AGENT_COMMANDER_PACKAGE,
   dispatchAgentRound,
+  completedTools,
   dispatchViaAgentCommander,
   effectiveContextBudget,
   modelTokenCeiling,
@@ -352,6 +353,14 @@ describe('natural-language-agent-commander dispatch', () => {
 });
 
 describe('owned agent dispatch', () => {
+  it('never credits an unidentifiable or missing native tool result', () => {
+    for (const results of [null, {}, [null], [{ status: 'completed' }]]) {
+      const lookup = completedTools(JSON.stringify({ tool_results: results }));
+      expect(lookup(undefined).ok).toBe(false);
+      expect(lookup('missing').ok).toBe(false);
+    }
+  });
+
   it('runs native CLI on PATH, reclaims prompt files and never replays completed calls', async () => {
     const tmp = tempDir();
     const capture = path.join(tmp, 'native.json');

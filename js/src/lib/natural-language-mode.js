@@ -104,7 +104,17 @@ function assistantMessageOf(body) {
   try {
     const parsed = JSON.parse(body);
     const message = parsed?.choices?.[0]?.message;
-    return message !== null && typeof message === 'object' ? message : null;
+    const calls = message?.tool_calls ?? [];
+    if (
+      !message ||
+      typeof message !== 'object' ||
+      Array.isArray(message) ||
+      !Array.isArray(calls) ||
+      calls.some((call) => typeof call?.function?.name !== 'string')
+    ) {
+      return null;
+    }
+    return message;
   } catch {
     return null;
   }
@@ -155,7 +165,8 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   // Settled: ok receipt with no tool calls; else unsettled.
   let settled = false;
   let stopReason = null;
-  const startedAt = Date.now();
+  const deadline = Date.now() + timeBudgetMs;
+  const historyLimit = options.agentHistoryBytes ?? 32 * 1024 * 1024;
   let roundNumber = 0;
   let historyBytes = 0;
   for (;;) {
@@ -171,6 +182,17 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       };
       break;
     }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      stopReason = 'time-budget';
+      receipt ??= {
+        ok: false,
+        status: null,
+        body: '',
+        error: 'time budget elapsed',
+      };
+      break;
+    }
     receipt = await dispatchAgentRound(
       commander,
       postChatMessages,
@@ -178,7 +200,7 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       target,
       requestMessages,
       {
-        timeoutMs,
+        timeoutMs: Math.min(timeoutMs, remaining),
         tools: AGENT_TOOLS,
         toolChoice: 'auto',
         env,
@@ -190,10 +212,13 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       }
     );
     const message = receipt.ok ? assistantMessageOf(receipt.body) : null;
+    if (receipt.ok && !message) {
+      receipt = { ...receipt, ok: false, error: 'invalid assistant response' };
+    }
     if (!receipt.ok && !receipt.error) {
       receipt.error = `HTTP status ${receipt.status}`;
     }
-    const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
+    const calls = receipt.ok ? (message.tool_calls ?? []) : [];
     const historical = receipt.native ? completedTools(receipt.body) : null;
     const round = {
       round: roundNumber,
@@ -222,6 +247,10 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       receipt.ok && message && typeof message.content === 'string'
         ? message.content
         : '';
+    if (Date.now() >= deadline) {
+      stopReason = 'time-budget';
+      break;
+    }
     if (!receipt.ok || calls.length === 0) {
       settled = receipt.ok && calls.length === 0;
       finalSpeech = speech;
@@ -247,12 +276,25 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     for (const line of historical ? [] : renderer.spacedSpeech(speech)) {
       note(line);
     }
+    // Charge the response once. A single batch may contain many calls.
+    // Retain each completed result and stop before the next side effect.
+    historyBytes += Buffer.byteLength(JSON.stringify(round));
     for (const call of calls) {
+      const toolTime = deadline - Date.now();
+      if (!historical && toolTime <= 0) {
+        stopReason = 'time-budget';
+        break;
+      }
       const name = call?.function?.name ?? 'unknown';
       const args = call?.function?.arguments ?? null;
       const result = historical
         ? historical(call.id)
-        : await executeToolCall(call, cwd, commandTimeoutMs, options);
+        : await executeToolCall(
+            call,
+            cwd,
+            Math.min(commandTimeoutMs, toolTime),
+            options
+          );
 
       for (const line of renderer.result(name, args, result)) {
         note(line);
@@ -268,12 +310,18 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       } else {
         failedCalls += 1;
       }
-      round.toolResults.push({
+      const toolResult = {
         tool_call_id: call?.id ?? null,
         name,
         ok: result.ok,
         output: result.output,
-      });
+      };
+      round.toolResults.push(toolResult);
+      historyBytes += Buffer.byteLength(JSON.stringify(toolResult)) + 1;
+      if (!historical && historyBytes >= historyLimit) {
+        stopReason = 'history-budget';
+        break;
+      }
       const toolMessage = {
         role: 'tool',
         tool_call_id: call?.id ?? null,
@@ -294,13 +342,11 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       finalSpeech = speech;
       break;
     }
-    historyBytes += Buffer.byteLength(JSON.stringify(round));
-    if (historyBytes >= (options.agentHistoryBytes ?? 32 * 1024 * 1024)) {
-      stopReason = 'history-budget';
+    if (stopReason) {
       break;
     }
     // Keep planning until the task is done; continuationNudge fits each target.
-    if (Date.now() - startedAt >= timeBudgetMs) {
+    if (Date.now() >= deadline) {
       stopReason = 'time-budget';
       break;
     }

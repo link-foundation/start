@@ -21,6 +21,7 @@ import {
 import {
   agentConfig,
   cleanup,
+  jsonResponse,
   plainConfig,
   posix,
   stopResponse,
@@ -454,6 +455,93 @@ describe('natural-language-mode runAgentTarget', () => {
     cleanup(tmp);
   });
 
+  it('checks history before executing more tools in the same response', async () => {
+    const tmp = tempDir();
+    try {
+      const read = await toolCallResponse('read', 'read_file', {
+        path: 'absent.txt',
+      }).json();
+      const write = await toolCallResponse('write', 'write_file', {
+        path: 'later.txt',
+        content: 'unwanted',
+      }).json();
+      read.choices[0].message.tool_calls.push(
+        write.choices[0].message.tool_calls[0]
+      );
+      globalThis.fetch = async () => jsonResponse(read);
+      const agent = await runAgentTarget(
+        'http://example.test',
+        'qwen',
+        'test batch',
+        {
+          cwd: tmp,
+          agentHistoryBytes: 1,
+          maxRounds: 1,
+        }
+      );
+      expect(agent.stopReason).toBe('history-budget');
+      expect(fs.existsSync(path.join(tmp, 'later.txt'))).toBe(false);
+      expect(agent.executed.map((entry) => entry.name)).toEqual(['read_file']);
+    } finally {
+      cleanup(tmp);
+    }
+  });
+
+  it('does not begin a tool after the response consumed the remaining time', async () => {
+    const tmp = tempDir();
+    const realNow = Date.now;
+    let now = 1000;
+    Date.now = () => now;
+    try {
+      globalThis.fetch = async () => {
+        now += 100;
+        return toolCallResponse('write', 'write_file', {
+          path: 'late.txt',
+          content: 'unwanted',
+        });
+      };
+      const agent = await runAgentTarget(
+        'http://example.test',
+        'qwen',
+        'test budget',
+        {
+          cwd: tmp,
+          timeBudgetMs: 50,
+          maxRounds: 1,
+        }
+      );
+      expect(agent.stopReason).toBe('time-budget');
+      expect(fs.existsSync(path.join(tmp, 'late.txt'))).toBe(false);
+      expect(agent.executed).toEqual([]);
+    } finally {
+      Date.now = realNow;
+      cleanup(tmp);
+    }
+  });
+
+  it('rejects a malformed final response after a successful tool', async () => {
+    const tmp = tempDir();
+    try {
+      fs.writeFileSync(path.join(tmp, 'readme'), 'test');
+      let calls = 0;
+      globalThis.fetch = async () =>
+        ++calls === 1
+          ? toolCallResponse('read', 'read_file', { path: 'readme' })
+          : new Response('invalid');
+      const agent = await runAgentTarget(
+        'http://example.test',
+        'qwen',
+        'read',
+        { cwd: tmp, maxRounds: 2 }
+      );
+      expect(agent.progress.okCalls).toBe(1);
+      expect(agent.settled).toBe(false);
+      expect(agent.receipt.error).toContain('assistant response');
+    } finally {
+      cleanup(tmp);
+    }
+  });
+
   it('retains the complete last round when reaching the history byte budget', async () => {
     const tmp = tempDir();
     globalThis.fetch = async () =>
@@ -477,23 +565,16 @@ describe('natural-language-mode runAgentTarget', () => {
 
   it('stops at the time budget when the target never stops planning', async () => {
     const tmp = tempDir();
+    // Each simulated response consumes one second regardless of how often
+    // the implementation checks the deadline.
     let calls = 0;
+    const realNow = Date.now;
+    Date.now = () => 1_000_000 + calls * 1000;
     globalThis.fetch = async () => {
       calls += 1;
       return toolCallResponse(`call-${calls}`, 'read_file', {
         path: 'absent.txt',
       });
-    };
-    // Advance a fake clock by one second on every read so the per-agent time
-    // budget is reached after a predictable number of rounds: one read at loop
-    // start plus one per round. With a 5s budget the loop stops after 5 rounds.
-    const STEP_MS = 1000;
-    const BASE_MS = 1_000_000;
-    let elapsed = 0;
-    const realNow = Date.now;
-    Date.now = () => {
-      elapsed += STEP_MS;
-      return BASE_MS + elapsed;
     };
     try {
       const agent = await runAgentTarget(

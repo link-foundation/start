@@ -558,11 +558,17 @@ function nativeProtocol(commander, protocol = 'auto') {
 function completedTools(body) {
   const results = JSON.parse(body).tool_results ?? [];
   const byId = new Map();
-  for (const { tool_call_id: id, status, output } of results) {
+  for (const result of Array.isArray(results) ? results : []) {
+    const { tool_call_id: id, status, output } = result ?? {};
+    if (typeof id !== 'string' || !id) {
+      continue;
+    }
     byId.set(id, {
       ok: status === 'completed',
       output:
-        typeof output === 'string' ? output : JSON.stringify(output ?? status),
+        typeof output === 'string'
+          ? output
+          : JSON.stringify(output ?? status ?? null),
     });
   }
   return (id) =>

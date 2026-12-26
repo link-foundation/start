@@ -74,10 +74,12 @@ native commander's environment. Set prompt overrides with
 `START_NL_FORMAL_AI_EXECUTING_SYSTEM_PROMPT` or the corresponding
 `QWEN` and `SUMMARIZING` variants.
 
-The launcher looks for `agentCommander`, then `start-agent` on PATH, then
-the installed `agent-commander` package. In `auto` mode discovery uses the
-native OpenCode invocation and a private prompt file. Explicit wrapper
-paths default to a JSON request on stdin with `--model` and `--json`.
+The launcher looks for `agentCommander`, the optional
+`~/.config/start-command/start-agent-bun` wrapper, `start-agent` on PATH,
+then the installed `agent-commander` package. In `auto` mode the PATH and
+package entries use the native OpenCode invocation and a private prompt
+file. Explicit paths and the optional wrapper default to a JSON request
+on stdin with `--model` and `--json`.
 Set `agentCommanderProtocol native` when pointing directly at the native
 executable. Completed native tool calls are recorded once. If the launcher
 is missing or cannot start, the configured HTTP endpoint can take over.
@@ -100,6 +102,10 @@ the uppercase name with underscores, for example `START_NL_AGENT_CLEANUP=0`.
 | `summarize` | False. Enable a Formal AI and Qwen summary chain over a bounded transcript tail or run record. Keep the complete transcript on disk |
 | `summaryInputBudget`, `summaryParts` | 12000 and 2. Larger inputs split recursively with up to 64 pieces per step. A reduction that cannot shrink stops with a diagnostic |
 | `summaryFormat`, `summarySpine` | `plain` and false. Select `markdown` or enable timeline markers |
+
+Each request and shell tool gets at most the remaining agent time. The
+launcher records each completed tool and checks the history budget before
+starting another, including within one response.
 
 The final agent determines success. A direct agent must settle and complete
 at least one tool call successfully. A delegated answer can succeed when
