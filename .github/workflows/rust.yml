@@ -34,7 +34,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: '0'
   CARGO_BUILD_JOBS: '2'
-  START_SHADOW_MODE: '0'
+  START_NL_MODE: '0'
   # Harden Cargo registry access against transient sparse-index/download
   # failures like the HTTP/2 framing error in run 28246415639.
   CARGO_NET_RETRY: '10'
