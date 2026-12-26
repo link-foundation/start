@@ -94,6 +94,17 @@
         "expectedRoot": ".start-nl"
       },
       {
+        "name": "mixed-case target and padded grant keys replace the workspace default",
+        "config": "natural-language:\n  enabled true\n  targets formal-ai\n  formalAiBaseUrl \"@BASE@/formal-ai\"\n  targetEnv:\n    FORMAL-AI:\n      \" ACCESS \" \"read only\"\n      \" \" \"ignored\"\n",
+        "expectedTargets": [
+          "formal-ai"
+        ],
+        "expectedRoot": ".start-nl",
+        "grant": {
+          "ACCESS": "read only"
+        }
+      },
+      {
         "name": "per-target environment overrides the built-in grant",
         "config": "natural-language:\n  enabled true\n  targets formal-ai\n  formalAiBaseUrl \"@BASE@/formal-ai\"\n  targetEnv:\n    formal-ai:\n      ACCESS \"read only\"\n",
         "expectedTargets": [

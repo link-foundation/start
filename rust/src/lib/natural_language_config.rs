@@ -223,12 +223,22 @@ impl NaturalLanguageConfig {
     /// the shipped default grants; unknown targets get an empty environment.
     pub(crate) fn target_env_for(&self, target: &str) -> Vec<(String, String)> {
         if let Value::Object(map) = &self.target_env_declared {
-            if let Some(entry) = map.get(target) {
+            if let Some((_, entry)) = map
+                .iter()
+                .rev()
+                .find(|(name, _)| name.trim().eq_ignore_ascii_case(target))
+            {
                 return match entry {
                     Value::Object(entries) => entries
                         .iter()
                         .filter_map(|(key, value)| {
-                            value.as_str().map(|value| (key.clone(), value.to_owned()))
+                            let key = key.trim();
+                            if key.is_empty() {
+                                return None;
+                            }
+                            value
+                                .as_str()
+                                .map(|value| (key.to_owned(), value.to_owned()))
                         })
                         .collect(),
                     _ => Vec::new(),
