@@ -1,0 +1,42 @@
+bun test v1.4.5 (a7733435c)
+
+js/test/isolation-log-utils.js:
+(pass) isolation-log-utils > reports an invalid log directory to stderr and returns false [2.26ms]
+(pass) isolation-log-utils > getTimestamp > should return a non-empty string [0.16ms]
+(pass) isolation-log-utils > getTimestamp > should return a timestamp without T or Z (ISO-like but space-separated) [0.02ms]
+(pass) isolation-log-utils > getTimestamp > should contain date-like content (numbers and dashes) [0.04ms]
+(pass) isolation-log-utils > getTimestamp > should return different values on successive calls (or same within same ms) [0.01ms]
+(pass) isolation-log-utils > generateLogFilename > should return a string ending with .log [0.17ms]
+(pass) isolation-log-utils > generateLogFilename > should include the environment name in the filename [0.03ms]
+(pass) isolation-log-utils > generateLogFilename > should start with "start-command-" [0.01ms]
+(pass) isolation-log-utils > generateLogFilename > should generate unique filenames on successive calls [0.02ms]
+(pass) isolation-log-utils > generateLogFilename > does not use Math.random for session names or log filenames [0.11ms]
+(pass) isolation-log-utils > generateLogFilename > should handle different environment names [0.04ms]
+(pass) isolation-log-utils > createLogHeader > should return a non-empty string [0.07ms]
+(pass) isolation-log-utils > createLogHeader > should include the command in the header [0.01ms]
+(pass) isolation-log-utils > createLogHeader > should include the environment in the header
+(pass) isolation-log-utils > createLogHeader > should include the session name in the header
+(pass) isolation-log-utils > createLogHeader > should include the mode in the header
+(pass) isolation-log-utils > createLogHeader > should include image field when provided [0.02ms]
+(pass) isolation-log-utils > createLogHeader > should include user field when provided
+(pass) isolation-log-utils > createLogHeader > should NOT include Image line when image is not provided
+(pass) isolation-log-utils > createLogHeader > should contain separator line
+(pass) isolation-log-utils > createLogFooter > should return a non-empty string [0.02ms]
+(pass) isolation-log-utils > createLogFooter > should include the exit code [0.01ms]
+(pass) isolation-log-utils > createLogFooter > should include exit code 0
+(pass) isolation-log-utils > createLogFooter > should include the end time
+(pass) isolation-log-utils > createLogFooter > should contain separator line
+(pass) isolation-log-utils > getLogDir > should return a string [0.03ms]
+(pass) isolation-log-utils > getLogDir > should return a non-empty path
+(pass) isolation-log-utils > getLogDir > should use START_LOG_DIR env var when set [0.03ms]
+(pass) isolation-log-utils > getLogDir > should fall back to /tmp/start-command/logs when START_LOG_DIR is not set [0.02ms]
+(pass) isolation-log-utils > createLogPath > should return a string ending with .log [0.03ms]
+(pass) isolation-log-utils > createLogPath > should return an absolute path [0.01ms]
+(pass) isolation-log-utils > createLogPath > should include the environment name [0.20ms]
+(pass) isolation-log-utils > createLogPath > should be under the log directory [0.15ms]
+(pass) isolation-log-utils > createLogPath > should create stable isolation log path when execution id is provided [0.06ms]
+(pass) isolation-log-utils > createLogPath > should create stable direct log path without duplicated environment segment [0.02ms]
+
+ 35 pass
+ 0 fail
+Ran 35 tests across 1 file. [53.00ms]

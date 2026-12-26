@@ -545,7 +545,7 @@ pub fn resume_execution_with_resources<R: CommandRunner, H: ResumeHooks>(
             record.exit_code = Some(-1);
             record.end_time = Some(Utc::now().to_rfc3339());
             record.options.insert("launchPending".into(), json!(false));
-            let _ = store.save(&record);
+            store.save_stopped_launch(&record);
         }
         return ExecutionResumeResult {
             success: false,

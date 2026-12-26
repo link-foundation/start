@@ -59,8 +59,8 @@ jobs:
   # docs/case-studies/issue-118/comparison-with-templates.md.
   syntax-check:
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-syntax-check
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-syntax-check
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     name: JavaScript Syntax Pre-Check
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -90,8 +90,8 @@ jobs:
   # === DETECT CHANGES ===
   detect-changes:
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-detect-changes
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-detect-changes
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     name: Detect Changes
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -118,16 +118,16 @@ jobs:
         id: changes
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bun scripts/detect-code-changes.mjs
 
   # === VERSION CHANGE CHECK ===
   # Prohibit manual version changes in package.json - versions should only be changed by CI/CD
   version-check:
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-version-check
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-version-check
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     name: Check for Manual Version Changes
     runs-on: ubuntu-26.04
     timeout-minutes: 5
@@ -150,7 +150,8 @@ jobs:
           fi
 
           # Get the diff for package.json
-          VERSION_DIFF=$(git diff "origin/$GITHUB_BASE_REF...HEAD" -- js/package.json | grep -E '^\+.*"version"' || true)
+          MANIFEST_DIFF=$(git diff "origin/$GITHUB_BASE_REF...HEAD" -- js/package.json)
+          VERSION_DIFF=$(printf '%s\n' "$MANIFEST_DIFF" | grep -E '^\+.*"version"' || true)
 
           if [ -n "$VERSION_DIFF" ]; then
             echo "::error::Manual version change detected in js/package.json"
@@ -172,8 +173,8 @@ jobs:
   # === CHANGESET CHECK ===
   changeset-check:
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-changeset-check
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-changeset-check
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     name: Check for Changesets
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -213,8 +214,8 @@ jobs:
   # === LINT AND FORMAT CHECK ===
   lint:
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-lint
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-lint
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     name: Lint and Format Check
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -259,8 +260,8 @@ jobs:
   # === TEST ===
   test:
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-test-${{ matrix.os }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-test-${{ matrix.os }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     name: Test (Bun on ${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -300,6 +301,8 @@ jobs:
         with:
           environment-name: terminals
           create-args: -c conda-forge screen tmux
+          condarc: |
+            skip_run_link_scripts: true
           init-shell: none
 
       - name: Verify the Intel terminal binaries
@@ -510,8 +513,8 @@ jobs:
   # Fail if JavaScript test coverage drops below the configured threshold
   coverage:
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-coverage
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-coverage
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     name: Code Coverage (JavaScript)
     runs-on: ubuntu-26.04
     timeout-minutes: 20
@@ -868,8 +871,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-dependency-freshness
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-dependency-freshness
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -900,8 +903,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     concurrency:
-      group: check-js-parity-${{ github.ref }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-js-parity-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -933,8 +936,8 @@ jobs:
     if: github.event_name == 'pull_request'
     uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository] -- Use the same commit as the JavaScript suite.
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-security
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-security
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     permissions:
       actions: read
       contents: read
@@ -980,6 +983,7 @@ jobs:
           bun scripts/check-stage-status.mjs
           --required syntax-check,lint,test,coverage,parity
           --required-on-pr detect-changes,version-check,dependency-freshness,security
+          --required-on-main detect-changes,dependency-freshness
           --required-on-js-change changeset-check
           --release 'release:syntax-check,lint,test,coverage,parity'
 
@@ -1003,7 +1007,7 @@ jobs:
     # secrets only when the caller inherits secrets (#211).
     secrets: inherit # zizmor: ignore[secrets-inherit] -- environment secrets reach the called release-main jobs only through inherit.
     concurrency:
-      group: check-rust-stage-${{ github.ref }}
+      group: check-rust-stage-${{ github.run_id }}
       cancel-in-progress: false
     with: &rust-with
       release_mode: ${{ inputs.release_mode || 'instant' }}
@@ -1018,6 +1022,6 @@ jobs:
     permissions: *rust-permissions
     secrets: inherit # zizmor: ignore[secrets-inherit] -- See rust-stage above.
     concurrency:
-      group: check-rust-main-${{ github.ref }}
+      group: check-rust-main-${{ github.run_id }}
       cancel-in-progress: false
     with: *rust-with

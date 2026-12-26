@@ -7,8 +7,11 @@
 import { describe, it, spyOn } from 'bun:test';
 import assert from 'node:assert';
 import path from 'node:path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { generateSessionName } from '../src/lib/args-parser.js';
 import {
+  writeLogFile,
   getTimestamp,
   generateLogFilename,
   createLogHeader,
@@ -19,6 +22,26 @@ import {
 } from '../src/lib/isolation-log-utils.js';
 
 describe('isolation-log-utils', () => {
+  it('reports an invalid log directory to stderr and returns false', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'start-log-'));
+    const warning = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const file = path.join(dir, 'file');
+      writeFileSync(file, 'not a directory');
+      assert.equal(
+        writeLogFile(path.join(file, 'nested', 'test.log'), 'content'),
+        false
+      );
+      assert.match(
+        warning.mock.calls[0][0],
+        /Warning: Could not save log file/
+      );
+    } finally {
+      warning.mockRestore();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   describe('getTimestamp', () => {
     it('should return a non-empty string', () => {
       const ts = getTimestamp();

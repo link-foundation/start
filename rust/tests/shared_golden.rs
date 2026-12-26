@@ -72,6 +72,8 @@ fn attempt_status_output_matches_shared_goldens() {
         let record = ExecutionRecord::from_json(&fixture["record"]).unwrap();
         let output = start_command::enrich_detached_status(&record);
         let json: Value = serde_json::from_str(&format_record(&output, "json").unwrap()).unwrap();
+        assert_eq!(json["options"]["exitEvidence"], fixture["exitEvidence"]);
+        assert_eq!(json["exitReason"], fixture["exitReason"]);
         assert_eq!(
             json["attemptHistory"], fixture["attemptHistory"],
             "{}",

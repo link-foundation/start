@@ -250,7 +250,7 @@ fn read_only_checks_protect_main_and_the_gated_rust_stage() {
                 continue;
             };
             assert!(
-                group.starts_with("check-"),
+                group.starts_with("check-") && group.contains("github.run_id"),
                 "{name}: check \"{}\" must use a check-* group, got {group}",
                 job.name
             );
@@ -261,7 +261,7 @@ fn read_only_checks_protect_main_and_the_gated_rust_stage() {
                     {
                         "false"
                     } else {
-                        "${{ github.ref != 'refs/heads/main' }}"
+                        "${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}"
                     }
                 ),
                 "{name}: checks must preserve main and the gated Rust stage: {}",
@@ -423,13 +423,11 @@ fn security_workflow_scans_code_dependencies_and_secrets() {
         .into_iter()
         .find(|job| job.name == "dependency-review")
         .expect("security.yml has no dependency-review job");
-    assert_eq!(
-        job_key(&dependency_review.body, "if").as_deref(),
-        Some(
-            "github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"
-        )
-    );
-    assert!(dependency_review.body.contains("Enable Dependency graph"));
+    assert!(job_key(&dependency_review.body, "if").is_none());
+    let body = &dependency_review.body;
+    assert!(body.contains("bun scripts/check-dependency-graph.mjs"));
+    assert!(body.contains("steps.graph.outputs.enabled == 'true'"));
+    assert!(security.contains("--required npm-audit,codeql,secrets-scan,dependency-review"));
     assert!(security.contains("secretlint"), "no secret scanning");
     for language in ["javascript-typescript", "actions"] {
         assert!(
@@ -677,6 +675,8 @@ fn lints_the_repository_level_scripts_directory() {
 
 #[test]
 fn scopes_codeql_to_this_projects_own_code() {
+    assert!(read_workflow("rust.yml").contains("languages: rust\n          build-mode: none"));
+    assert!(read_workflow("js.yml").contains("skip_run_link_scripts: true"));
     // Without this, CodeQL extracts the third-party bundles archived under
     // dev/log/ as evidence and fails pull requests on other projects'
     // findings (issue #168: js/redos in the vendored use-m snapshot).

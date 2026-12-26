@@ -72,10 +72,14 @@ describe('shared JavaScript and Rust golden contracts', () => {
 
   for (const fixture of fixtures['attempt-status-output']) {
     it(`attempt diagnostics: ${fixture.name}`, () => {
-      const record = ExecutionRecord.fromObject(fixture.record);
+      const record = ExecutionRecord.fromObject(
+        structuredClone(fixture.record)
+      );
       const output = JSON.parse(
         formatRecord(enrichDetachedStatus(record), 'json')
       );
+      assert.deepEqual(output.options.exitEvidence, fixture.exitEvidence);
+      assert.equal(output.exitReason, fixture.exitReason);
       assert.deepEqual(output.attemptHistory, fixture.attemptHistory);
       assert.deepEqual(record.toObject(), fixture.record);
     });

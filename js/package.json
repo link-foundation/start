@@ -1,6 +1,6 @@
 {
   "name": "start-command",
-  "version": "1.0.2",
+  "version": "1.0.4",
   "description": "Gamification of coding, execute any command with ability to auto-report issues on GitHub",
   "type": "module",
   "main": "src/bin/cli.js",
@@ -58,7 +58,7 @@
     "eslint-plugin-prettier": "^5.5.7",
     "husky": "^9.1.7",
     "istanbul-lib-instrument": "^6.0.3",
-    "lint-staged": "^17.7.0",
+    "lint-staged": "^17.7.1",
     "prettier": "^3.10.3"
   },
   "lint-staged": {
@@ -75,7 +75,7 @@
   "dependencies": {
     "@link-foundation/sensitive-data-sanitizer": "^2.3.2",
     "@xterm/headless": "^6.0.0",
-    "command-stream": "^4.0.1",
+    "command-stream": "^4.0.2",
     "links-notation": "^0.34.0",
     "lino-objects-codec": "^1.3.2"
   },

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -26,14 +26,30 @@ export function installGlobalPackage(directory) {
     ...process.env,
     HOME: directory,
     USERPROFILE: directory,
+    PATH: [binDir, process.env.PATH].join(path.delimiter),
     BUN_INSTALL: bunDir,
     BUN_INSTALL_BIN: binDir,
     BUN_INSTALL_CACHE_DIR: path.join(bunDir, 'cache'),
     BUN_INSTALL_GLOBAL_DIR: path.join(bunDir, 'install', 'global'),
     BUN_INSTALL_GLOBAL_STORE: '0',
   };
-  const run = (args) =>
-    execFileSync(process.execPath, args, { cwd: directory, env });
+  const run = (args) => {
+    const result = spawnSync(process.execPath, args, {
+      cwd: directory,
+      env,
+      encoding: 'utf8',
+    });
+    if (result.error) {
+      throw result.error;
+    }
+    if (
+      result.status !== 0 ||
+      result.stderr.includes('add the global bin folder')
+    ) {
+      throw new Error(`Bun fixture setup failed: ${result.stderr}`);
+    }
+    process.stderr.write(result.stderr);
+  };
   run([
     'pm',
     'pack',

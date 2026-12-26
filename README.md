@@ -307,6 +307,13 @@ A record whose execution was lost rather than observed ending — a host reboot,
 a killed supervisor — keeps `endTime` empty and carries `staleDetectedAt`
 instead, because the moment cleanup ran is not the moment the command stopped.
 
+Without a target, `--cleanup-dry-run` and `--cleanup` check detached Docker
+tasks by session name or container ID before applying the launcher PID and age
+checks. Only exited, dead or removed containers qualify. Running and paused
+tasks stay active, as do records with no container identifier or an unavailable
+Docker daemon. Cleanup checks the same attempt and container again before
+marking the record stale.
+
 Whenever a Docker container is kept for investigation, the log ends with the
 facts `docker inspect` still had while the container existed:
 
@@ -379,11 +386,13 @@ count stays unknown. See the [kernel memory interface documentation](https://doc
 `--status` stores the raw counters as `cgroupMemory`
 (`limitBytes`, `peakBytes`, `oomEvents`, `oomKills`) and shows them as
 `Cgroup Memory:     peak 255.9 MiB of 256.0 MiB limit, oom 0, oom_kill 3 (...)`.
-Historical `oomKills` and Docker's sticky flag do not explain a later SIGKILL.
-Only a recent sampled counter delta near the main command's finish, together
-with the OOM flag and an appropriate main-process exit, produces a cgroup OOM
-verdict. An attributed Docker service restart takes precedence. Otherwise the
-reason is `signal (SIGKILL; cause unknown)`; raw flags/counters remain available.
+The watcher looks for a recent counter increase or Docker OOM event near
+the main command's exit. If it missed the final increase, `--status` and
+`--list` can recover `exitEvidence.mainOom` for a finished attempt with
+exit 137, `oomKilled: true` and a positive `oomKills` count. When both peak
+and limit are known and positive, the peak must reach the limit. A recorded
+stop request or Docker daemon restart prevents this inference. Each attempt
+uses its own counters and log range. Listing leaves the stored evidence intact.
 
 Both attached and detached Docker runs sample cgroup v2. The sampler first
 looks for an ID-attributed local cgroup, then uses `docker exec ... sh` through

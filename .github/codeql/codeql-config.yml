@@ -14,3 +14,7 @@ name: 'start CodeQL config'
 
 paths-ignore:
   - dev/log
+  # Standalone historical copies without Cargo manifests (issue #297).
+  - docs/case-studies/issue-122/templates/rust-create-github-release.rs
+  - docs/case-studies/issue-122/templates/rust-publish-crate.rs
+  - docs/case-studies/issue-160/data/pre-fix-rust-d959632.rs

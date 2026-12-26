@@ -30,6 +30,13 @@ import {
   isClinkInstalled,
   parseLinkedRecords,
 } from './execution-store-links.js';
+import {
+  overlay,
+  retire,
+  mirror,
+  sameAttempt,
+  mergeLaunch,
+} from './store-observations.js';
 import { atomicWrite } from './atomic-write.js';
 import { decodeStoreContent } from './store-decode-cache.js';
 import { LockManager } from './store-lock.js';
@@ -37,7 +44,7 @@ import * as codec from 'lino-objects-codec';
 import { envNames } from './docker-runtime-args.js';
 import { hasActiveLaunch } from './launch-owner.js';
 import { findRecord } from './execution-identity.js';
-import { isConfirmedPaused } from './execution-pause.js';
+import { allowsStaleCleanup } from './execution-pause.js';
 
 // Synchronous wrapper using Bun's native ESM support
 function encodeSync(data) {
@@ -328,7 +335,9 @@ class ExecutionStore {
         return [];
       }
 
-      return data.map((obj) => ExecutionRecord.fromObject(obj));
+      const records = data.map((obj) => ExecutionRecord.fromObject(obj));
+      overlay(this, records);
+      return records;
     } catch (err) {
       this.log(`Error reading lino records: ${err.message}`);
       return [];
@@ -340,9 +349,11 @@ class ExecutionStore {
    * @param {ExecutionRecord[]} records
    */
   writeLinoRecords(records) {
+    const files = overlay(this, records);
     const data = records.map((r) => r.toObject());
     const content = encodeSync(data);
     atomicWrite(this.linoDbPath, content);
+    retire(this, files);
     this.log(`Wrote ${records.length} records to lino file`);
   }
 
@@ -482,26 +493,28 @@ class ExecutionStore {
     return result.success;
   }
 
-  /**
-   * Save an execution record (creates or updates)
-   * @param {ExecutionRecord} record
-   * @returns {boolean}
-   */
-  save(record, previous = null) {
+  // A stopped launch gets one lock attempt before falling back to the journal.
+  save(record, previous = null, stopped = false) {
     const lock = new LockManager(this.lockFilePath);
 
-    if (!lock.acquire()) {
+    if (!lock.acquire(stopped ? 1 : undefined)) {
       throw new Error('Failed to acquire lock for database write');
     }
 
     try {
-      // Read existing records
       const records = this.readLinoRecords();
 
-      // Find existing record index
       const existingIndex = records.findIndex((r) => r.uuid === record.uuid);
+      const current = records[existingIndex];
+      if (
+        stopped &&
+        (!current ||
+          !sameAttempt(current, record) ||
+          current.status !== 'executing')
+      ) {
+        return false;
+      }
       if (previous) {
-        const current = records[existingIndex];
         if (
           !current ||
           hasActiveLaunch(current) ||
@@ -512,21 +525,21 @@ class ExecutionStore {
       }
 
       if (existingIndex >= 0) {
-        // Update existing record
-        records[existingIndex] = record;
+        records[existingIndex] = mergeLaunch(current, record);
       } else {
-        // Add new record
         records.push(record);
       }
 
-      // Write to lino file
       this.writeLinoRecords(records);
 
-      // Also write to links database if available
-      if (this.useLinks) {
-        this.writeLinksRecord(record, { isNew: existingIndex < 0 });
-      }
-
+      mirror(
+        this,
+        lock,
+        [record.uuid],
+        stopped ||
+          (record.status === 'executing' &&
+            record.options.launchPending !== undefined)
+      );
       return true;
     } finally {
       lock.release();
@@ -551,9 +564,7 @@ class ExecutionStore {
       }
       current.attempt = { ...current.attempt, ...fields };
       this.writeLinoRecords(records);
-      if (this.useLinks) {
-        this.writeLinksRecord(current);
-      }
+      mirror(this, lock, [current.uuid]);
       return current;
     } finally {
       lock.release();
@@ -588,9 +599,7 @@ class ExecutionStore {
       current.containerState = 'removed';
       current.containerRemovedObservedAt = observedAt;
       this.writeLinoRecords(records);
-      if (this.useLinks) {
-        this.writeLinksRecord(current);
-      }
+      mirror(this, lock, [current.uuid]);
       return current;
     } finally {
       lock.release();
@@ -679,8 +688,7 @@ class ExecutionStore {
     const staleRecords = [];
 
     for (const record of executingRecords) {
-      if (hasActiveLaunch(record) || isConfirmedPaused(record)) {
-        // A paused container is alive, just frozen (issue #263).
+      if (hasActiveLaunch(record) || !allowsStaleCleanup(record)) {
         continue;
       }
       let isStale = false;
@@ -739,8 +747,11 @@ class ExecutionStore {
             current.pid !== stale.pid ||
             current.startTime !== stale.startTime ||
             current.attempt?.number !== stale.attempt?.number ||
+            current.options?.sessionName !== stale.options?.sessionName ||
+            current.options?.containerId !== stale.options?.containerId ||
+            current.options?.resumeCount !== stale.options?.resumeCount ||
             hasActiveLaunch(current) ||
-            isConfirmedPaused(current)
+            !allowsStaleCleanup(current)
           ) {
             continue;
           }
@@ -757,14 +768,15 @@ class ExecutionStore {
           this.writeLinoRecords(currentRecords);
         }
         result.cleaned = updated.length;
-        if (this.useLinks) {
-          for (const record of updated) {
-            if (!this.writeLinksRecord(record)) {
-              result.errors.push(
-                `Failed to update linked record ${record.uuid}`
-              );
-            }
-          }
+        if (
+          updated.length &&
+          !mirror(
+            this,
+            lock,
+            updated.map((r) => r.uuid)
+          )
+        ) {
+          result.errors.push('Failed to update linked records');
         }
         this.log(`Cleaned up ${result.cleaned} stale records`);
       } catch (err) {
@@ -801,10 +813,7 @@ class ExecutionStore {
 
       this.writeLinoRecords(filteredRecords);
 
-      // Also delete from links database
-      if (this.useLinks) {
-        this.deleteLinksRecord(uuid);
-      }
+      mirror(this, lock, [uuid]);
 
       return true;
     } finally {
@@ -825,9 +834,23 @@ class ExecutionStore {
     try {
       this.writeLinoRecords([]);
 
-      // Clear links database by removing the file
-      if (this.useLinks && fs.existsSync(this.linksDbPath)) {
-        fs.unlinkSync(this.linksDbPath);
+      lock.release();
+      if (!this.useLinks) {
+        return;
+      }
+      const links = new LockManager(`${this.linksDbPath}.lock`);
+      if (!links.acquire()) {
+        throw Error('Failed to acquire links lock');
+      }
+      try {
+        if (this.useLinks && fs.existsSync(this.linksDbPath)) {
+          fs.unlinkSync(this.linksDbPath);
+          for (const record of this.readLinoRecords()) {
+            this.writeLinksRecord(record);
+          }
+        }
+      } finally {
+        links.release();
       }
     } finally {
       lock.release();
@@ -850,7 +873,8 @@ class ExecutionStore {
       result.errors.push('clink not installed - links database not available');
       return result;
     }
-    const lock = new LockManager(this.lockFilePath);
+    mirror(this, null, []);
+    const lock = new LockManager(`${this.linksDbPath}.lock`);
     if (!lock.acquire()) {
       result.errors.push('Failed to acquire lock for links verification');
       result.consistent = false;
@@ -901,7 +925,7 @@ class ExecutionStore {
       return { synced: 0, errors: ['clink not installed'] };
     }
 
-    const lock = new LockManager(this.lockFilePath);
+    const lock = new LockManager(`${this.linksDbPath}.lock`);
     if (!lock.acquire()) {
       throw new Error('Failed to acquire lock for sync operation');
     }

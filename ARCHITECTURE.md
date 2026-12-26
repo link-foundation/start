@@ -456,3 +456,9 @@ This enables:
 - Easy addition of new backends
 - Consistent error handling
 - Unified logging format
+
+## Execution store contention
+
+The JavaScript and Rust stores share the application folder. A status or list query publishes at most one atomic JSON batch under `observations/` for newly observed removals, pause transitions and confirmed Docker exits of pending launches. Store reads apply these changes immediately. Each change identifies the execution and attempt. A newer pause transition or a completed watcher takes precedence. The next database writer folds the batches into `executions.lino` and retires only the files it read, after the atomic replacement succeeds. Back up the folder together. A reader of the raw lino file alone can miss pending changes.
+
+Writers release `executions.lock` before updating the optional clink mirror. Under `executions.links.lock` they read current records again. Launches skip unrelated queued mirror updates, which a later ordinary write or consistency check drains. A launch retries a database lock timeout once before failing closed. After a successful stop, a busy lock causes the terminal update to use the same durable queue. Disk failures can prevent both writes. Set `START_DEBUG=1` to trace lock acquisition and timeouts.

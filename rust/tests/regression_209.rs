@@ -135,7 +135,21 @@ fn finalization_preserves_docker_event_when_the_log_is_removed() {
         "exitEvidence".into(),
         json!({"mainOom": false, "daemonRestart": false}),
     );
+    legacy.cgroup_memory = None;
     assert_eq!(enrich_detached_status(&legacy).memory_exhausted, None);
+    legacy.cgroup_memory = current.cgroup_memory;
+    assert_eq!(enrich_detached_status(&legacy).memory_exhausted, Some(true));
+    std::fs::write(&record.log_path, exit_evidence::DAEMON_RESTART_API).unwrap();
+    let restarted = enrich_detached_status(&legacy);
+    assert_eq!(restarted.memory_exhausted, None);
+    assert_eq!(
+        restarted.exit_reason.as_deref(),
+        Some("killed (docker daemon restart)")
+    );
+    assert_eq!(
+        restarted.options["exitEvidence"],
+        json!({"mainOom": false, "daemonRestart": true, "daemonRestartSource": "api"})
+    );
     std::fs::remove_file(&record.log_path).unwrap();
     assert_eq!(
         enrich_detached_status(&current).memory_exhausted,

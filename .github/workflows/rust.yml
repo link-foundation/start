@@ -56,7 +56,7 @@ jobs:
   # resolutions before the slow lint / test matrix has to spin up.
   syntax-check:
     concurrency:
-      group: check-rust-${{ github.ref }}-syntax-check
+      group: check-rust-${{ github.run_id }}-syntax-check
       cancel-in-progress: false
     name: JavaScript Syntax Pre-Check
     runs-on: ubuntu-26.04
@@ -84,7 +84,7 @@ jobs:
   # === DETECT CHANGES ===
   detect-changes:
     concurrency:
-      group: check-rust-${{ github.ref }}-detect-changes
+      group: check-rust-${{ github.run_id }}-detect-changes
       cancel-in-progress: false
     name: Detect Changes
     runs-on: ubuntu-26.04
@@ -112,15 +112,15 @@ jobs:
         id: changes
         env:
           GITHUB_EVENT_NAME: ${{ github.event_name }}
-          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bun scripts/detect-code-changes.mjs
 
   # === VERSION CHANGE CHECK ===
   # Prohibit manual version changes in Cargo.toml - versions should only be changed by CI/CD
   version-check:
     concurrency:
-      group: check-rust-${{ github.ref }}-version-check
+      group: check-rust-${{ github.run_id }}-version-check
       cancel-in-progress: false
     name: Check for Manual Version Changes
     runs-on: ubuntu-26.04
@@ -137,7 +137,8 @@ jobs:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         run: |
           # Get the diff for Cargo.toml
-          VERSION_DIFF=$(git diff "origin/$GITHUB_BASE_REF...HEAD" -- rust/Cargo.toml | grep -E '^\+version\s*=' || true)
+          MANIFEST_DIFF=$(git diff "origin/$GITHUB_BASE_REF...HEAD" -- rust/Cargo.toml)
+          VERSION_DIFF=$(printf '%s\n' "$MANIFEST_DIFF" | grep -E '^\+version\s*=' || true)
 
           if [ -n "$VERSION_DIFF" ]; then
             echo "::error::Manual version change detected in rust/Cargo.toml"
@@ -159,7 +160,7 @@ jobs:
   # === CHANGELOG CHECK ===
   changelog:
     concurrency:
-      group: check-rust-${{ github.ref }}-changelog
+      group: check-rust-${{ github.run_id }}-changelog
       cancel-in-progress: false
     name: Changelog Fragment Check
     runs-on: ubuntu-26.04
@@ -177,14 +178,15 @@ jobs:
           GITHUB_BASE_REF: ${{ github.base_ref }}
         run: |
           # Get changed files in PR
-          CHANGED_FILES=$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")
+          CHANGED_FILES=$(git diff --no-renames --name-only "origin/$GITHUB_BASE_REF...HEAD")
 
           # Check if any Rust source files changed
           SOURCE_CHANGED=$(echo "$CHANGED_FILES" | grep -cE "^rust/(src/|tests/|Cargo\.toml)" || true)
 
           # Check if a changelog fragment was ADDED in this PR (not just existing)
           # We need to check the diff, not just the directory contents
-          FRAGMENT_ADDED=$(echo "$CHANGED_FILES" | grep -E "^rust/changelog\.d/.*\.md$" | grep -cv "README.md" || true)
+          FRAGMENTS=$(git diff --name-only --diff-filter=A "origin/$GITHUB_BASE_REF...HEAD" -- rust/changelog.d/)
+          FRAGMENT_ADDED=$(echo "$FRAGMENTS" | grep -E '^rust/changelog\.d/[^/]+\.md$' | grep -cv '/README\.md$' || true)
 
           echo "Source files changed: $SOURCE_CHANGED"
           echo "Changelog fragments added in PR: $FRAGMENT_ADDED"
@@ -205,7 +207,7 @@ jobs:
   # === LINT AND FORMAT CHECK ===
   lint:
     concurrency:
-      group: check-rust-${{ github.ref }}-lint
+      group: check-rust-${{ github.run_id }}-lint
       cancel-in-progress: false
     name: Lint and Format Check
     runs-on: ubuntu-26.04
@@ -271,7 +273,7 @@ jobs:
   # === TEST ===
   test:
     concurrency:
-      group: check-rust-${{ github.ref }}-test-${{ matrix.os }}
+      group: check-rust-${{ github.run_id }}-test-${{ matrix.os }}
       cancel-in-progress: false
     name: Test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -429,7 +431,7 @@ jobs:
   # Enforce feature evidence; test counts remain a secondary diagnostic.
   test-parity:
     concurrency:
-      group: check-rust-${{ github.ref }}-test-parity
+      group: check-rust-${{ github.run_id }}-test-parity
       cancel-in-progress: false
     name: Feature Parity and Test Count Signal
     runs-on: ubuntu-26.04
@@ -459,13 +461,13 @@ jobs:
   # Fail if Rust test coverage drops below the configured threshold
   coverage:
     concurrency:
-      group: check-rust-${{ github.ref }}-coverage
+      group: check-rust-${{ github.run_id }}-coverage
       cancel-in-progress: false
     name: Code Coverage (Rust, Linux only)
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     env:
-      TARPAULIN_VERSION: 0.38.1
+      TARPAULIN_VERSION: 0.39.0
     needs: [detect-changes, changelog]
     if: ${{ !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changelog.result == 'success' || needs.changelog.result == 'skipped') }}
     steps:
@@ -552,7 +554,7 @@ jobs:
   # Only build on push to main, not on PRs (tests already verify the code builds)
   build:
     concurrency:
-      group: check-rust-${{ github.ref }}-build
+      group: check-rust-${{ github.run_id }}-build
       cancel-in-progress: false
     name: Build Package
     runs-on: ubuntu-26.04
@@ -911,7 +913,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     concurrency:
-      group: check-rust-${{ github.ref }}-cargo-audit
+      group: check-rust-${{ github.run_id }}-cargo-audit
       cancel-in-progress: false
     permissions:
       contents: read
@@ -920,7 +922,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-audit@0.23.0
 
@@ -933,7 +935,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     concurrency:
-      group: check-rust-${{ github.ref }}-codeql-rust
+      group: check-rust-${{ github.run_id }}-codeql-rust
       cancel-in-progress: false
     permissions:
       actions: read
@@ -948,12 +950,10 @@ jobs:
         uses: github/codeql-action/init@v4
         with:
           languages: rust
+          build-mode: none
           # Keeps archived third-party evidence under dev/log/ out of the
           # analysis; see the file for why (issue #168).
           config-file: .github/codeql/codeql-config.yml
-
-      - name: Autobuild
-        uses: github/codeql-action/autobuild@v4
 
       - name: Analyze
         uses: github/codeql-action/analyze@v4
@@ -1009,4 +1009,11 @@ jobs:
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           IS_MAIN: ${{ github.ref == 'refs/heads/main' && github.event_name == 'push' }}
-        run: bun scripts/check-stage-status.mjs --required syntax-check,lint,test,test-parity,coverage,cargo-audit,rust-codeql --release 'auto-release:syntax-check,lint,test,test-parity,coverage,build,cargo-audit,rust-codeql'
+          IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+        run: >-
+          bun scripts/check-stage-status.mjs
+          --required syntax-check,lint,test,test-parity,coverage,cargo-audit,rust-codeql
+          --required-on-main detect-changes,build
+          --required-on-pr detect-changes,version-check
+          --required-on-rust-change changelog
+          --release 'auto-release:syntax-check,lint,test,test-parity,coverage,build,cargo-audit,rust-codeql'

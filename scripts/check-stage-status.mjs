@@ -5,11 +5,26 @@ const option = (name) => {
   const index = process.argv.indexOf(name);
   return index < 0 ? '' : process.argv[index + 1] || '';
 };
+const errors = [];
+const isMain = process.env.IS_MAIN === 'true';
 const requiredOptions = [option('--required')];
+if (isMain) {
+  requiredOptions.push(option('--required-on-main'));
+}
 if (process.env.IS_PULL_REQUEST === 'true') {
   requiredOptions.push(option('--required-on-pr'));
-  if (needs['detect-changes']?.outputs?.['any-js-code-changed'] === 'true') {
-    requiredOptions.push(option('--required-on-js-change'));
+  for (const language of ['js', 'rust']) {
+    const job = option(`--required-on-${language}-change`);
+    if (!job) {
+      continue;
+    }
+    const key = `any-${language}-code-changed`;
+    const changed = needs['detect-changes']?.outputs?.[key];
+    if (changed === 'true') {
+      requiredOptions.push(job);
+    } else if (changed !== 'false') {
+      errors.push(`invalid or missing ${key}`);
+    }
   }
 }
 const required = requiredOptions
@@ -24,8 +39,6 @@ const releases = option('--release')
     const [job, list = ''] = spec.split(':');
     return { job, needs: list.split(',').filter(Boolean) };
   });
-const isMain = process.env.IS_MAIN === 'true';
-const errors = [];
 for (const [name, job] of Object.entries(needs)) {
   if (!['success', 'skipped'].includes(job.result)) {
     errors.push(`${name}: ${job.result}`);
@@ -50,9 +63,9 @@ for (const { job, needs: names } of releases) {
   console.log(
     `${job}: ${actual}; expected to run: ${isMain && ready}; ${named.join(' ')}`
   );
-  if (isMain && ready && actual === 'skipped') {
+  if (isMain && ready && ['skipped', 'missing'].includes(actual)) {
     errors.push(
-      `${job} was skipped on a main push although all of its needs succeeded; nothing was released`
+      `${job} was ${actual} on a main push although all of its needs succeeded; nothing was released`
     );
   }
 }

@@ -26,11 +26,9 @@ import {
 import { FATAL_MARKER_TAIL_BYTES, readLogTail } from './isolation-log-utils.js';
 import { END_TIME_SOURCE, recordExitInput } from './detached-finalize.js';
 import { formatCgroupMemory } from './cgroup-memory.js';
-import { addLostWatcherEvidence } from './exit-evidence.js';
-import {
-  attachContainerRemoval,
-  persistContainerRemoval,
-} from './container-removal.js';
+import { addLostWatcherEvidence, fromLog } from './exit-evidence.js';
+import { queueObservations } from './store-observations.js';
+import { attachContainerRemoval } from './container-removal.js';
 import { withDockerInspectBatch } from './docker-inspect-batch.js';
 import * as pause from './execution-pause.js';
 import {
@@ -246,12 +244,25 @@ function applyEndTime(enriched, dockerState, footerFinishedAt) {
 }
 
 function probeDetachedSession(record, probe) {
-  if (hasActiveLaunch(record)) {
-    return null;
-  }
   const dockerState = isDetachedDockerRecord(record)
     ? readDockerState(record, probe)
     : null;
+  if (
+    record.options?.launchPending &&
+    (hasActiveLaunch(record) || dockerState)
+  ) {
+    // A created container or a previous attempt is not evidence of exit.
+    if (
+      !dockerState ||
+      dockerState.running ||
+      !(
+        dockerState.finishedAt ||
+        ['exited', 'dead'].includes(dockerState.status)
+      )
+    ) {
+      return null;
+    }
+  }
   const alive = isDetachedDockerRecord(record)
     ? dockerState === null
       ? null
@@ -349,6 +360,9 @@ function resolveSessionStatus(record, logTail, session) {
     // sentinel as a last resort when no real code can be obtained (issues #136,
     // #151).
     enriched.status = 'executed';
+    if (record.options?.launchPending && dockerState) {
+      enriched.options = { ...record.options, launchPending: false };
+    }
     if (enriched.exitCode === null || enriched.exitCode === undefined) {
       enriched.exitCode =
         backendExitCode(dockerState) ??
@@ -446,6 +460,43 @@ function attachMemoryExhaustion(record, logTail) {
   return enriched;
 }
 
+// A final cgroup sample can miss the exit-time delta. Reconcile only the
+// displayed attempt, leaving the watcher's original evidence in the store.
+function reconcileExitEvidence(record, logTail) {
+  const { oomKills, limitBytes, peakBytes } = record.cgroupMemory || {};
+  const stored = record.options?.exitEvidence;
+  if (
+    !['executed', 'timed_out'].includes(record.status) ||
+    record.exitCode !== 137 ||
+    record.oomKilled !== true ||
+    !Number.isSafeInteger(oomKills) ||
+    oomKills <= 0 ||
+    stored?.daemonRestart ||
+    stored?.mainOom
+  ) {
+    return record;
+  }
+  const logged = fromLog(logTail);
+  if (
+    !logged.daemonRestart &&
+    (record.options?.stopRequestedAt ||
+      (limitBytes > 0 && peakBytes > 0 && peakBytes < limitBytes))
+  ) {
+    return record;
+  }
+  const exitEvidence = logged.daemonRestart
+    ? { ...stored, ...logged }
+    : { ...logged, ...stored, mainOom: true };
+  return Object.assign(Object.create(Object.getPrototypeOf(record)), record, {
+    options: { ...record.options, exitEvidence },
+  });
+}
+
+function attachExitDiagnostics(record, logTail) {
+  const reconciled = reconcileExitEvidence(record, logTail);
+  return attachMemoryExhaustion(attachExitReason(reconciled, logTail), logTail);
+}
+
 /**
  * Enrich execution record with live session status and exit diagnostics.
  *
@@ -480,10 +531,7 @@ function enrichDetachedStatus(record) {
     ),
     probe
   );
-  const enriched = attachMemoryExhaustion(
-    attachExitReason(resolved, logTail),
-    logTail
-  );
+  const enriched = attachExitDiagnostics(resolved, logTail);
   const copy = Object.assign(
     Object.create(Object.getPrototypeOf(enriched)),
     enriched
@@ -491,8 +539,7 @@ function enrichDetachedStatus(record) {
   if (record.attemptHistory) {
     copy.attemptHistory = enrichAttemptHistory(
       record,
-      (attempt, tail) =>
-        attachMemoryExhaustion(attachExitReason(attempt, tail), tail),
+      attachExitDiagnostics,
       FATAL_MARKER_TAIL_BYTES
     );
   }
@@ -837,8 +884,7 @@ function queryStatus(store, identifier, outputFormat) {
       dockerProbe(),
       () => {
         const enrichedRecord = enrichDetachedStatus(record);
-        persistContainerRemoval(store, record, enrichedRecord);
-        pause.persistPauseReconciliation(store, enrichedRecord);
+        queueObservations(store, [record], [enrichedRecord]);
         return attachProcessIds(enrichedRecord);
       }
     );
@@ -872,16 +918,11 @@ function listExecutions(store, outputFormat, options = {}) {
   try {
     const all = store.getAll();
     // One docker inspect for every listed container (issue #243).
-    const enriched = sortRecordsByStartTimeDesc(
-      withDockerInspectBatch(all, dockerProbe(), () =>
-        all.map((record) => {
-          const prepared = prepareRecordForList(record);
-          persistContainerRemoval(store, record, prepared);
-          pause.persistPauseReconciliation(store, prepared);
-          return prepared;
-        })
-      )
+    const prepared = withDockerInspectBatch(all, dockerProbe(), () =>
+      all.map(prepareRecordForList)
     );
+    queueObservations(store, all, prepared);
+    const enriched = sortRecordsByStartTimeDesc(prepared);
     // --running reports the reconciled status, not the stored one: a record
     // whose session already died is listed as executed even if the store still
     // says "executing" (issue #162).

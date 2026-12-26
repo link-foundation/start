@@ -455,3 +455,120 @@ describe('issue #225: start-command records its own removals', () => {
     expect(record.containerState).toBeUndefined();
   });
 });
+
+it('polling removed containers during a launch takes no database lock (#300)', () => {
+  if (needsPosixShell()) {
+    return;
+  }
+  const launch = keptContainerRecord({
+    status: 'executing',
+    exitCode: null,
+    endTime: null,
+  });
+  launch.options.launchPending = true;
+  const store = storeWith(launch);
+  const records = Array.from({ length: 12 }, (_, i) =>
+    keptContainerRecord({
+      options: {
+        ...launch.options,
+        launchPending: false,
+        sessionName: `removed-${i}`,
+        containerId: `id-${i}`,
+      },
+    })
+  );
+  store.writeLinoRecords([...records, launch]);
+  const original = fs.readFileSync(store.linoDbPath, 'utf8');
+  const links = [];
+  store.useLinks = true;
+  store.writeLinksRecord = (r) => {
+    links.push([r.uuid, fs.existsSync(store.lockFilePath)]);
+    return true;
+  };
+  withFakeDocker(NOT_FOUND, () => {
+    // Start both CLI readers while the launch owns executions.lock. Neither
+    // can finish if it tries to take the lock held by its waiting parent.
+    const write = store.writeLinoRecords.bind(store);
+    store.writeLinoRecords = (rows) => {
+      expect(fs.existsSync(store.lockFilePath)).toBe(true);
+      const result = spawnSync(
+        process.execPath,
+        [
+          '-e',
+          `const [cli, id] = process.argv.slice(1);
+          const readers = [['--status', id], ['--list']].map(args =>
+            Bun.spawn([process.execPath, cli, ...args, '--output-format', 'json'])
+          );
+          const results = await Promise.all(readers.map(async child => {
+            const output = await new Response(child.stdout).json();
+            return { output, code: await child.exited };
+          }));
+          console.log(JSON.stringify(results));`,
+          path.join(import.meta.dir, '../src/bin/cli.js'),
+          records[0].uuid,
+        ],
+        {
+          encoding: 'utf8',
+          env: {
+            ...process.env,
+            START_APP_FOLDER: store.appFolder,
+            START_DISABLE_TRACKING: '0',
+          },
+        }
+      );
+      expect(result.status).toBe(0);
+      const [status, list] = JSON.parse(result.stdout);
+      expect(status.code).toBe(0);
+      expect(list.code).toBe(0);
+      expect(status.output.containerState).toBe('removed');
+      expect(
+        list.output.executions.filter((r) => r.containerState === 'removed')
+      ).toHaveLength(records.length);
+      expect(fs.readFileSync(store.linoDbPath, 'utf8')).toBe(original);
+      write(rows);
+    };
+    expect(links).toEqual([]);
+    expect(fs.readFileSync(store.linoDbPath, 'utf8')).toBe(original);
+    launch.options.launchPending = false;
+    store.save(launch);
+    expect(links).toEqual([[launch.uuid, false]]);
+    expect(
+      store.getAll().filter((r) => r.containerState === 'removed')
+    ).toHaveLength(records.length);
+  });
+});
+
+it('Docker exit repairs a pending launch across store reopen (#300)', () => {
+  if (needsPosixShell()) {
+    return;
+  }
+  const record = keptContainerRecord({
+    status: 'executing',
+    exitCode: null,
+    endTime: null,
+  });
+  record.options.launchPending = true;
+  const store = storeWith(record);
+  const expected = contracts['launch-exit'];
+  withFakeDocker(EXITED.replace('false 1', 'false 137'), () => {
+    const result = statusJson(store, record.uuid);
+    for (const r of [
+      result,
+      new ExecutionStore({ appFolder: store.appFolder, useLinks: false }).get(
+        record.uuid
+      ),
+    ]) {
+      expect({
+        status: r.status,
+        exitCode: r.exitCode,
+        launchPending: r.options.launchPending,
+      }).toEqual(expected);
+    }
+    record.options.launchPending = false;
+    store.save(record);
+    expect(store.get(record.uuid)).toMatchObject({
+      status: expected.status,
+      exitCode: expected.exitCode,
+    });
+  });
+});

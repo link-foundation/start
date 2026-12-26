@@ -1,0 +1,4 @@
+Resolving dependencies
+Resolved, downloaded and extracted [1]
+Saved lockfile
+/tmp/tmp.lCKFRG5xBT/bun/bin

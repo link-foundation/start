@@ -28,8 +28,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-npm-audit
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-npm-audit
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     permissions:
       contents: read
     steps:
@@ -52,8 +52,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 30
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-codeql-${{ matrix.language }}
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-codeql-${{ matrix.language }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     permissions:
       actions: read
       contents: read
@@ -86,12 +86,11 @@ jobs:
 
   dependency-review:
     name: Dependency Review
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-dependency-review
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-dependency-review
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     permissions:
       contents: read
       pull-requests: write
@@ -100,32 +99,16 @@ jobs:
         with:
           persist-credentials: false
 
-      # On PRs, both lockfile audits still cover dependencies if GitHub denies access
-      # to the dependency graph. Main reports the repository setting as an error.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
       - name: Check whether the dependency graph is enabled
         id: graph
         env:
           GH_TOKEN: ${{ github.token }}
-          COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          COMPARE_BASE: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
           COMPARE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          set -o pipefail
-          status=$(gh api \
-            "repos/${GITHUB_REPOSITORY}/dependency-graph/compare/${COMPARE_BASE}...${COMPARE_HEAD}" \
-            --silent --include 2>/dev/null | awk '/^HTTP\// { status = $2 } END { print status }' || true)
-          graph_help="Enable Dependency graph under Settings > Advanced Security for ${GITHUB_REPOSITORY} using a repository administrator account, then re-run the Security workflow."
-          if [ "$status" = "200" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
-          elif [ "$status" = "403" ] && [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Skipping dependency review because GitHub denied dependency graph access (HTTP 403). ${graph_help} Both lockfile audits still run."
-          elif [ "$status" = "403" ]; then
-            echo "::error::GitHub denied dependency graph access (HTTP 403). ${graph_help}"
-            exit 1
-          else
-            echo "::error::Dependency graph API failed for the commit range (${status:-connection error})."
-            exit 1
-          fi
+          DEPENDENCY_GRAPH_DEBUG: ${{ runner.debug }}
+        run: bun scripts/check-dependency-graph.mjs
 
       - name: Review dependency changes
         if: github.event_name == 'pull_request' && steps.graph.outputs.enabled == 'true'
@@ -142,8 +125,8 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     concurrency:
-      group: check-${{ github.workflow }}-${{ github.ref }}-secrets-scan
-      cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+      group: check-${{ github.workflow }}-${{ (github.event_name == 'pull_request' && github.event.action == 'synchronize' && github.ref) || github.run_id }}-secrets-scan
+      cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}
     permissions:
       contents: read
     steps:
@@ -154,7 +137,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Run secretlint
-        run: bunx --bun secretlint@14.1.0 --secretlintignore .gitignore "**/*"
+        run: bunx --bun secretlint@15.1.0 --secretlintignore .gitignore "**/*"
 
   # === PIPELINE STATUS ===
   pipeline-status:
@@ -173,8 +156,6 @@ jobs:
       - name: Check aggregate pipeline status
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: >-
           bun scripts/check-stage-status.mjs
-          --required npm-audit,codeql,secrets-scan
-          --required-on-pr dependency-review
+          --required npm-audit,codeql,secrets-scan,dependency-review

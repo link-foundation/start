@@ -346,29 +346,37 @@ pub fn claim_launch(
         return store.save(record).map_err(ClaimError::Store);
     }
     let mut refused: Option<String> = None;
-    let result = store.with_lock(|records| {
-        let index = records.iter().position(|r| r.uuid == record.uuid);
-        if let Some(previous) = &launch.previous {
-            let attempt_of = |r: &ExecutionRecord| r.attempt.as_ref().map_or(0, |a| a.number);
-            let claimable = index.is_some_and(|i| {
-                !has_active_launch(&records[i]) && attempt_of(&records[i]) == attempt_of(previous)
-            });
-            if !claimable {
-                let message = format!("execution {} was claimed by another launch", record.uuid);
-                refused = Some(message.clone());
-                return Err(message);
+    let mut claim = || {
+        store.with_lock(|records| {
+            let index = records.iter().position(|r| r.uuid == record.uuid);
+            if let Some(previous) = &launch.previous {
+                let attempt_of = |r: &ExecutionRecord| r.attempt.as_ref().map_or(0, |a| a.number);
+                let claimable = index.is_some_and(|i| {
+                    !has_active_launch(&records[i])
+                        && attempt_of(&records[i]) == attempt_of(previous)
+                });
+                if !claimable {
+                    let message =
+                        format!("execution {} was claimed by another launch", record.uuid);
+                    refused = Some(message.clone());
+                    return Err(message);
+                }
+                records[index.unwrap()] = record.clone();
+            } else {
+                if find_record(records, &record.uuid).is_some() {
+                    let message = already_exists_message(&record.uuid);
+                    refused = Some(message.clone());
+                    return Err(message);
+                }
+                records.push(record.clone());
             }
-            records[index.unwrap()] = record.clone();
-        } else {
-            if find_record(records, &record.uuid).is_some() {
-                let message = already_exists_message(&record.uuid);
-                refused = Some(message.clone());
-                return Err(message);
-            }
-            records.push(record.clone());
-        }
-        Ok(Some(record.clone()))
-    });
+            Ok(Some(record.clone()))
+        })
+    };
+    let result = match claim() {
+        Err(e) if e == "Failed to acquire lock for database write" => claim(),
+        result => result,
+    };
     match (result, refused) {
         (Ok(_), _) => Ok(()),
         (Err(_), Some(message)) => Err(ClaimError::Refused(message)),

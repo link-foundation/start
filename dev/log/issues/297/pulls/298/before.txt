@@ -1,0 +1,12 @@
+::notice::Skipping dependency review because GitHub denied dependency graph access (HTTP 403). Enable Dependency graph under Settings > Advanced Security for owner/repo using a repository administrator account, then re-run the Security workflow. Both lockfile audits still run.
+enabled=false
+Failed jobs:    <none>
+Cancelled jobs: <none>
+Resolving dependencies
+Resolved, downloaded and extracted [1]
+Saved lockfile
+
+warn: To run "start-package-probe", add the global bin folder to $PATH:
+
+/tmp/tmp.oul01Ip8fW/bun/bin
+/tmp/tmp.oul01Ip8fW/bun/bin
