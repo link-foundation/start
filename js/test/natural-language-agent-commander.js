@@ -547,7 +547,13 @@ describe('owned agent dispatch', () => {
         import fs from 'node:fs';
         import {spawn} from 'node:child_process';
         import {setTimeout as wait} from 'node:timers/promises';
-        const child = spawn(process.execPath,['child.mjs'],{stdio:'ignore'});
+        // On Windows libuv kills attached children when this fixture exits.
+        // Detach from libuv's job so only the launcher's outer job controls
+        // worker lifetime. On POSIX keep the launcher's process group.
+        const child = spawn(process.execPath, ['child.mjs'], {
+          stdio: 'ignore',
+          detached: process.platform === 'win32',
+        });
         child.unref();
         for(let i=0;i<100 && !fs.existsSync('ready');i++) await wait(10);
         if(!fs.existsSync('ready')) process.exit(3);
