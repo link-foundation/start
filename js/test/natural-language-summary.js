@@ -12,6 +12,7 @@ import {
 import {
   boundaryPositions,
   buildRunRecord,
+  createStreamLog,
   planSummaryParts,
   runSummarizationChain,
   splitIntoParts,
@@ -524,4 +525,52 @@ describe('natural-language-summary chain integration', () => {
     expect(record).toContain('summarization prompt sent to qwen:');
     cleanup(tmp);
   });
+});
+
+it('releases owned recordings on an interrupted summary and keeps borrowed logs usable', async () => {
+  const dir = tempDir();
+  const transcript = createStreamLog(path.join(dir, 'input.log'));
+  const opens = new Set();
+  const open = fs.openSync;
+  const close = fs.closeSync;
+  try {
+    fs.openSync = (file, ...options) => {
+      const fd = open(file, ...options);
+      if (String(file).startsWith(dir)) opens.add(fd);
+      return fd;
+    };
+    fs.closeSync = (fd) => {
+      opens.delete(fd);
+      return close(fd);
+    };
+    const summary = {
+      taskDir: dir,
+      results: [],
+      rejected: [],
+      config: {},
+      request: 'list files',
+      note: () => {
+        throw new Error('interrupted');
+      },
+    };
+    await expect(
+      runSummarizationChain({ ...summary, stamp: 'owned', cliOutput: 'hello' })
+    ).rejects.toThrow('interrupted');
+    expect(opens.size).toBe(0);
+    await expect(
+      runSummarizationChain({
+        ...summary,
+        stamp: 'borrowed',
+        cliOutput: transcript,
+      })
+    ).rejects.toThrow('interrupted');
+    expect(opens.size).toBe(0);
+    transcript.writeLine('still writable');
+    expect(() => createStreamLog(transcript.path)).toThrow();
+  } finally {
+    fs.openSync = open;
+    fs.closeSync = close;
+    transcript.close();
+    cleanup(dir);
+  }
 });

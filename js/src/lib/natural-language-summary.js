@@ -41,35 +41,19 @@ import { publishNewFile, timestamp } from './natural-language-store.js';
 /**
  * Open a log file for streaming writes: every write goes straight to disk and
  * is flushed immediately, so the log always holds at least the content
- * produced so far even when the run fails or is interrupted. When the file
- * cannot be opened (or a write fails), a silent sink keeps the run going —
- * logs are best-effort and never break the run itself.
+ * produced so far even when the run fails. Propagate publication failures
+ * so an incomplete recording cannot be reported as a successful save.
  */
 export function createStreamLog(logPath) {
-  let fd;
-  try {
-    fd = fs.openSync(logPath, 'wx');
-  } catch {
-    return {
-      path: logPath,
-      bytes: 0,
-      write() {},
-      writeLine() {},
-      close() {},
-    };
-  }
+  let fd = fs.openSync(logPath, 'wx', 0o600);
   let bytes = 0;
   const write = (text) => {
     if (fd === undefined) {
-      return;
+      throw new Error('Cannot write to a closed recording');
     }
     const buffer = Buffer.from(String(text ?? ''), 'utf8');
-    try {
-      fs.writeSync(fd, buffer);
-      bytes += buffer.length;
-    } catch {
-      // A failed log write must not interrupt the run.
-    }
+    fs.writeFileSync(fd, buffer);
+    bytes += buffer.length;
   };
   return {
     path: logPath,
@@ -84,12 +68,9 @@ export function createStreamLog(logPath) {
       if (fd === undefined) {
         return;
       }
-      try {
-        fs.closeSync(fd);
-      } catch {
-        // Already closed or invalid handle.
-      }
+      const owned = fd;
       fd = undefined;
+      fs.closeSync(owned);
     },
   };
 }
@@ -618,144 +599,167 @@ async function runSummarizationChain({
   const cliIsStream = Boolean(
     cliOutput && typeof cliOutput.writeLine === 'function'
   );
-  const cliLog = cliIsStream ? cliOutput : createStreamLog(cliLogPath);
-  if (!cliIsStream) {
-    for (const line of String(cliOutput ?? '').split('\n')) {
-      cliLog.writeLine(line);
-    }
-  }
-  const recordFallback = buildRunRecord(results, rejected);
-  const cliSource = readBoundedTail(cliLog.path, summaryInputBudgetFor(config));
-  const cliSourceText =
-    cliSource.trim() !== '' ? cliSource.trim() : recordFallback;
-  // Each summarizing agent gets its own log file inside the task directory,
-  // mirroring how the task agent logs are written: opened at the start of the
-  // stage with createStreamLog and flushed line by line as each prompt and
-  // response arrives, so the log holds the full exchange even when the run
-  // fails or is interrupted.
-  const formalExchangeLog = createStreamLog(
-    path.join(taskDir, `${stamp}.formal-ai-summary.log`)
-  );
-  const qwenExchangeLog = createStreamLog(
-    path.join(taskDir, `${stamp}.qwen-summary.log`)
-  );
-  // Step 1 (first summarizer): formal-ai summarizes the CLI outputs of both
-  // task agents; the content ends with the explicit boundary marker line;
-  // failure is tolerated.
-  const formalBaseUrl = targetBaseUrl('formal-ai', config);
-  const formalSource = `${cliSourceText}\n${FIRST_SUMMARY_END_MARKER}`;
-  const formalPrompt = (content) =>
-    `${SUMMARY_INSTRUCTION}\n\nRun record:\n\n${content}`;
-  const formalSystemPrompt = agentSystemPromptFor(
-    'formal-ai',
-    'summarizing',
-    config
-  );
-  const formalSummary = formalBaseUrl
-    ? await summarizeContent(formalSource, {
-        config,
-        summarize: (content) =>
-          askForSummary(formalBaseUrl, 'formal-ai', formalPrompt(content), {
-            ...askOptions('formal-ai'),
-            systemPrompt: formalSystemPrompt,
-            onExchange: formalExchangeLog,
-          }),
-      })
-    : { ok: false, text: '', error: 'endpoint not configured' };
-  // Step 2 (second summarizer): qwen produces the final summary from the two
-  // task agent outputs plus the first summary, so it can fix or improve the
-  // formal-ai work; the content begins with the explicit boundary marker
-  // line. No tools on either step.
-  const qwenContext = [
-    SECOND_SUMMARY_BEGIN_MARKER,
-    `Task: ${request}`,
-    `Formal AI output:\n${answerOf('formal-ai') || '(no output)'}`,
-    `Qwen output:\n${answerOf('qwen') || '(no output)'}`,
-    ...(formalSummary.ok ? [`Formal AI summary:\n${formalSummary.text}`] : []),
-  ].join('\n\n');
-  const qwenPrompt = (content) => [SUMMARY_INSTRUCTION, content].join('\n\n');
-  const qwenBaseUrl = targetBaseUrl('qwen', config);
-  const qwenSystemPrompt = agentSystemPromptFor('qwen', 'summarizing', config);
-  const qwenSummary = qwenBaseUrl
-    ? await summarizeContent(qwenContext, {
-        config,
-        summarize: (content) =>
-          askForSummary(qwenBaseUrl, 'qwen', qwenPrompt(content), {
-            ...askOptions('qwen'),
-            systemPrompt: qwenSystemPrompt,
-            onExchange: qwenExchangeLog,
-          }),
-      })
-    : { ok: false, text: '', error: 'endpoint not configured' };
-  formalExchangeLog.close();
-  qwenExchangeLog.close();
-  // Convergence: when qwen changed nothing, formal-ai converged for this task.
-  const qwenChanged = norm(qwenSummary.text) !== norm(formalSummary.text);
-  const marker = {
-    timestamp: timestamp(),
-    formalSummaryOk: formalSummary.ok,
-    formalSummaryError: formalSummary.error,
-    qwenSummaryOk: qwenSummary.ok,
-    qwenSummaryError: qwenSummary.error,
-    qwenChangedFormalSummary: qwenChanged,
-    converged: formalSummary.ok && qwenSummary.ok && !qwenChanged,
+  // Borrow the caller's transcript and own only files opened in this scope.
+  const owned = [];
+  const openLog = (file) => {
+    const log = createStreamLog(file);
+    owned.push(log);
+    return log;
   };
   try {
-    publishNewFile(
-      path.join(taskDir, `${stamp}.summary-convergence.json`),
-      `${JSON.stringify(marker, null, 2)}\n`
+    const cliLog = cliIsStream ? cliOutput : openLog(cliLogPath);
+    if (!cliIsStream) {
+      for (const line of String(cliOutput ?? '').split('\n')) {
+        cliLog.writeLine(line);
+      }
+    }
+    const recordFallback = buildRunRecord(results, rejected);
+    const cliSource = readBoundedTail(
+      cliLog.path,
+      summaryInputBudgetFor(config)
     );
-  } catch {
-    // The marker is best-effort; the summary still prints.
-  }
-  // The run record captures the task prompt, both summarization prompts (and
-  // the configured summarizing system prompts), and the qwen summarization
-  // response text, published beside the logs so the prompts sent and the
-  // final summary are always recoverable. The formal-ai prompt sent carries
-  // the full CLI output source with its end boundary marker. The record is
-  // streamed to disk section by section as each stage completes: the task
-  // sections first, then the prompt sections, so a failure midway still
-  // leaves the partial record on disk.
-  const recordLog = createStreamLog(
-    path.join(taskDir, `${stamp}.run-record.txt`)
-  );
-  const writeSections = (sections) => {
-    let first = true;
-    for (const section of sections) {
-      recordLog.writeLine(first ? section : `\n\n${section}`);
-      first = false;
+    const cliSourceText =
+      cliSource.trim() !== '' ? cliSource.trim() : recordFallback;
+    // Each summarizing agent gets its own log file inside the task directory,
+    // mirroring how the task agent logs are written: opened at the start of the
+    // stage with createStreamLog and flushed line by line as each prompt and
+    // response arrives, so the log holds the full exchange even when the run
+    // fails or is interrupted.
+    const formalExchangeLog = openLog(
+      path.join(taskDir, `${stamp}.formal-ai-summary.log`)
+    );
+    const qwenExchangeLog = openLog(
+      path.join(taskDir, `${stamp}.qwen-summary.log`)
+    );
+    // Step 1 (first summarizer): formal-ai summarizes the CLI outputs of both
+    // task agents; the content ends with the explicit boundary marker line;
+    // failure is tolerated.
+    const formalBaseUrl = targetBaseUrl('formal-ai', config);
+    const formalSource = `${cliSourceText}\n${FIRST_SUMMARY_END_MARKER}`;
+    const formalPrompt = (content) =>
+      `${SUMMARY_INSTRUCTION}\n\nRun record:\n\n${content}`;
+    const formalSystemPrompt = agentSystemPromptFor(
+      'formal-ai',
+      'summarizing',
+      config
+    );
+    const formalSummary = formalBaseUrl
+      ? await summarizeContent(formalSource, {
+          config,
+          summarize: (content) =>
+            askForSummary(formalBaseUrl, 'formal-ai', formalPrompt(content), {
+              ...askOptions('formal-ai'),
+              systemPrompt: formalSystemPrompt,
+              onExchange: formalExchangeLog,
+            }),
+        })
+      : { ok: false, text: '', error: 'endpoint not configured' };
+    // Step 2 (second summarizer): qwen produces the final summary from the two
+    // task agent outputs plus the first summary, so it can fix or improve the
+    // formal-ai work; the content begins with the explicit boundary marker
+    // line. No tools on either step.
+    const qwenContext = [
+      SECOND_SUMMARY_BEGIN_MARKER,
+      `Task: ${request}`,
+      `Formal AI output:\n${answerOf('formal-ai') || '(no output)'}`,
+      `Qwen output:\n${answerOf('qwen') || '(no output)'}`,
+      ...(formalSummary.ok
+        ? [`Formal AI summary:\n${formalSummary.text}`]
+        : []),
+    ].join('\n\n');
+    const qwenPrompt = (content) => [SUMMARY_INSTRUCTION, content].join('\n\n');
+    const qwenBaseUrl = targetBaseUrl('qwen', config);
+    const qwenSystemPrompt = agentSystemPromptFor(
+      'qwen',
+      'summarizing',
+      config
+    );
+    const qwenSummary = qwenBaseUrl
+      ? await summarizeContent(qwenContext, {
+          config,
+          summarize: (content) =>
+            askForSummary(qwenBaseUrl, 'qwen', qwenPrompt(content), {
+              ...askOptions('qwen'),
+              systemPrompt: qwenSystemPrompt,
+              onExchange: qwenExchangeLog,
+            }),
+        })
+      : { ok: false, text: '', error: 'endpoint not configured' };
+    // Convergence: when qwen changed nothing, formal-ai converged for this task.
+    const qwenChanged = norm(qwenSummary.text) !== norm(formalSummary.text);
+    const marker = {
+      timestamp: timestamp(),
+      formalSummaryOk: formalSummary.ok,
+      formalSummaryError: formalSummary.error,
+      qwenSummaryOk: qwenSummary.ok,
+      qwenSummaryError: qwenSummary.error,
+      qwenChangedFormalSummary: qwenChanged,
+      converged: formalSummary.ok && qwenSummary.ok && !qwenChanged,
+    };
+    try {
+      publishNewFile(
+        path.join(taskDir, `${stamp}.summary-convergence.json`),
+        `${JSON.stringify(marker, null, 2)}\n`
+      );
+    } catch {
+      // The marker is best-effort; the summary still prints.
     }
-  };
-  const recordPrompts = {
-    request,
-    formalAiPrompt: formalPrompt(formalSource),
-    formalAiSystemPrompt: formalSystemPrompt,
-    qwenPrompt: qwenPrompt(qwenContext),
-    qwenSystemPrompt,
-    qwenSummaryText: qwenSummary.text,
-  };
-  writeSections(runRecordSections(results, rejected));
-  writeSections(promptSectionsOf(recordPrompts));
-  recordLog.close();
-  // CLI: the final summary, then an empty line separator followed by exactly
-  // one line added by the command itself: `Full log:` followed by the exact
-  // folder where this run's recording lies. When a prDir dataset is configured
-  // the recording is accumulated there (datasetTaskDir), so the footer points
-  // at the dataset task folder that gets committed and pushed; otherwise it
-  // points at the local per-command task folder. The footer carries no timeline
-  // spine prefix: it reads exactly `Full log: <path>`. The summary is plain
-  // text by default: no markdown formatting and no timeline spine prefix
-  // (summaryFormat / summarySpine configure that).
-  const finalSummary = qwenSummary.ok ? qwenSummary.text : formalSummary.text;
-  if (finalSummary.trim() !== '') {
-    for (const line of renderSummaryLines(finalSummary, config)) {
-      note(line);
+    // The run record captures the task prompt, both summarization prompts (and
+    // the configured summarizing system prompts), and the qwen summarization
+    // response text, published beside the logs so the prompts sent and the
+    // final summary are always recoverable. The formal-ai prompt sent carries
+    // the full CLI output source with its end boundary marker. The record is
+    // streamed to disk section by section as each stage completes: the task
+    // sections first, then the prompt sections, so a failure midway still
+    // leaves the partial record on disk.
+    const recordLog = openLog(path.join(taskDir, `${stamp}.run-record.txt`));
+    const writeSections = (sections) => {
+      let first = true;
+      for (const section of sections) {
+        recordLog.writeLine(first ? section : `\n\n${section}`);
+        first = false;
+      }
+    };
+    const recordPrompts = {
+      request,
+      formalAiPrompt: formalPrompt(formalSource),
+      formalAiSystemPrompt: formalSystemPrompt,
+      qwenPrompt: qwenPrompt(qwenContext),
+      qwenSystemPrompt,
+      qwenSummaryText: qwenSummary.text,
+    };
+    writeSections(runRecordSections(results, rejected));
+    writeSections(promptSectionsOf(recordPrompts));
+    // CLI: the final summary, then an empty line separator followed by exactly
+    // one line added by the command itself: `Full log:` followed by the exact
+    // folder where this run's recording lies. When a prDir dataset is configured
+    // the recording is accumulated there (datasetTaskDir), so the footer points
+    // at the dataset task folder that gets committed and pushed; otherwise it
+    // points at the local per-command task folder. The footer carries no timeline
+    // spine prefix: it reads exactly `Full log: <path>`. The summary is plain
+    // text by default: no markdown formatting and no timeline spine prefix
+    // (summaryFormat / summarySpine configure that).
+    const finalSummary = qwenSummary.ok ? qwenSummary.text : formalSummary.text;
+    if (finalSummary.trim() !== '') {
+      for (const line of renderSummaryLines(finalSummary, config)) {
+        note(line);
+      }
     }
+    const separator =
+      typeof renderer?.separator === 'function' ? renderer.separator() : '';
+    note(separator);
+    note(`Full log: ${datasetTaskDir ?? taskDir}`);
+  } finally {
+    let closeError;
+    for (const log of owned) {
+      try {
+        log.close();
+      } catch (error) {
+        closeError ??= error;
+      }
+    }
+    if (closeError) throw closeError;
   }
-  const separator =
-    typeof renderer?.separator === 'function' ? renderer.separator() : '';
-  note(separator);
-  note(`Full log: ${datasetTaskDir ?? taskDir}`);
 }
 export {
   BOUNDARY_LINE,
