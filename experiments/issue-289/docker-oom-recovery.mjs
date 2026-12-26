@@ -23,7 +23,7 @@ const env = {
   START_DISABLE_LOG_UPLOAD: '1',
   START_DISABLE_SUBSTITUTIONS: '1',
   START_LOG_DIR: join(state, 'logs'),
-  START_SHADOW_MODE: '0',
+  START_NL_MODE: '0',
 };
 const initialLimit = 32 * 1024 ** 2;
 const resumedLimit = 64 * 1024 ** 2;

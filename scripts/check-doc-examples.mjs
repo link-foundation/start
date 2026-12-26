@@ -818,7 +818,7 @@ for (const implementation of implementations) {
       START_DISABLE_LOG_UPLOAD: '1',
       START_DISABLE_SUBSTITUTIONS: '1',
       START_LOG_DIR: join(cwd, 'logs'),
-      START_SHADOW_MODE: '0',
+      START_NL_MODE: '0',
       START_TEMP_ROOT: join(cwd, 'temp'),
     },
   };

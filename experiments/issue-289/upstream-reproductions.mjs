@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { fakeCheckout } from '../../js/test/fixtures/formal-ai/helpers.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -52,7 +53,9 @@ async function reproducePipedProcessGroup() {
   assert.equal(syncGroup, parentGroup);
   assert.ok(asyncGroup > 0);
   assert.notEqual(asyncGroup, parentGroup);
-  console.log(JSON.stringify({ parentGroup, nativeGroup, syncGroup, asyncGroup }));
+  console.log(
+    JSON.stringify({ parentGroup, nativeGroup, syncGroup, asyncGroup })
+  );
 }
 
 async function reproducePtyByteLoss() {
@@ -142,7 +145,9 @@ async function verifyPtyBytesAndPid() {
     const bytes = Buffer.concat(chunks);
     assert.equal(bytes.subarray(0, -2).toString(), String(session.process.pid));
     assert.equal(bytes.subarray(-2).toString('hex'), '0aff');
-    console.log(JSON.stringify({ pid: session.process.pid, byte: bytes.at(-1) }));
+    console.log(
+      JSON.stringify({ pid: session.process.pid, byte: bytes.at(-1) })
+    );
   } finally {
     await session.dispose();
   }
@@ -309,7 +314,7 @@ function verifyStackedScreen(binary, backends, endpoints = null) {
     START_DISABLE_SUBSTITUTIONS: '1',
     START_DISABLE_LOG_UPLOAD: '1',
     START_DISABLE_AUTO_ISSUE: '1',
-    START_SHADOW_MODE: '0',
+    START_NL_MODE: '0',
   };
   const quote = (arg) => `'${arg.replaceAll("'", "'\\''")}'`;
   const docker = backends.at(-1) === 'docker';
@@ -453,7 +458,7 @@ function verifyDocumentedIsolationStack(binary) {
     START_DISABLE_SUBSTITUTIONS: '1',
     START_DISABLE_LOG_UPLOAD: '1',
     START_DISABLE_AUTO_ISSUE: '1',
-    START_SHADOW_MODE: '0',
+    START_NL_MODE: '0',
   };
   const run = (cmd) => Bun.spawnSync({ cmd, cwd, env });
   const nameFilter = 'name=^/build-docker$';
@@ -612,20 +617,16 @@ async function compareLinkedRecords(rustVerifier) {
   }
 }
 
-async function reproduceShadowRead(binary) {
+async function reproduceNaturalLanguageRead(binary) {
   assert.ok(binary, 'Pass the path to the compiled Rust start executable');
-  const runtimeRoot = process.env.START_FORMAL_AI_ROOT;
-  assert.ok(
-    runtimeRoot,
-    'Set START_FORMAL_AI_ROOT to a qualified local Formal AI checkout'
-  );
-  const root = mkdtempSync(join(tmpdir(), 'start-289-shadow-live-'));
+  const root = mkdtempSync(join(tmpdir(), 'start-289-offline-'));
+  const runtimeRoot = fakeCheckout();
   const requests = [];
   const targets = ['formal-ai', 'qwen'];
-  const fixture = 'shadow live read-only sample';
+  const fixture = 'offline read-only sample';
   const read = 'show contents of snippet.mjs';
-  const shell = 'echo shadow shell';
-  const shellSlug = 'echo-shadow-shell';
+  const shell = 'echo sample input';
+  const shellSlug = 'echo-sample-input';
   const readSlug = 'show-contents-of-snippet-mjs';
   const server = Bun.serve({
     hostname: '127.0.0.1',
@@ -636,7 +637,7 @@ async function reproduceShadowRead(binary) {
         method: request.method,
         body: await request.json(),
       });
-      return new Response('local shadow receipt');
+      return new Response('local target receipt');
     },
   });
 
@@ -655,9 +656,9 @@ async function reproduceShadowRead(binary) {
       writeFileSync(file, text);
       const base = `http://127.0.0.1:${server.port}`;
       writeFileSync(
-        join(configDir, 'shadow.lino'),
+        join(configDir, 'natural-language.lino'),
         [
-          'shadow:',
+          'natural-language:',
           '  enabled true',
           '  targets:',
           '    "formal-ai"',
@@ -685,15 +686,11 @@ async function reproduceShadowRead(binary) {
         START_FORMAL_AI_ROOT: resolve(runtimeRoot),
         START_FORMAL_AI_EFFECTS: 'read-only',
       };
-      for (const key of [
-        'START_FORMAL_AI_NODE',
-        'START_FORMAL_AI_EXPECTED_REVISION',
-      ]) {
-        if (process.env[key]) env[key] = process.env[key];
-      }
+      env.START_FORMAL_AI_NODE = process.execPath;
+      env.START_FORMAL_AI_MEMORY_PATH = join(root, edition, 'requests.jsonl');
       for (const [argv, prompt, stdout] of [
-        [['--', shell], shell, 'shadow shell'],
-        [['--', shell], shell, 'shadow shell'],
+        [['--', shell], shell, 'local target receipt'],
+        [['--', shell], shell, 'local target receipt'],
         [['--use-formal-ai', '--', read], read, fixture],
       ]) {
         requests.length = 0;
@@ -717,7 +714,13 @@ async function reproduceShadowRead(binary) {
           targets.map((model) => ({
             path: `/${model}/chat/completions`,
             method: 'POST',
-            body: { model, messages: [{ role: 'user', content: prompt }] },
+            body: {
+              model,
+              messages: [{ role: 'user', content: prompt }],
+              ...(model === 'formal-ai'
+                ? { env: { FORMAL_AI_INSTALL_GRANT: 'workspace' } }
+                : {}),
+            },
           }))
         );
       }
@@ -734,17 +737,18 @@ async function reproduceShadowRead(binary) {
           for (const log of logs) {
             assert.match(
               readFileSync(join(directory, log), 'utf8'),
-              /Status: 200\n\nlocal shadow receipt/
+              /Status: 200[\s\S]+local target receipt/
             );
           }
         }
       }
       console.log(
-        `${edition}: shell and real Formal AI read completed, fixture bytes unchanged, six shadow receipts saved`
+        `${edition}: literal task and offline read completed, fixture bytes unchanged, six receipts saved`
       );
     }
   } finally {
     server.stop(true);
+    rmSync(runtimeRoot, { recursive: true, force: true });
     rmSync(root, { recursive: true, force: true });
   }
 }
@@ -794,12 +798,12 @@ switch (process.argv[2]) {
   case 'linked-records':
     await compareLinkedRecords(process.argv[3]);
     break;
-  case 'shadow-live-read':
-    await reproduceShadowRead(process.argv[3]);
+  case 'natural-language-read':
+    await reproduceNaturalLanguageRead(process.argv[3]);
     break;
   default:
     console.error(
-      'Choose codec-comments, bun-node-version, command-stream, docker-detach-status, formal-ai-preservation, linked-records, piped-process-group, pty-bytes, pty-bytes-and-pid, shadow-live-read, stacked-screen, stacked-screen-docker, stacked-screen-nine, or stacked-mixed.'
+      'Choose codec-comments, bun-node-version, command-stream, docker-detach-status, formal-ai-preservation, linked-records, piped-process-group, pty-bytes, pty-bytes-and-pid, natural-language-read, stacked-screen, stacked-screen-docker, stacked-screen-nine, or stacked-mixed.'
     );
     process.exitCode = 2;
 }

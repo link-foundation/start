@@ -392,7 +392,9 @@ output previews.
   [`experiments/issue-258/capture-receipts.mjs`](../experiments/issue-258/capture-receipts.mjs)
   and
   [`experiments/issue-261/capture-receipts.mjs`](../experiments/issue-261/capture-receipts.mjs)
-  re-record the receipts from a real runtime.
+  list cases offline. With a case number and individual approval, each
+  records one case to a private temporary file for review and incorporation
+  into the existing fixtures.
 - The end-to-end tests replay recorded receipts by default. See
   [offline replay](offline-replay.md) for conversion and the interactive,
   single-case workflow after explicit approval for each live run.
