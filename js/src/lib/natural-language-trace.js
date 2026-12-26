@@ -110,7 +110,7 @@ function buildTrace(target, agent, text, settled) {
       'time-budget': 'time budget elapsed',
     }[agent?.stopReason] ?? 'target failed';
   const lines = [
-    `Trace of previous target ${target}${settled ? '' : ' (' + reason + ' without settling)'}.`,
+    `Trace of previous target ${target}${settled ? '' : ` (${reason} without settling)`}.`,
   ];
   const executed = agent?.executed ?? [];
   if (executed.length === 0) {

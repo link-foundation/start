@@ -540,7 +540,9 @@ it('releases owned recordings on an interrupted summary and keeps borrowed logs 
   try {
     fs.openSync = (file, ...options) => {
       const fd = open(file, ...options);
-      if (String(file).startsWith(dir)) opens.add(fd);
+      if (String(file).startsWith(dir)) {
+        opens.add(fd);
+      }
       return fd;
     };
     fs.closeSync = (fd) => {

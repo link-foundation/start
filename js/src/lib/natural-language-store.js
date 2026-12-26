@@ -104,7 +104,7 @@ function accumulateTaskFolder(datasetDir, taskDir, request, stamp) {
         .lstatSync(path.join(taskDir, target), { throwIfNoEntry: false })
         ?.isDirectory()
     ) {
-      copy(target, stamp + '.log');
+      copy(target, `${stamp}.log`);
     }
   }
   for (const suffix of [
@@ -114,14 +114,14 @@ function accumulateTaskFolder(datasetDir, taskDir, request, stamp) {
     'qwen-summary.log',
     'summary-convergence.json',
   ]) {
-    copy('', stamp + '.' + suffix);
+    copy('', `${stamp}.${suffix}`);
   }
   return dir;
 }
 
 // Slugs are ASCII. Reserve space for the suffix inside the filename limit.
 function suffixed(base, n) {
-  const suffix = '-' + n;
+  const suffix = `-${n}`;
   return base.slice(0, SLUG_BYTE_LIMIT - suffix.length) + suffix;
 }
 
@@ -234,7 +234,7 @@ function agentLog({ receipt, agent, startedAt, taskName, request, baseUrl }) {
   ];
   if (agent) {
     if (agent.stopReason) {
-      lines.push('Stop reason: ' + agent.stopReason);
+      lines.push(`Stop reason: ${agent.stopReason}`);
     }
     lines.push(`Round cap: ${agent.maxRounds ?? '(none)'}`);
   }

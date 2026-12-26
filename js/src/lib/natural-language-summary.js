@@ -607,6 +607,7 @@ async function runSummarizationChain({
     owned.push(log);
     return log;
   };
+  let closeError;
   try {
     const cliLog = cliIsStream ? cliOutput : openLog(cliLogPath);
     if (!cliIsStream) {
@@ -751,7 +752,6 @@ async function runSummarizationChain({
     note(separator);
     note(`Full log: ${datasetTaskDir ?? taskDir}`);
   } finally {
-    let closeError;
     for (const log of owned) {
       try {
         log.close();
@@ -759,7 +759,9 @@ async function runSummarizationChain({
         closeError ??= error;
       }
     }
-    if (closeError) throw closeError;
+  }
+  if (closeError) {
+    throw closeError;
   }
 }
 export {

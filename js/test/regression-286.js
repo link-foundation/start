@@ -86,8 +86,9 @@ for (const fixture of fixtures.cases) {
       const args = fixture.flag ? ['--natural-language'] : [];
       const result = await run(root, env, [...args, '--', ...fixtures.argv]);
       expect(result.status).toBe(0);
-      if (fixture.expectedDiagnostic)
+      if (fixture.expectedDiagnostic) {
         expect(result.stderr).toContain(fixture.expectedDiagnostic);
+      }
       const taskDir = path.join(root, fixture.expectedRoot, fixtures.taskName);
       const request = fixtures.argv.join(' ');
       if (fixture.expectedTargets.length === 0) {

@@ -406,7 +406,9 @@ function linoSettings(links) {
     } else {
       throw new Error('Invalid setting');
     }
-    if (fields.has(key)) throw new Error('Duplicate setting');
+    if (fields.has(key)) {
+      throw new Error('Duplicate setting');
+    }
     fields.set(key, value);
   }
   return Object.fromEntries(fields);
@@ -414,8 +416,9 @@ function linoSettings(links) {
 
 function readFileConfig(env) {
   const report = (message) => {
-    if (parseEnabled(env.START_VERBOSE, false))
+    if (parseEnabled(env.START_VERBOSE, false)) {
       console.error(`[natural-language] ${message}`);
+    }
   };
   let source;
   try {
@@ -438,14 +441,17 @@ function readFileConfig(env) {
         ? json
         : {};
     } catch (jsonError) {
-      if (jsonError.code !== 'ENOENT') report('invalid natural-language.json');
+      if (jsonError.code !== 'ENOENT') {
+        report('invalid natural-language.json');
+      }
       return {};
     }
   }
   try {
     const [root, ...extra] = new Parser({ maxDepth: 8 }).parse(source);
-    if (root?.id === 'natural-language' && extra.length === 0)
+    if (root?.id === 'natural-language' && extra.length === 0) {
       return linoSettings(root.values);
+    }
   } catch {
     // File contents may contain private paths and endpoint credentials.
   }

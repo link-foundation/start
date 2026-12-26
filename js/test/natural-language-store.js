@@ -100,9 +100,9 @@ it('reserves room for suffixes even on a full length slug and skips non-director
     fs.writeFileSync(path.join(root, 'x'), 'unrelated');
     expect(claimTaskDir(root, 'x').name).toBe('x-2');
     expect(claimTaskDir(root, slug).name).toBe(slug);
-    const second = claimTaskDir(root, slug + '!');
-    expect(second.name).toBe('a'.repeat(253) + '-2');
-    expect(claimTaskDir(root, slug + '!').reused).toBe(true);
+    const second = claimTaskDir(root, `${slug}!`);
+    expect(second.name).toBe(`${'a'.repeat(253)}-2`);
+    expect(claimTaskDir(root, `${slug}!`).reused).toBe(true);
   } finally {
     cleanup(root);
   }

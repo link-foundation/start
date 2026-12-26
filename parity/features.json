@@ -84,7 +84,7 @@
         {
           "construct": "JSON parsing and exceptions",
           "source": "js/src/lib/natural-language-config.js",
-          "line": 434,
+          "line": 437,
           "issue": "https://github.com/link-foundation/meta-language/issues/212"
         },
         {
@@ -114,7 +114,7 @@
         {
           "construct": "Regex-based task names",
           "source": "js/src/lib/natural-language-config.js",
-          "line": 588,
+          "line": 594,
           "issue": "https://github.com/link-foundation/meta-language/issues/211"
         },
         {
