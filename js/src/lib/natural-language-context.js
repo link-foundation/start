@@ -82,7 +82,7 @@ function messageCharacters(message) {
 function contextCharacters(messages) {
   return messages.reduce(
     (total, message) => total + messageCharacters(message),
-    0
+    Math.max(0, messages.length - 1) + 2
   );
 }
 
@@ -183,55 +183,42 @@ function dropOldestRound(messages, pinned, keepFrom) {
   return messages;
 }
 
-/**
- * Clamp oversized contents so a single message can never blow the budget.
- * Phases 1-3 compact or drop whole rounds; what they cannot fix is one
- * oversized recent message (a huge tool result kept byte-exact with its round)
- * that exceeds the budget on its own. When that happens, the largest unpinned
- * contents are clamped (largest first) until the request fits the connected
- * model's window. Pinned messages (the system prompt, the handoff trace and
- * the task prompt) are never touched, and when no single message is oversized
- * the bounded list is returned as is — older rounds were already dropped, and
- * the newest round stays byte-exact.
- * @param {object[]} messages - The bounded messages (cloned)
- * @param {number} limit - Character budget
- * @returns {object[]} The clamped messages
- */
+// Several individually small results can overflow the window together.
+// Keep the newest round in preference to older reasoning and tool output.
+// Never truncate a tool ID, its arguments, a system message or the task.
 function clampOversizedContents(messages, limit) {
-  const oversized = (list) =>
-    list.some(
-      (message, index) =>
-        typeof message?.content === 'string' &&
-        message.content.length > limit &&
-        !pinnedIndexes(list).has(index)
-    );
-  if (!oversized(messages)) {
+  const pinned = pinnedIndexes(messages);
+  let size = contextCharacters(messages);
+  if (size <= limit) {
     return messages;
   }
-  const total = () => contextCharacters(messages);
-  const pinned = pinnedIndexes(messages);
-  const order = messages
-    .map((_, index) => index)
-    .filter((index) => !pinned.has(index))
-    .sort(
-      (a, b) => messageCharacters(messages[b]) - messageCharacters(messages[a])
-    );
-  for (const index of order) {
-    if (total() <= limit && !oversized(messages)) {
+  const indexes = messages.map((_, i) => i).filter((i) => !pinned.has(i));
+  for (const i of indexes) {
+    if (size <= limit) {
       break;
     }
-    const message = messages[index];
-    if (typeof message?.content !== 'string') {
+    const before = messageCharacters(messages[i]);
+    for (const field of THINKING_FIELDS) {
+      delete messages[i][field];
+    }
+    size += messageCharacters(messages[i]) - before;
+  }
+  const order = indexes.sort(
+    (a, b) =>
+      (messages[b].content?.length ?? 0) - (messages[a].content?.length ?? 0)
+  );
+  for (const i of order) {
+    if (size <= limit) {
+      break;
+    }
+    const message = messages[i];
+    if (typeof message.content !== 'string' || message.content.length < 48) {
       continue;
     }
-    const keep = Math.max(0, message.content.length - (total() - limit) - 48);
-    if (keep >= message.content.length) {
-      continue;
-    }
-    messages[index] = {
-      ...message,
-      content: `${message.content.slice(0, keep)}\n${CLAMPED_CONTENT}`,
-    };
+    const keep = Math.max(0, message.content.length - (size - limit) - 48);
+    const before = messageCharacters(message);
+    message.content = `${message.content.slice(0, keep)}\n${CLAMPED_CONTENT}`;
+    size += messageCharacters(message) - before;
   }
   return messages;
 }
@@ -267,7 +254,7 @@ function boundAgentMessages(
   current = compactToolResults(current, recentStart());
   // Escalating phase: whole older rounds go, oldest first, until the request
   // fits or nothing droppable is left (pinned text alone may exceed the budget).
-  for (let dropped = 0; dropped < current.length; dropped += 1) {
+  while (current.length > keepMessages) {
     if (contextCharacters(current) <= limit) {
       break;
     }

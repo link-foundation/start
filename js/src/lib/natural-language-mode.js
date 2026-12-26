@@ -19,7 +19,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { defaultShellQuotingStyle } from './shell-utils.js';
 
 import {
   DEFAULT_TIMEOUT_MS,
@@ -54,7 +53,6 @@ import {
 import {
   completedTools,
   dispatchAgentRound,
-  runAgentProcess,
   effectiveContextBudget,
   opencodeConfigPath,
   readOpenCodeModelLimits,
@@ -95,295 +93,11 @@ import {
   timestamp,
 } from './natural-language-store.js';
 
-const DEFAULT_COMMAND_TIMEOUT_MS = 60000;
-const MAX_TOOL_OUTPUT_BYTES = 256 * 1024;
-
-// Tool set advertised to agent targets (names match Formal AI's table); every entry is the same OpenAI function-tool envelope.
-const toolSpec = (name, description, properties, required) => ({
-  type: 'function',
-  function: {
-    name,
-    description,
-    parameters: { type: 'object', properties, required },
-  },
-});
-const filePathProp = { type: 'string', description: 'File path.' };
-const fileContentProp = { type: 'string', description: 'Full file content.' };
-const AGENT_TOOLS = Object.freeze([
-  toolSpec(
-    'read_file',
-    'Read a file from the working directory and return its content.',
-    { path: filePathProp },
-    ['path']
-  ),
-  toolSpec(
-    'edit',
-    'Replace the literal text old_string with new_string in one file: old_string must occur exactly once unless replace_all is true, and nothing else in the file changes.',
-    {
-      path: filePathProp,
-      old_string: { type: 'string', description: 'Literal text to replace.' },
-      new_string: { type: 'string', description: 'Literal replacement text.' },
-      replace_all: {
-        type: 'boolean',
-        description:
-          'Replace every occurrence instead of requiring exactly one match.',
-      },
-    },
-    ['path', 'old_string', 'new_string']
-  ),
-  toolSpec(
-    'write_file',
-    'Write content to a file in the working directory, creating parent directories.',
-    { path: filePathProp, content: fileContentProp },
-    ['path', 'content']
-  ),
-  toolSpec(
-    'run_shell_command',
-    'Run a shell command in the working directory and return its stdout, stderr and exit code.',
-    { command: { type: 'string', description: 'The shell command.' } },
-    ['command']
-  ),
-]);
-
-// Tool-name aliases so a renaming planner still lands on the right executor.
-const aliasSet = (names) => new Set(names.split(' '));
-const SHELL_TOOL_NAMES = aliasSet(
-  'run_shell_command shell bash exec_command run_command run_terminal_command computer_use code_interpreter'
-);
-const READ_TOOL_NAMES = aliasSet(
-  'read_file read view_file open_file openFile read_local_file file_read'
-);
-const WRITE_TOOL_NAMES = new Set(['write_file', 'write', 'create_file']);
-const EDIT_TOOL_NAMES = aliasSet(
-  'edit edit_file str_replace_editor str_replace apply_patch Edit patch replace'
-);
-
-// Clamp tool output to the log-friendly byte cap, marking the cut.
-function clampToolOutput(text) {
-  const buffer = Buffer.from(String(text ?? ''), 'utf8');
-  if (buffer.length <= MAX_TOOL_OUTPUT_BYTES) {
-    return buffer.toString('utf8');
-  }
-  const head = buffer.subarray(0, MAX_TOOL_OUTPUT_BYTES).toString('utf8');
-  return `${head}\n[truncated at ${MAX_TOOL_OUTPUT_BYTES} bytes]`;
-}
-
-// First non-blank path argument across the planner's naming variants.
-function pathArgOf(args) {
-  const keys = ['path', 'filePath', 'file_path'].filter(
-    (key) => typeof args[key] === 'string' && args[key].trim()
-  );
-  return keys.length ? args[keys[0]].trim() : '';
-}
-
-// Execute one planned tool call locally; the result text is fed back as the
-// tool message (shell: a JSON receipt Formal AI's planner parses; file: the
-// content or a JSON error receipt). Bounded by commandTimeoutMs.
-async function executeToolCall(
-  call,
-  cwd,
-  commandTimeoutMs = DEFAULT_COMMAND_TIMEOUT_MS,
-  { agentCleanup, signal } = {}
-) {
-  const name = String(call?.function?.name ?? '');
-  const args = parseToolCallArguments(call);
-  if (SHELL_TOOL_NAMES.has(name.toLowerCase())) {
-    const command = typeof args.command === 'string' ? args.command : '';
-    if (!command.trim()) {
-      return {
-        ok: false,
-        output: JSON.stringify({
-          exit_code: null,
-          stdout: '',
-          stderr: 'empty command',
-          error: 'empty command',
-        }),
-      };
-    }
-    // Shell resolved per platform; the command is the whole argv, bounded.
-    const isPowerShell = defaultShellQuotingStyle() === 'powershell';
-    const result = await runAgentProcess(
-      isPowerShell ? 'powershell' : '/bin/sh',
-      isPowerShell
-        ? ['-NoProfile', '-NonInteractive', '-Command', command]
-        : ['-c', command],
-      {
-        cwd,
-        timeoutMs: commandTimeoutMs,
-        agentCleanup,
-        signal,
-        agentMaxOutputBytes: MAX_TOOL_OUTPUT_BYTES * 2,
-      }
-    );
-    const { status: exitCode, timedOut } = result;
-    const receipt = {
-      exit_code: exitCode,
-      stdout: clampToolOutput(result.stdout ?? ''),
-    };
-    // stderr only on failure: Formal AI treats non-empty stderr as an error.
-    if (exitCode !== 0 || timedOut) {
-      receipt.stderr = clampToolOutput(result.error || result.stderr || '');
-    }
-    if (timedOut) {
-      receipt.timed_out = true;
-      receipt.error = `command timed out after ${commandTimeoutMs}ms`;
-    }
-    return { ok: !timedOut && exitCode === 0, output: JSON.stringify(receipt) };
-  }
-  if (READ_TOOL_NAMES.has(name.toLowerCase())) {
-    const rawPath = pathArgOf(args);
-    const target = rawPath ? path.resolve(cwd, rawPath) : '';
-    // One source_read shape shared by every outcome; spreads keep key order.
-    const sourceRead = {
-      path: rawPath,
-      success: false,
-      complete: false,
-      format: 'raw',
-    };
-    if (!target) {
-      return {
-        ok: false,
-        output: JSON.stringify({ error: 'missing path' }),
-        sourceRead: { ...sourceRead, error: 'missing path' },
-      };
-    }
-    try {
-      // Structured success receipt plus source_read metadata.
-      const content = clampToolOutput(fs.readFileSync(target, 'utf8'));
-      return {
-        ok: true,
-        output: JSON.stringify({
-          path: rawPath,
-          success: true,
-          complete: true,
-          format: 'raw',
-          exit_code: 0,
-          content,
-        }),
-        sourceRead: { ...sourceRead, success: true, complete: true },
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        output: JSON.stringify({ error: error.message, path: rawPath }),
-        sourceRead: {
-          ...sourceRead,
-          error_code: error.code === 'ENOENT' ? 'ENOENT' : null,
-          error: error.message,
-        },
-      };
-    }
-  }
-  if (EDIT_TOOL_NAMES.has(name.toLowerCase())) {
-    const rawPath = pathArgOf(args);
-    const target = rawPath ? path.resolve(cwd, rawPath) : '';
-    if (!target) {
-      return { ok: false, output: JSON.stringify({ error: 'missing path' }) };
-    }
-    if (
-      typeof args.old_string !== 'string' ||
-      typeof args.new_string !== 'string'
-    ) {
-      return {
-        ok: false,
-        output: JSON.stringify({
-          error: 'old_string and new_string must be strings',
-          path: rawPath,
-        }),
-      };
-    }
-    const replaceAll = args.replace_all === true;
-    try {
-      // Literal replacement: replace_all swaps every occurrence; otherwise
-      // exactly one match is required and zero or several matches are errors.
-      const content = fs.readFileSync(target, 'utf8');
-      if (replaceAll) {
-        const parts = content.split(args.old_string);
-        const replacements = parts.length - 1;
-        if (replacements === 0) {
-          return {
-            ok: false,
-            output: JSON.stringify({
-              error: 'no occurrence of old_string',
-              path: rawPath,
-            }),
-          };
-        }
-        const updated = parts.join(args.new_string);
-        fs.writeFileSync(target, updated, 'utf8');
-        return {
-          ok: true,
-          output: JSON.stringify({ ok: true, path: rawPath, replacements }),
-        };
-      }
-      const index = content.indexOf(args.old_string);
-      if (index === -1) {
-        return {
-          ok: false,
-          output: JSON.stringify({
-            error: 'no occurrence of old_string',
-            path: rawPath,
-          }),
-        };
-      }
-      if (content.indexOf(args.old_string, index + 1) !== -1) {
-        return {
-          ok: false,
-          output: JSON.stringify({
-            error: 'multiple occurrences of old_string',
-            path: rawPath,
-          }),
-        };
-      }
-      const updated =
-        content.slice(0, index) +
-        args.new_string +
-        content.slice(index + args.old_string.length);
-      fs.writeFileSync(target, updated, 'utf8');
-      return {
-        ok: true,
-        output: JSON.stringify({ ok: true, path: rawPath, replacements: 1 }),
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        output: JSON.stringify({ error: error.message, path: rawPath }),
-      };
-    }
-  }
-  if (WRITE_TOOL_NAMES.has(name.toLowerCase())) {
-    const target =
-      typeof args.path === 'string' && args.path.trim()
-        ? path.resolve(cwd, args.path.trim())
-        : '';
-    if (!target) {
-      return { ok: false, output: JSON.stringify({ error: 'missing path' }) };
-    }
-    const content = typeof args.content === 'string' ? args.content : '';
-    try {
-      fs.mkdirSync(path.dirname(target), { recursive: true });
-      fs.writeFileSync(target, content, 'utf8');
-      return {
-        ok: true,
-        output: JSON.stringify({
-          ok: true,
-          path: args.path,
-          bytes: Buffer.byteLength(content, 'utf8'),
-          exit_code: 0,
-        }),
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        output: JSON.stringify({ error: error.message, path: args.path }),
-      };
-    }
-  }
-  return {
-    ok: false,
-    output: JSON.stringify({ error: `unsupported tool: ${name}` }),
-  };
-}
+import {
+  AGENT_TOOLS,
+  DEFAULT_COMMAND_TIMEOUT_MS,
+  executeToolCall,
+} from './natural-language-tools.js';
 
 // The first choice's assistant message from a chat-completions body, or null.
 function assistantMessageOf(body) {
@@ -447,6 +161,16 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
   for (;;) {
     roundNumber += 1;
     const requestMessages = boundAgentMessages(messages, contextBudget);
+    if (contextCharacters(requestMessages) > contextBudget) {
+      stopReason = 'context-budget';
+      receipt = {
+        ok: false,
+        status: null,
+        body: '',
+        error: 'required messages exceed the context budget',
+      };
+      break;
+    }
     receipt = await dispatchAgentRound(
       commander,
       postChatMessages,
@@ -466,6 +190,9 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
       }
     );
     const message = receipt.ok ? assistantMessageOf(receipt.body) : null;
+    if (!receipt.ok && !receipt.error) {
+      receipt.error = `HTTP status ${receipt.status}`;
+    }
     const calls = Array.isArray(message?.tool_calls) ? message.tool_calls : [];
     const historical = receipt.native ? completedTools(receipt.body) : null;
     const round = {
@@ -685,10 +412,7 @@ async function runNaturalLanguageMode(options) {
   const callTarget = async (target) => {
     const baseUrl = targetBaseUrl(target, config);
     // An unconfigured endpoint renders once as a failed session block.
-    if (
-      !baseUrl &&
-      !(agentTargets.includes(target) && agentCommander.available)
-    ) {
+    if (!baseUrl && !agentTargets.includes(target)) {
       const failure = 'endpoint not configured';
       separateSessions();
       // Header metadata then the failed footer; nothing ran.
@@ -832,6 +556,9 @@ async function runNaturalLanguageMode(options) {
       try {
         const targetDir = path.join(taskDir, target);
         fs.mkdirSync(targetDir, { recursive: true });
+        if (!fs.lstatSync(targetDir).isDirectory()) {
+          throw new Error('Invalid target log directory');
+        }
         const logPath = path.join(targetDir, `${stamp}.log`);
         const targetLog = createStreamLog(logPath);
         try {

@@ -616,3 +616,58 @@ describe('natural-language-mode runAgentTarget', () => {
     cleanup(logDir);
   });
 });
+
+it('marks a bounded read as incomplete and rejects an expanding edit before writing', async () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'big.txt');
+  const call = (name, args) =>
+    executeToolCall(
+      {
+        function: {
+          name,
+          arguments: JSON.stringify({ path: 'big.txt', ...args }),
+        },
+      },
+      dir
+    );
+  try {
+    fs.writeFileSync(file, 'a'.repeat(256 * 1024 + 1));
+    const read = await call('read_file');
+    expect(read.sourceRead.complete).toBe(false);
+    expect(JSON.parse(read.output).complete).toBe(false);
+    fs.writeFileSync(file, 'abc');
+    const edit = await call('edit', {
+      old_string: '',
+      new_string: 'x',
+      replace_all: true,
+    });
+    expect(edit.ok).toBe(false);
+    expect(fs.readFileSync(file, 'utf8')).toBe('abc');
+  } finally {
+    cleanup(dir);
+  }
+});
+
+it('fails a requested agent without a transport and keeps a failure receipt', async () => {
+  const dir = tempDir();
+  try {
+    const config = {
+      ...plainConfig(dir),
+      targets: ['qwen'],
+      agentTargets: ['qwen'],
+      agentCommander: { available: false, bin: null },
+    };
+    const run = await runNaturalLanguageMode({ request: 'list', config });
+    expect(run.succeeded).toBe(false);
+    expect(run.results[0].error).toBe('endpoint not configured');
+    expect(fs.existsSync(run.results[0].logPath)).toBe(true);
+    const pinned = await runAgentTarget(null, 'qwen', 'required prompt', {
+      agentCommander: config.agentCommander,
+      contextBudget: 5,
+    });
+    expect(pinned.stopReason).toBe('context-budget');
+    expect(pinned.settled).toBe(false);
+  } finally {
+    cleanup(dir);
+  }
+});

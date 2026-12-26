@@ -105,6 +105,7 @@ function reasoningTextOf(message) {
 function buildTrace(target, agent, text, settled) {
   const reason =
     {
+      'context-budget': 'context budget reached',
       'round-cap': 'round cap reached',
       'history-budget': 'history budget reached',
       'time-budget': 'time budget elapsed',

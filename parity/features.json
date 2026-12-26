@@ -14,6 +14,7 @@
           "js/src/lib/natural-language-trace.js",
           "js/src/lib/natural-language-context.js",
           "js/src/lib/natural-language-store.js",
+          "js/src/lib/natural-language-tools.js",
           "js/src/lib/natural-language-chat.js",
           "js/src/lib/natural-language-summary.js",
           "js/src/lib/spine-sink.js"

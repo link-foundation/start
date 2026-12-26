@@ -204,3 +204,15 @@ describe('natural-language-context bounding phases', () => {
     ).toBe('t'.repeat(20));
   });
 });
+
+it('bounds the combined size of multiple recent tool results', () => {
+  const messages = [
+    { role: 'user', content: 'inspect both files' },
+    ...scriptedRound(1, 400),
+    ...scriptedRound(2, 400),
+  ];
+  const bounded = boundAgentMessages(messages, 1500);
+  expect(contextCharacters(bounded)).toBeLessThanOrEqual(1500);
+  expectPaired(bounded);
+  expect(bounded[0]).toEqual(messages[0]);
+});
