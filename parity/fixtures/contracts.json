@@ -157,6 +157,20 @@
   },
   "substitutions": [
     {
+      "name": "anonymous rule records preserve order across repeated relations",
+      "config": "rule \"a\" \"one\"\nrule \"b\" \"two\"\nrule \"a\" \"three\"\n",
+      "input": "a",
+      "expected": "one",
+      "ordered": [["a", "one"], ["b", "two"], ["a", "three"]]
+    },
+    {
+      "name": "legacy named rule records keep duplicates in file order",
+      "config": "rule:\n  \"a\"\n  \"one\"\nrule:\n  \"b\"\n  \"two\"\nrule:\n  \"a\"\n  \"three\"\n",
+      "input": "b",
+      "expected": "two",
+      "ordered": [["a", "one"], ["b", "two"], ["a", "three"]]
+    },
+    {
       "name": "indented aliases preserve punctuation and shell quoting",
       "config": "# User rules\nrule:\n  \"show (#fixture): $name\"\n  'printf \"%s\\n\" \"$name # kept\"' # explanation\n",
       "input": "show (#fixture): sample",

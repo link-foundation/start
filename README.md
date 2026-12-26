@@ -182,13 +182,14 @@ reuse their folder and append new logs.
 
 Commands can be expressed in plain English using patterns defined in `substitutions.lino`. This file uses [Links Notation](https://github.com/link-foundation/links-notation) style patterns with variables.
 
-Define each rule with two quoted references, the pattern and the shell command.
-Indent both beneath `rule:`.
+Each row is an anonymous relation headed by `rule`, followed by the quoted
+pattern and replacement. The first matching row wins. Repeating the relation
+introduces no global definitions. Both readers also accept legacy indented
+`rule:` records. They interpret each occurrence locally in file order, even
+when a global graph reader would see duplicate definitions.
 
 ```lino
-rule:
-  "install $packageName npm package"
-  "npm install $packageName"
+rule "install $packageName npm package" "npm install $packageName"
 ```
 
 For example, `$ install express npm package` executes `npm install express`.
