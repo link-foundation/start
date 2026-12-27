@@ -746,7 +746,7 @@ fn gates_pull_requests_on_every_dependency_being_its_latest_release() {
         .into_iter()
         .find(|job| job.name == "lint")
         .expect("rust.yml has no lint job");
-    assert!(lint.body.contains("cargo update --dry-run --color never"));
+    assert!(lint.body.contains("cargo update --locked"));
 }
 
 #[test]

@@ -26,7 +26,7 @@
  * `--lockfiles` additionally checks that the JavaScript lockfiles already
  * contain the newest versions the declared ranges allow, transitive
  * dependencies included. Cargo.lock gets the same check from
- * `cargo update --dry-run` in the Rust lint job (rust.yml), because cargo
+ * `cargo update --locked` in the Rust lint job (rust.yml), because cargo
  * belongs to the Rust stage only (scripts/check-javascript-first.mjs).
  *
  * Usage: bun scripts/check-dependency-freshness.mjs [--report] [--lockfiles]

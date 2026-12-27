@@ -551,7 +551,7 @@ describe('CI workflow invariants', () => {
     const lint = parseJobs(readWorkflow('rust.yml')).find(
       (job) => job.name === 'lint'
     );
-    assert.match(lint.body, /cargo update --dry-run --color never/);
+    assert.match(lint.body, /cargo update --locked/);
   });
 
   it('reports a failed Rust test as a failed test, not low coverage', () => {

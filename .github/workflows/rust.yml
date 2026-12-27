@@ -251,13 +251,8 @@ jobs:
       - name: Check Cargo.lock has the latest compatible crates
         if: github.event_name == 'pull_request'
         working-directory: rust
-        run: |
-          set -o pipefail
-          cargo update --dry-run --color never 2>&1 | tee "$RUNNER_TEMP/cargo-update.txt"
-          if grep -Eq '^ *(Updating|Adding|Removing|Downgrading) [^ ]+ v[0-9]' "$RUNNER_TEMP/cargo-update.txt"; then
-            echo "::error file=rust/Cargo.lock::Cargo.lock is behind the latest compatible crates; run 'cargo update' in rust/"
-            exit 1
-          fi
+        # Let Cargo reject a changed resolution without parsing its progress output.
+        run: cargo update --locked
 
       - name: Check formatting
         working-directory: rust
