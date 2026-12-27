@@ -3086,3 +3086,400 @@ branch 'issue-303-515b111a7e5d' set up to track 'origin/issue-303-515b111a7e5d'.
 [2026-12-27T10:00:13.441Z] [INFO]    Solve resume mode:   "/home/box/.nvm/versions/node/v26.15.1/bin/node" "/home/box/.bun/install/global/node_modules/@link-assistant/hive-mind/src/cli/solve.mjs" "https://github.com/link-foundation/start/issues/303" --resume "01a2b68c-8551-7510-94e7-37dfa5643b56" --tool "codex" --model "gpt-6.3-astra" --fallback-model "gpt-6.2-sol" --working-directory "/tmp/gh-issue-solver-1798358484301"
 [2026-12-27T10:00:13.442Z] [INFO] 
 [2026-12-27T10:00:13.443Z] [INFO] 🔍 Development log finalize: issue #303, PR #304, branch issue-303-515b111a7e5d, session 01a2b68c-8551-7510-94e7-37dfa5643b56, log slice from byte 0
+[2026-12-27T10:00:15.657Z] [INFO]   🔒 Sanitized 8 secrets:
+[2026-12-27T10:00:15.659Z] [INFO]       • Known tokens: 0
+[2026-12-27T10:00:15.660Z] [INFO]       • Secretlint: 0 detections
+[2026-12-27T10:00:15.661Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 0 detections
+[2026-12-27T10:00:15.661Z] [INFO]       • Hex tokens: 8
+[2026-12-27T10:00:30.807Z] [INFO]   🔒 Sanitized 36 secrets:
+[2026-12-27T10:00:30.808Z] [INFO]       • Known tokens: 0
+[2026-12-27T10:00:30.809Z] [INFO]       • Secretlint: 0 detections
+[2026-12-27T10:00:30.809Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 36 detections
+[2026-12-27T10:00:30.810Z] [INFO]       • Hex tokens: 0
+[2026-12-27T10:00:35.832Z] [INFO]   🔒 Sanitized 12 secrets:
+[2026-12-27T10:00:35.833Z] [INFO]       • Known tokens: 0
+[2026-12-27T10:00:35.834Z] [INFO]       • Secretlint: 0 detections
+[2026-12-27T10:00:35.835Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 12 detections
+[2026-12-27T10:00:35.837Z] [INFO]       • Hex tokens: 0
+[2026-12-27T10:00:43.465Z] [INFO]   🔒 Sanitized 25 secrets:
+[2026-12-27T10:00:43.466Z] [INFO]       • Known tokens: 0
+[2026-12-27T10:00:43.467Z] [INFO]       • Secretlint: 0 detections
+[2026-12-27T10:00:43.467Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 9 detections
+[2026-12-27T10:00:43.468Z] [INFO]       • Hex tokens: 16
+[2026-12-27T10:00:55.419Z] [INFO]   🔒 Sanitized 58 secrets:
+[2026-12-27T10:00:55.421Z] [INFO]       • Known tokens: 0
+[2026-12-27T10:00:55.423Z] [INFO]       • Secretlint: 0 detections
+[2026-12-27T10:00:55.424Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 58 detections
+[2026-12-27T10:00:55.427Z] [INFO]       • Hex tokens: 0
+[2026-12-27T10:01:01.175Z] [INFO]   🔒 Sanitized 17 secrets:
+[2026-12-27T10:01:01.177Z] [INFO]       • Known tokens: 0
+[2026-12-27T10:01:01.178Z] [INFO]       • Secretlint: 0 detections
+[2026-12-27T10:01:01.179Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 14 detections
+[2026-12-27T10:01:01.181Z] [INFO]       • Hex tokens: 3
+[2026-12-27T10:01:03.924Z] [INFO]   🔒 Sanitized 3 secrets:
+[2026-12-27T10:01:03.926Z] [INFO]       • Known tokens: 0
+[2026-12-27T10:01:03.927Z] [INFO]       • Secretlint: 0 detections
+[2026-12-27T10:01:03.930Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 3 detections
+[2026-12-27T10:01:03.932Z] [INFO]       • Hex tokens: 0
+[2026-12-27T10:01:27.610Z] [INFO] 🧾 Development log artifacts written to dev/log/issues/303/pulls/304/sessions/01a2b68c-8551-7510-94e7-37dfa5643b56 (log bytes 0-1870885)
+[2026-12-27T10:01:27.612Z] [INFO] 🧾 Development log artifacts written to ./dev/log/issues/303/pulls/304
+[2026-12-27T10:01:27.811Z] [STDERR] → lint-staged could not find any staged files matching configured tasks.
+[2026-12-27T10:01:27.831Z] [STDOUT] [issue-303-515b111a7e5d 31849c7] Add development log for issue #303 PR #304
+ 3 files changed, 5360 insertions(+)
+ create mode 100644 dev/log/issues/303/pulls/304/sessions/01a2b68c-8551-7510-94e7-37dfa5643b56/codex-01a2b68c-8551-7510-94e7-37dfa5643b56.jsonl
+ create mode 100644 dev/log/issues/303/pulls/304/sessions/01a2b68c-8551-7510-94e7-37dfa5643b56/metadata.json
+ create mode 100644 dev/log/issues/303/pulls/304/sessions/01a2b68c-8551-7510-94e7-37dfa5643b56/solve.log
+[2026-12-27T10:01:27.832Z] [INFO] ✅ Development log committed
+[2026-12-27T10:01:34.741Z] [STDOUT] To https://github.com/link-foundation/start.git
+   05c5591..31849c7  issue-303-515b111a7e5d -> issue-303-515b111a7e5d
+[2026-12-27T10:01:34.757Z] [INFO] ✅ Development log pushed
+[2026-12-27T10:01:34.762Z] [INFO] 🔍 Checking if AI created any comments during session (--auto-attach-solution-summary)...
+[2026-12-27T10:01:36.364Z] [INFO] 🔎 Checking comments by 'konard' after session start 2026-12-27T08:08:52.501Z (PR #304, issue #303)
+[2026-12-27T10:01:37.923Z] [INFO]    📨 PR conversation comments after session start by 'konard' (excluding tool-generated): 0
+[2026-12-27T10:01:39.360Z] [INFO]    📝 PR review (inline) comments after session start by 'konard': 0
+[2026-12-27T10:01:40.984Z] [INFO]    📝 PR reviews after session start by 'konard': 0
+[2026-12-27T10:01:42.483Z] [INFO]    📨 Issue comments after session start by 'konard' (excluding tool-generated): 0
+[2026-12-27T10:01:42.487Z] [INFO] 📝 No AI comments detected, attaching working session summary...
+[2026-12-27T10:01:59.323Z] [INFO] ✅ Working session summary attached to pr #304 (id=8117542999)
+[2026-12-27T10:01:59.325Z] [INFO] 
+[2026-12-27T10:01:59.325Z] [INFO] 🔍 Searching for created pull requests or comments...
+[2026-12-27T10:02:00.850Z] [INFO] 
+[2026-12-27T10:02:00.850Z] [INFO] 🔍 Checking for pull requests from branch issue-303-515b111a7e5d...
+[2026-12-27T10:02:02.793Z] [INFO]   ✅ Found pull request #304: "fix(ci): recover unassigned runners and verify CodeQL and link reports"
+[2026-12-27T10:02:21.442Z] [INFO]    🔍 PR #304 draft state: isDraft=false, state=OPEN
+[2026-12-27T10:02:21.444Z] [INFO] ✅ PR status: Already in ready for review
+[2026-12-27T10:02:21.445Z] [INFO] 
+[2026-12-27T10:02:21.445Z] [INFO] 📎 Uploading solution draft log to Pull Request...
+[2026-12-27T10:02:21.448Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"uploading-log","since":"2026-12-27T10:02:21.446Z","at":"2026-12-27T10:02:21.446Z"}
+[2026-12-27T10:02:21.449Z] [STDERR] [use-m] use('fs') joined an in-flight load (alias fs-v-latest)
+[2026-12-27T10:02:21.458Z] [INFO] 📈 Resource usage (log upload start, 2MB log):
+[2026-12-27T10:02:21.458Z] [INFO]    CPU load: 3.69 4.50 3.44 (12 CPUs)
+[2026-12-27T10:02:21.458Z] [INFO]    Memory: 3.8 GB available / 7.7 GB total (4.0 GB used)
+[2026-12-27T10:02:21.458Z] [INFO]    Process RSS: 238 MB, V8 heap: 69 MB used of 1.0 GB limit (6.6%)
+[2026-12-27T10:02:21.458Z] [INFO]    Disk (/): 369.1 GB available / 452.1 GB total (13.3% used)
+[2026-12-27T10:02:21.458Z] [INFO]    Container memory (cgroup v2): 449 MB used of 1.9 GB limit, peak 1.9 GB; processes killed by the OOM killer so far: 0
+[2026-12-27T10:02:21.458Z] [INFO] 📈 [RESOURCES] phase=log_upload_start ts=2026-12-27T10%3A02%3A21.455Z load1=3.69 load5=4.5 load15=3.44 cpuCount=12 memTotalBytes=8319238144 memAvailableBytes=4030885888 memUsedBytes=4288352256 processRssBytes=249470976 processHeapUsedBytes=72223184 processHeapTotalBytes=76402688 processExternalBytes=30356554 processHeapLimitBytes=1090256896 processHeapUsedPercent=6.6244189112654785 diskPath=%2F diskTotalBytes=485473984512 diskAvailableBytes=396323573760 diskUsedBytes=64414453760 diskUsedPercent=13.26836366417237 mem=3.8%20GB%20available%20%2F%207.7%20GB%20total heap=69%20MB%20used%20of%201.0%20GB%20limit%20(6.6%25) disk=369.1%20GB%20available%20%2F%20452.1%20GB%20total cgroupVersion=2 cgroupMemLimitBytes=2079809536 cgroupMemCurrentBytes=470589440 cgroupMemPeakBytes=2079809536 cgroupOomEvents=0 cgroupOomKills=0
+[2026-12-27T10:02:21.460Z] [INFO]   🤖 Using result JSON modelUsage (1 models): gpt-6.3-astra
+[2026-12-27T10:02:30.225Z] [INFO]   🤖 Model info fetched for comment
+[2026-12-27T10:02:30.231Z] [INFO]   ⏭️  Log is 2MB — skipping inline comment construction, the log goes straight to gh-upload-log
+[2026-12-27T10:02:30.233Z] [INFO]   📁 Log file too large for inline comment (2MB), using gh-upload-log
+[2026-12-27T10:02:30.233Z] [INFO]   📎 Uploading log using gh-upload-log...
+[2026-12-27T10:02:32.007Z] [INFO]   🔍 Repository visibility: public, log upload will be public
+[2026-12-27T10:02:33.823Z] [INFO]   🔒 Sanitized 8 secrets:
+[2026-12-27T10:02:33.825Z] [INFO]       • Known tokens: 0
+[2026-12-27T10:02:33.825Z] [INFO]       • Secretlint: 0 detections
+[2026-12-27T10:02:33.826Z] [INFO]       • @link-foundation/sensitive-data-sanitizer: 0 detections
+[2026-12-27T10:02:33.827Z] [INFO]       • Hex tokens: 8
+[2026-12-27T10:02:37.217Z] [INFO]   🧼 Streamed sanitize: 1878394 bytes in 2 block(s)
+[2026-12-27T10:02:37.218Z] [INFO]   📤 Running: gh-upload-log /tmp/hive-mind-log-upload-OqoNJW/sanitized.log --public --description "Solution draft log for https://github.com/link-foundation/start/pull/304" --verbose
+[2026-12-27T10:02:37.219Z] [STDERR] [use-m] use('child_process') loading (alias child_process-v-latest)
+[2026-12-27T10:02:37.220Z] [STDERR] [use-m] use('child_process') loaded in 1ms
+[2026-12-27T10:02:51.568Z] [INFO]   🔍 Fetching gist metadata for raw URL resolution (gistId=bca2f04f0571d30ca065ab24c8bad82c)
+[2026-12-27T10:02:54.046Z] [INFO]   📥 Gist metadata fetch completed (code=0)
+[2026-12-27T10:02:54.053Z] [INFO]   🧩 Gist metadata resolved owner=konard, commitSha=f45a2e0d4a05e0632dde76bc0f0f25adc7b5ccf7, fileName=tmp-hive-mind-log-upload-OqoNJW-sanitized.log.txt
+[2026-12-27T10:02:54.056Z] [INFO]   ✅ Upload successful: https://gist.github.com/konard/bca2f04f0571d30ca065ab24c8bad82c
+[2026-12-27T10:02:54.056Z] [INFO]   📊 Type: gist, Chunks: 1
+[2026-12-27T10:02:54.058Z] [INFO]   🔗 Raw URL: https://gist.githubusercontent.com/konard/bca2f04f0571d30ca065ab24c8bad82c/raw/f45a2e0d4a05e0632dde76bc0f0f25adc7b5ccf7/tmp-hive-mind-log-upload-OqoNJW-sanitized.log.txt
+[2026-12-27T10:02:54.098Z] [STDERR] [use-m] use('fs') joined an in-flight load (alias fs-v-latest)
+[2026-12-27T10:02:56.037Z] [INFO]   ✅ Solution draft log uploaded to Pull Request as public Gist (comment id=8117560812)
+[2026-12-27T10:02:56.037Z] [INFO]   🔗 Log URL: https://gist.githubusercontent.com/konard/bca2f04f0571d30ca065ab24c8bad82c/raw/f45a2e0d4a05e0632dde76bc0f0f25adc7b5ccf7/tmp-hive-mind-log-upload-OqoNJW-sanitized.log.txt
+[2026-12-27T10:02:56.038Z] [INFO]   📊 Log size: 1832KB
+[2026-12-27T10:02:56.043Z] [INFO] 📈 Resource usage (log upload end):
+[2026-12-27T10:02:56.043Z] [INFO]    CPU load: 2.95 4.22 3.38 (12 CPUs)
+[2026-12-27T10:02:56.043Z] [INFO]    Memory: 4.0 GB available / 7.7 GB total (3.8 GB used)
+[2026-12-27T10:02:56.043Z] [INFO]    Process RSS: 253 MB, V8 heap: 83 MB used of 1.0 GB limit (8.0%)
+[2026-12-27T10:02:56.043Z] [INFO]    Disk (/): 369.1 GB available / 452.1 GB total (13.3% used)
+[2026-12-27T10:02:56.043Z] [INFO]    Container memory (cgroup v2): 481 MB used of 1.9 GB limit, peak 1.9 GB; processes killed by the OOM killer so far: 0
+[2026-12-27T10:02:56.043Z] [INFO] 📈 [RESOURCES] phase=log_upload_end ts=2026-12-27T10%3A02%3A56.039Z load1=2.95 load5=4.22 load15=3.38 cpuCount=12 memTotalBytes=8319238144 memAvailableBytes=4250705920 memUsedBytes=4068532224 processRssBytes=265310208 processHeapUsedBytes=87480184 processHeapTotalBytes=90750976 processExternalBytes=6143311 processHeapLimitBytes=1090256896 processHeapUsedPercent=8.023813866342195 diskPath=%2F diskTotalBytes=485473984512 diskAvailableBytes=396320878592 diskUsedBytes=64417148928 diskUsedPercent=13.268918826361483 mem=4.0%20GB%20available%20%2F%207.7%20GB%20total heap=83%20MB%20used%20of%201.0%20GB%20limit%20(8.0%25) disk=369.1%20GB%20available%20%2F%20452.1%20GB%20total cgroupVersion=2 cgroupMemLimitBytes=2079809536 cgroupMemCurrentBytes=504201216 cgroupMemPeakBytes=2079809536 cgroupOomEvents=0 cgroupOomKills=0
+[2026-12-27T10:02:56.044Z] [INFO] 
+[2026-12-27T10:02:56.044Z] [INFO] 🎉 SUCCESS: A solution draft has been prepared as a pull request
+[2026-12-27T10:02:56.045Z] [INFO] 📍 URL: https://github.com/link-foundation/start/pull/304
+[2026-12-27T10:02:56.046Z] [INFO] 📎 Solution draft log has been attached to the Pull Request
+[2026-12-27T10:02:56.046Z] [INFO] 
+[2026-12-27T10:02:56.046Z] [INFO] ✨ Please review the pull request for the proposed solution draft.
+[2026-12-27T10:02:56.047Z] [INFO] 
+[2026-12-27T10:02:56.047Z] [INFO] 🔄 Auto-merge mode enabled - will merge the pull request once CI passes and it is mergeable
+[2026-12-27T10:02:56.051Z] [INFO]    Completion restarts skipped: the requirements report is experimental and off by default (--requirements-report enables it)
+[2026-12-27T10:02:56.051Z] [INFO] 
+[2026-12-27T10:02:56.052Z] [INFO] 🔍 Auto-restart debug:
+[2026-12-27T10:02:56.052Z] [INFO]    argv.watch (user flag): false
+[2026-12-27T10:02:56.053Z] [INFO]    shouldRestart (auto-detected): false
+[2026-12-27T10:02:56.053Z] [INFO]    temporaryWatch (will be enabled): false
+[2026-12-27T10:02:56.053Z] [INFO]    prNumber: 304
+[2026-12-27T10:02:56.054Z] [INFO]    prBranch: null
+[2026-12-27T10:02:56.057Z] [INFO]    branchName: issue-303-515b111a7e5d
+[2026-12-27T10:02:56.057Z] [INFO]    isContinueMode: false
+[2026-12-27T10:02:56.058Z] [INFO] 
+[2026-12-27T10:02:56.058Z] [INFO] 📊 startWatchMode called with:
+[2026-12-27T10:02:56.059Z] [INFO]    argv.watch: false
+[2026-12-27T10:02:56.059Z] [INFO]    params.prNumber: 304
+[2026-12-27T10:02:56.060Z] [INFO]    Watch mode not enabled - exiting startWatchMode
+[2026-12-27T10:02:56.065Z] [STDOUT] Initial commit with task details
+
+Adding .gitkeep for PR creation (default mode).
+This file will be removed when the task is complete.
+
+Issue: https://github.com/link-foundation/start/issues/303
+
+[2026-12-27T10:02:56.066Z] [INFO] 🔄 Cleanup:                  Reverting .gitkeep commit
+[2026-12-27T10:02:56.066Z] [INFO]    Using saved commit hash: 893a000...
+[2026-12-27T10:02:58.349Z] [STDOUT] From https://github.com/link-foundation/start
+ * branch            issue-303-515b111a7e5d -> FETCH_HEAD
+[2026-12-27T10:02:58.353Z] [STDOUT] Already up to date.
+[2026-12-27T10:02:58.354Z] [INFO]    Synced local branch before cleanup
+[2026-12-27T10:02:58.359Z] [INFO]    .gitkeep changed after the initial auto-commit; leaving PR changes untouched
+[2026-12-27T10:03:00.145Z] [INFO]    🔍 PR #304 draft state: isDraft=false, state=OPEN
+[2026-12-27T10:03:00.146Z] [INFO]   ✅ PR status:              Already in ready for review
+[2026-12-27T10:03:00.146Z] [INFO] Auto-merge preflight monitoring active=false
+[2026-12-27T10:03:01.857Z] [VERBOSE] [VERBOSE] /merge: Merge permissions for link-foundation/start: push=true, admin=true, maintain=true
+[2026-12-27T10:03:01.857Z] [VERBOSE] [VERBOSE] /merge: Can merge: true
+[2026-12-27T10:03:01.858Z] [INFO] Auto-merge monitoring active=true
+[2026-12-27T10:03:01.863Z] [INFO] 
+[2026-12-27T10:03:01.864Z] [INFO] 🔄 AUTO-RESTART-UNTIL-MERGEABLE MODE ACTIVE 
+[2026-12-27T10:03:01.864Z] [INFO]    Monitoring PR:          #304
+[2026-12-27T10:03:01.865Z] [INFO]    Mode:                   Auto-merge (will merge when ready)
+[2026-12-27T10:03:01.865Z] [INFO]    Checking interval:      120 seconds (minimum: 120s)
+[2026-12-27T10:03:01.866Z] [INFO]    Initial cooldown:       120 seconds
+[2026-12-27T10:03:01.866Z] [INFO]    Max restart iterations: 5
+[2026-12-27T10:03:01.867Z] [INFO]    Max limit resumes:      5
+[2026-12-27T10:03:01.867Z] [INFO]    Watch timeout:          24 hour(s)
+[2026-12-27T10:03:01.867Z] [INFO]    Wait for all repo actions: No (PR-scoped CI only)
+[2026-12-27T10:03:01.868Z] [INFO]    Stop conditions:        PR merged, PR closed, or becomes mergeable
+[2026-12-27T10:03:01.868Z] [INFO]    Restart triggers:       New comments and reviews, unresolved review threads, review bot findings, issue title/description edits, CI failures, merge conflicts
+[2026-12-27T10:03:01.877Z] [INFO]    Review bots:            chatgpt-codex-connector[bot], coderabbitai[bot], copilot-pull-request-reviewer[bot], gemini-code-assist[bot], sourcery-ai[bot], qodo-merge-pro[bot], cursor[bot], greptile-apps[bot] (wait up to 15 minute(s) for their review of the head commit)
+[2026-12-27T10:03:01.877Z] [INFO] 
+[2026-12-27T10:03:01.878Z] [INFO] Press Ctrl+C to stop watching manually
+[2026-12-27T10:03:01.878Z] [INFO] 
+[2026-12-27T10:03:01.879Z] [INFO] ⏳ Initial cooldown:         Waiting 120s before first check...
+[2026-12-27T10:03:01.880Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":0,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:03:01.879Z"}
+[2026-12-27T10:05:01.855Z] [INFO] ✅ Cooldown complete:        Starting monitoring loop
+[2026-12-27T10:05:01.859Z] [INFO] 
+[2026-12-27T10:05:01.862Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":1,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:05:01.862Z"}
+[2026-12-27T10:05:10.598Z] [INFO] 🔍 Check #1:                 2026-12-27T10:05:01.862Z
+[2026-12-27T10:05:15.526Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:05:15.553Z] [VERBOSE] [VERBOSE] /merge:   Total: 25, Passed: 22, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 3, Queued: 0
+[2026-12-27T10:05:15.563Z] [INFO] [VERBOSE] /merge: 3 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:05:15.565Z] [VERBOSE] [2026-12-27T10:05:15.564Z] [VERBOSE] /merge: 3 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:05:15.569Z] [INFO] [VERBOSE] /merge:   - Test (Bun on macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557935
+[2026-12-27T10:05:15.573Z] [VERBOSE] [2026-12-27T10:05:15.572Z] [VERBOSE] /merge:   - Test (Bun on macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557935
+[2026-12-27T10:05:15.576Z] [INFO] [VERBOSE] /merge:   - Test (Bun on ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557901
+[2026-12-27T10:05:15.581Z] [VERBOSE] [2026-12-27T10:05:15.580Z] [VERBOSE] /merge:   - Test (Bun on ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557901
+[2026-12-27T10:05:15.582Z] [INFO] [VERBOSE] /merge:   - Code Coverage (JavaScript): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557862
+[2026-12-27T10:05:15.583Z] [VERBOSE] [2026-12-27T10:05:15.583Z] [VERBOSE] /merge:   - Code Coverage (JavaScript): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557862
+[2026-12-27T10:05:18.314Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:05:18.318Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":1,"blocker":"ci_pending","blockerLabel":"CI","detail":"CI/CD checks are still running or queued","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:05:18.316Z"}
+[2026-12-27T10:05:52.091Z] [INFO]   ⏳ Waiting for CI:         CI/CD checks are still running or queued
+[2026-12-27T10:05:52.096Z] [INFO]                            Test (Bun on macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557935
+[2026-12-27T10:05:52.099Z] [INFO]                            Test (Bun on ubuntu-26.04) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557901
+[2026-12-27T10:05:52.101Z] [INFO]                            Code Coverage (JavaScript) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557862
+[2026-12-27T10:05:52.114Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:05:52.124Z] [INFO] 
+[2026-12-27T10:07:52.211Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":2,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:07:52.201Z"}
+[2026-12-27T10:08:00.938Z] [INFO] 🔍 Check #2:                 2026-12-27T10:07:52.201Z
+[2026-12-27T10:08:06.142Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:08:06.156Z] [VERBOSE] [VERBOSE] /merge:   Total: 25, Passed: 24, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 1, Queued: 0
+[2026-12-27T10:08:06.170Z] [INFO] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:08:06.171Z] [VERBOSE] [2026-12-27T10:08:06.170Z] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:08:06.173Z] [INFO] [VERBOSE] /merge:   - Test (Bun on ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557901
+[2026-12-27T10:08:06.174Z] [VERBOSE] [2026-12-27T10:08:06.173Z] [VERBOSE] /merge:   - Test (Bun on ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557901
+[2026-12-27T10:08:08.357Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:08:08.372Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":2,"blocker":"ci_pending","blockerLabel":"CI","detail":"Test (Bun on ubuntu-26.04) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557901","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:08:08.365Z"}
+[2026-12-27T10:09:05.604Z] [INFO]   ⏳ Waiting for CI:         Test (Bun on ubuntu-26.04) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161072557901
+[2026-12-27T10:09:05.606Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:09:05.608Z] [INFO] 
+[2026-12-27T10:11:05.612Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":3,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:11:05.593Z"}
+[2026-12-27T10:11:16.058Z] [INFO] 🔍 Check #3:                 2026-12-27T10:11:05.592Z
+[2026-12-27T10:11:22.340Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:11:22.359Z] [VERBOSE] [VERBOSE] /merge:   Total: 28, Passed: 27, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 0, Queued: 1
+[2026-12-27T10:11:22.377Z] [INFO] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:11:22.378Z] [VERBOSE] [2026-12-27T10:11:22.378Z] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:11:22.380Z] [INFO] [VERBOSE] /merge:   - JavaScript Stage: queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161075870723
+[2026-12-27T10:11:22.381Z] [VERBOSE] [2026-12-27T10:11:22.381Z] [VERBOSE] /merge:   - JavaScript Stage: queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161075870723
+[2026-12-27T10:11:24.450Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:11:24.492Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":3,"blocker":"ci_pending","blockerLabel":"CI","detail":"JavaScript Stage [queued] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161075870723","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:11:24.483Z"}
+[2026-12-27T10:11:56.333Z] [INFO]   ⏳ Waiting for CI:         JavaScript Stage [queued] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161075870723
+[2026-12-27T10:11:56.338Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:11:56.344Z] [INFO] 
+[2026-12-27T10:13:56.498Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":4,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:13:56.455Z"}
+[2026-12-27T10:14:05.348Z] [INFO] 🔍 Check #4:                 2026-12-27T10:13:56.449Z
+[2026-12-27T10:14:10.243Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:14:10.254Z] [VERBOSE] [VERBOSE] /merge:   Total: 36, Passed: 32, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 1, Queued: 3
+[2026-12-27T10:14:10.257Z] [INFO] [VERBOSE] /merge: 4 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:14:10.258Z] [VERBOSE] [2026-12-27T10:14:10.257Z] [VERBOSE] /merge: 4 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:14:10.258Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / CodeQL (Rust): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076178168
+[2026-12-27T10:14:10.259Z] [VERBOSE] [2026-12-27T10:14:10.259Z] [VERBOSE] /merge:   - Rust CI/CD / CodeQL (Rust): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076178168
+[2026-12-27T10:14:10.260Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Lint and Format Check: queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076685196
+[2026-12-27T10:14:10.260Z] [VERBOSE] [2026-12-27T10:14:10.260Z] [VERBOSE] /merge:   - Rust CI/CD / Lint and Format Check: queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076685196
+[2026-12-27T10:14:10.291Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Feature Parity and Test Count Signal: queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076685133
+[2026-12-27T10:14:10.291Z] [VERBOSE] [2026-12-27T10:14:10.291Z] [VERBOSE] /merge:   - Rust CI/CD / Feature Parity and Test Count Signal: queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076685133
+[2026-12-27T10:14:10.292Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Changelog Fragment Check: queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076685060
+[2026-12-27T10:14:10.293Z] [VERBOSE] [2026-12-27T10:14:10.293Z] [VERBOSE] /merge:   - Rust CI/CD / Changelog Fragment Check: queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076685060
+[2026-12-27T10:14:12.072Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:14:12.079Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":4,"blocker":"ci_pending","blockerLabel":"CI","detail":"CI/CD checks are still running or queued","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:14:12.078Z"}
+[2026-12-27T10:14:39.927Z] [INFO]   ⏳ Waiting for CI:         CI/CD checks are still running or queued
+[2026-12-27T10:14:39.930Z] [INFO]                            Rust CI/CD / CodeQL (Rust) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076178168
+[2026-12-27T10:14:39.931Z] [INFO]                            Rust CI/CD / Lint and Format Check [queued] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076685196
+[2026-12-27T10:14:39.932Z] [INFO]                            Rust CI/CD / Feature Parity and Test Count Signal [queued] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076685133
+[2026-12-27T10:14:39.935Z] [INFO]                            Rust CI/CD / Changelog Fragment Check [queued] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076685060
+[2026-12-27T10:14:39.936Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:14:39.937Z] [INFO] 
+[2026-12-27T10:16:40.037Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":5,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:16:40.020Z"}
+[2026-12-27T10:16:48.914Z] [INFO] 🔍 Check #5:                 2026-12-27T10:16:40.020Z
+[2026-12-27T10:16:54.026Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:16:54.038Z] [VERBOSE] [VERBOSE] /merge:   Total: 40, Passed: 35, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 4, Queued: 1
+[2026-12-27T10:16:54.042Z] [INFO] [VERBOSE] /merge: 5 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:16:54.042Z] [VERBOSE] [2026-12-27T10:16:54.042Z] [VERBOSE] /merge: 5 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:16:54.043Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (windows-2025): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198775
+[2026-12-27T10:16:54.043Z] [VERBOSE] [2026-12-27T10:16:54.043Z] [VERBOSE] /merge:   - Rust CI/CD / Test (windows-2025): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198775
+[2026-12-27T10:16:54.044Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198675
+[2026-12-27T10:16:54.045Z] [VERBOSE] [2026-12-27T10:16:54.044Z] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198675
+[2026-12-27T10:16:54.045Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Code Coverage (Rust, Linux only): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198665
+[2026-12-27T10:16:54.046Z] [VERBOSE] [2026-12-27T10:16:54.045Z] [VERBOSE] /merge:   - Rust CI/CD / Code Coverage (Rust, Linux only): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198665
+[2026-12-27T10:16:54.046Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / CodeQL (Rust): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076178168
+[2026-12-27T10:16:54.047Z] [VERBOSE] [2026-12-27T10:16:54.047Z] [VERBOSE] /merge:   - Rust CI/CD / CodeQL (Rust): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076178168
+[2026-12-27T10:16:54.047Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:16:54.047Z] [VERBOSE] [2026-12-27T10:16:54.047Z] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): queued (waiting for a runner) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:16:55.803Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:16:55.809Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":5,"blocker":"ci_pending","blockerLabel":"CI","detail":"CI/CD checks are still running or queued","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:16:55.807Z"}
+[2026-12-27T10:17:21.607Z] [INFO]   ⏳ Waiting for CI:         CI/CD checks are still running or queued
+[2026-12-27T10:17:21.611Z] [INFO]                            Rust CI/CD / Test (windows-2025) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198775
+[2026-12-27T10:17:21.613Z] [INFO]                            Rust CI/CD / Test (ubuntu-26.04) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198675
+[2026-12-27T10:17:21.615Z] [INFO]                            Rust CI/CD / Code Coverage (Rust, Linux only) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198665
+[2026-12-27T10:17:21.617Z] [INFO]                            Rust CI/CD / CodeQL (Rust) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161076178168
+[2026-12-27T10:17:21.619Z] [INFO]                            Rust CI/CD / Test (macos-26-intel) [queued] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:17:21.622Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:17:21.624Z] [INFO] 
+[2026-12-27T10:19:21.680Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":6,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:19:21.671Z"}
+[2026-12-27T10:19:30.918Z] [INFO] 🔍 Check #6:                 2026-12-27T10:19:21.671Z
+[2026-12-27T10:19:35.734Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:19:35.747Z] [VERBOSE] [VERBOSE] /merge:   Total: 40, Passed: 36, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 4, Queued: 0
+[2026-12-27T10:19:35.752Z] [INFO] [VERBOSE] /merge: 4 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:19:35.753Z] [VERBOSE] [2026-12-27T10:19:35.753Z] [VERBOSE] /merge: 4 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:19:35.754Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (windows-2025): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198775
+[2026-12-27T10:19:35.754Z] [VERBOSE] [2026-12-27T10:19:35.754Z] [VERBOSE] /merge:   - Rust CI/CD / Test (windows-2025): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198775
+[2026-12-27T10:19:35.755Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198675
+[2026-12-27T10:19:35.756Z] [VERBOSE] [2026-12-27T10:19:35.756Z] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198675
+[2026-12-27T10:19:35.756Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Code Coverage (Rust, Linux only): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198665
+[2026-12-27T10:19:35.757Z] [VERBOSE] [2026-12-27T10:19:35.757Z] [VERBOSE] /merge:   - Rust CI/CD / Code Coverage (Rust, Linux only): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198665
+[2026-12-27T10:19:35.757Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:19:35.758Z] [VERBOSE] [2026-12-27T10:19:35.758Z] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:19:37.530Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:19:37.536Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":6,"blocker":"ci_pending","blockerLabel":"CI","detail":"CI/CD checks are still running or queued","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:19:37.535Z"}
+[2026-12-27T10:20:04.076Z] [INFO]   ⏳ Waiting for CI:         CI/CD checks are still running or queued
+[2026-12-27T10:20:04.080Z] [INFO]                            Rust CI/CD / Test (windows-2025) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198775
+[2026-12-27T10:20:04.082Z] [INFO]                            Rust CI/CD / Test (ubuntu-26.04) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198675
+[2026-12-27T10:20:04.083Z] [INFO]                            Rust CI/CD / Code Coverage (Rust, Linux only) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198665
+[2026-12-27T10:20:04.086Z] [INFO]                            Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:20:04.091Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:20:04.097Z] [INFO] 
+[2026-12-27T10:22:04.216Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":7,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:22:04.201Z"}
+[2026-12-27T10:22:13.240Z] [INFO] 🔍 Check #7:                 2026-12-27T10:22:04.201Z
+[2026-12-27T10:22:18.830Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:22:18.844Z] [VERBOSE] [VERBOSE] /merge:   Total: 40, Passed: 38, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 2, Queued: 0
+[2026-12-27T10:22:18.849Z] [INFO] [VERBOSE] /merge: 2 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:22:18.849Z] [VERBOSE] [2026-12-27T10:22:18.849Z] [VERBOSE] /merge: 2 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:22:18.850Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198675
+[2026-12-27T10:22:18.850Z] [VERBOSE] [2026-12-27T10:22:18.850Z] [VERBOSE] /merge:   - Rust CI/CD / Test (ubuntu-26.04): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198675
+[2026-12-27T10:22:18.851Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:22:18.852Z] [VERBOSE] [2026-12-27T10:22:18.851Z] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:22:20.703Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:22:20.705Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":7,"blocker":"ci_pending","blockerLabel":"CI","detail":"CI/CD checks are still running or queued","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:22:20.704Z"}
+[2026-12-27T10:22:58.652Z] [INFO]   ⏳ Waiting for CI:         CI/CD checks are still running or queued
+[2026-12-27T10:22:58.659Z] [INFO]                            Rust CI/CD / Test (ubuntu-26.04) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198675
+[2026-12-27T10:22:58.665Z] [INFO]                            Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:22:58.671Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:22:58.676Z] [INFO] 
+[2026-12-27T10:24:58.717Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":8,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:24:58.710Z"}
+[2026-12-27T10:25:08.687Z] [INFO] 🔍 Check #8:                 2026-12-27T10:24:58.710Z
+[2026-12-27T10:25:13.628Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:25:13.638Z] [VERBOSE] [VERBOSE] /merge:   Total: 40, Passed: 39, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 1, Queued: 0
+[2026-12-27T10:25:13.642Z] [INFO] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:25:13.642Z] [VERBOSE] [2026-12-27T10:25:13.642Z] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:25:13.643Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:25:13.643Z] [VERBOSE] [2026-12-27T10:25:13.643Z] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:25:15.511Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:25:15.513Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":8,"blocker":"ci_pending","blockerLabel":"CI","detail":"Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:25:15.512Z"}
+[2026-12-27T10:25:41.279Z] [INFO]   ⏳ Waiting for CI:         Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:25:41.282Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:25:41.284Z] [INFO] 
+[2026-12-27T10:27:41.355Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":9,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:27:41.335Z"}
+[2026-12-27T10:27:50.497Z] [INFO] 🔍 Check #9:                 2026-12-27T10:27:41.334Z
+[2026-12-27T10:27:56.159Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:27:56.182Z] [VERBOSE] [VERBOSE] /merge:   Total: 40, Passed: 39, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 1, Queued: 0
+[2026-12-27T10:27:56.192Z] [INFO] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:27:56.193Z] [VERBOSE] [2026-12-27T10:27:56.193Z] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:27:56.194Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:27:56.195Z] [VERBOSE] [2026-12-27T10:27:56.194Z] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:27:57.971Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:27:57.974Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":9,"blocker":"ci_pending","blockerLabel":"CI","detail":"Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:27:57.973Z"}
+[2026-12-27T10:28:31.990Z] [INFO]   ⏳ Waiting for CI:         Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:28:32.002Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:28:32.004Z] [INFO] 
+[2026-12-27T10:30:32.084Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":10,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:30:32.075Z"}
+[2026-12-27T10:30:44.940Z] [INFO] 🔍 Check #10:                2026-12-27T10:30:32.075Z
+[2026-12-27T10:30:49.939Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: pending
+[2026-12-27T10:30:49.955Z] [VERBOSE] [VERBOSE] /merge:   Total: 40, Passed: 39, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 1, Queued: 0
+[2026-12-27T10:30:49.960Z] [INFO] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:30:49.960Z] [VERBOSE] [2026-12-27T10:30:49.960Z] [VERBOSE] /merge: 1 check-run(s) still running/queued on PR #304 HEAD https://github.com/link-foundation/start/pull/304/commits/31849c71b863589e25d069b73ae16c1cfc36e6ee:
+[2026-12-27T10:30:49.961Z] [INFO] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:30:49.961Z] [VERBOSE] [2026-12-27T10:30:49.961Z] [VERBOSE] /merge:   - Rust CI/CD / Test (macos-26-intel): in_progress (currently executing) — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:30:51.811Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: BLOCKED, isDraft: false
+[2026-12-27T10:30:51.813Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":10,"blocker":"ci_pending","blockerLabel":"CI","detail":"Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663","since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:30:51.812Z"}
+[2026-12-27T10:31:21.661Z] [INFO]   ⏳ Waiting for CI:         Rust CI/CD / Test (macos-26-intel) [in_progress] — https://github.com/link-foundation/start/actions/runs/52091879273/job/161077198663
+[2026-12-27T10:31:21.664Z] [INFO]   ⏱️ Next check in:          120 seconds...
+[2026-12-27T10:31:21.665Z] [INFO] 
+[2026-12-27T10:33:21.797Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":11,"blocker":"checking","blockerLabel":"the next GitHub check","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:33:21.765Z"}
+[2026-12-27T10:33:30.323Z] [INFO] 🔍 Check #11:                2026-12-27T10:33:21.765Z
+[2026-12-27T10:33:35.382Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: success
+[2026-12-27T10:33:35.404Z] [VERBOSE] [VERBOSE] /merge:   Total: 44, Passed: 44, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 0, Queued: 0
+[2026-12-27T10:33:37.157Z] [VERBOSE] [VERBOSE] /merge: Found 3 workflow run(s) for https://github.com/link-foundation/start/commit/31849c71b863589e25d069b73ae16c1cfc36e6ee
+[2026-12-27T10:33:37.160Z] [VERBOSE] [VERBOSE] /merge:   - Workflows [completed/success]: https://github.com/link-foundation/start/actions/runs/52091879013
+[2026-12-27T10:33:37.163Z] [VERBOSE] [VERBOSE] /merge:   - Broken Link Checker [completed/success]: https://github.com/link-foundation/start/actions/runs/52091878965
+[2026-12-27T10:33:37.169Z] [VERBOSE] [VERBOSE] /merge:   - JavaScript CI/CD [completed/success]: https://github.com/link-foundation/start/actions/runs/52091879273
+[2026-12-27T10:33:38.984Z] [VERBOSE] [VERBOSE] /merge: PR #304 mergeable: true, state: CLEAN, isDraft: false
+[2026-12-27T10:33:38.987Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"watch","check":11,"blocker":"none","blockerLabel":"nothing (no merge blockers)","detail":null,"since":"2026-12-27T10:03:01.858Z","deadline":"2026-12-28T10:03:01.858Z","at":"2026-12-27T10:33:38.985Z"}
+[2026-12-27T10:34:07.044Z] [INFO]   🔍 Multi-mechanism CI consensus check: Waiting 10s then verifying...
+[2026-12-27T10:34:22.159Z] [VERBOSE] [VERBOSE] /merge: PR #304 detailed CI status: success
+[2026-12-27T10:34:22.176Z] [VERBOSE] [VERBOSE] /merge:   Total: 44, Passed: 44, Failed: 0, Approval required: 0, Cancelled: 0, Stale: 0, Pending: 0, Queued: 0
+[2026-12-27T10:34:23.947Z] [VERBOSE] [VERBOSE] /merge: Found 3 workflow run(s) for https://github.com/link-foundation/start/commit/31849c71b863589e25d069b73ae16c1cfc36e6ee
+[2026-12-27T10:34:23.950Z] [VERBOSE] [VERBOSE] /merge:   - Workflows [completed/success]: https://github.com/link-foundation/start/actions/runs/52091879013
+[2026-12-27T10:34:23.950Z] [VERBOSE] [VERBOSE] /merge:   - Broken Link Checker [completed/success]: https://github.com/link-foundation/start/actions/runs/52091878965
+[2026-12-27T10:34:23.951Z] [VERBOSE] [VERBOSE] /merge:   - JavaScript CI/CD [completed/success]: https://github.com/link-foundation/start/actions/runs/52091879273
+[2026-12-27T10:34:23.955Z] [VERBOSE] [VERBOSE] consensus: CheckRuns=true(success), WorkflowRuns=true(3), AllCommits=skip, RepoActions=skip → AGREE
+[2026-12-27T10:34:23.956Z] [INFO]   ✅ All CI mechanisms agree: CheckRuns=success, WorkflowRuns=complete(3), RepoActions=skipped
+[2026-12-27T10:34:23.957Z] [INFO] ✅ PR IS MERGEABLE!          
+[2026-12-27T10:34:27.589Z] [INFO] 🔗 Ensuring PR #304 links issue #303 before merging...
+[2026-12-27T10:34:40.092Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/303/sub_issues): transient network error (attempt 1, network budget 86391s left), retrying in 2s... [transient=yes category=network pattern="tls handshake timeout"]
+[2026-12-27T10:34:45.892Z] [STDERR] [VERBOSE] $gh (gh api repos/link-foundation/start/issues/303/sub_issues) attempt=2 Get "https://api.github.com/repos/link-foundation/start/issues/303/sub_issues?per_page=100": EOF
+[2026-12-27T10:34:45.895Z] [STDERR] ⚠️ $gh (gh api repos/link-foundation/start/issues/303/sub_issues): transient network error (attempt 2, network budget 86385s left), retrying in 4s... [transient=yes category=network pattern="EOF"]
+[2026-12-27T10:35:29.411Z] [INFO] Issue links verified for 1 issue(s) on PR #304
+[2026-12-27T10:35:29.414Z] [INFO] Requirements report check skipped: it is experimental and off by default (--requirements-report or HIVE_MIND_REQUIREMENTS_REPORT=true enables it)
+[2026-12-27T10:35:29.420Z] [INFO] 🔀 Auto-merging PR...        
+[2026-12-27T10:35:35.784Z] [STDOUT] Issue links verified for 1 issue(s) on PR #304
+[2026-12-27T10:35:35.785Z] [STDOUT] Requirements report check skipped: it is experimental and off by default (--requirements-report or HIVE_MIND_REQUIREMENTS_REPORT=true enables it)
+[2026-12-27T10:35:56.518Z] [STDOUT] 🔒 Closed by GitHub: link-foundation/start#303
+[2026-12-27T10:35:56.519Z] [VERBOSE] [VERBOSE] /merge: Successfully merged PR #304
+[2026-12-27T10:35:56.521Z] [INFO] 🎉 PR MERGED SUCCESSFULLY!   
+[2026-12-27T10:35:56.526Z] [INFO]    Pull request:           #304 has been auto-merged
+[2026-12-27T10:35:56.527Z] [INFO]    Linked issues:          🔒 Closed by GitHub: link-foundation/start#303
+[2026-12-27T10:35:59.820Z] [STDOUT] [HIVE-MIND SOLVE] {"phase":"finished","decision":"success","reason":"auto-merged","check":11,"since":"2026-12-27T10:03:01.858Z","at":"2026-12-27T10:35:59.819Z"}
+[2026-12-27T10:35:59.824Z] [INFO] 
+[2026-12-27T10:35:59.824Z] [INFO] 📁 Keeping directory (auto-cleanup is off by default for public repositories): /tmp/gh-issue-solver-1798358484301
+[2026-12-27T10:35:59.945Z] [INFO] 
+[2026-12-27T10:35:59.945Z] [INFO] 📁 Complete log file: /home/box/solve-2026-12-27T08-00-46-347Z.log
+[2026-12-27T10:35:59.946Z] [INFO] 
+[2026-12-27T10:35:59.946Z] [INFO] 🔍 Active Node.js handles at exit (2 handles, 1 requests):
+[2026-12-27T10:35:59.947Z] [INFO]    Handle: Socket (fd=2)
+[2026-12-27T10:35:59.948Z] [INFO]    Handle: Socket (fd=1)
+[2026-12-27T10:35:59.948Z] [INFO]    Request: FSReqPromise
+[2026-12-27T10:35:59.953Z] [INFO] 📈 Resource usage (solve exit 0):
+[2026-12-27T10:35:59.953Z] [INFO]    CPU load: 4.06 3.22 3.53 (12 CPUs)
+[2026-12-27T10:35:59.953Z] [INFO]    Memory: 3.6 GB available / 7.7 GB total (4.1 GB used)
+[2026-12-27T10:35:59.953Z] [INFO]    Process RSS: 225 MB, V8 heap: 83 MB used of 1.0 GB limit (8.0%)
+[2026-12-27T10:35:59.953Z] [INFO]    Disk (/): 373.4 GB available / 452.1 GB total (12.3% used)
+[2026-12-27T10:35:59.953Z] [INFO]    Container memory (cgroup v2): 336 MB used of 1.9 GB limit, peak 1.9 GB; processes killed by the OOM killer so far: 0
+[2026-12-27T10:35:59.953Z] [INFO] 📈 [RESOURCES] phase=solve_exit ts=2026-12-27T10%3A35%3A59.949Z load1=4.06 load5=3.22 load15=3.53 cpuCount=12 memTotalBytes=8319238144 memAvailableBytes=3905454080 memUsedBytes=4413784064 processRssBytes=236371968 processHeapUsedBytes=86948936 processHeapTotalBytes=90771456 processExternalBytes=6262445 processHeapLimitBytes=1090256896 processHeapUsedPercent=7.975087001880335 diskPath=%2F diskTotalBytes=485473984512 diskAvailableBytes=400980901888 diskUsedBytes=59757125632 diskUsedPercent=12.309027370862736 mem=3.6%20GB%20available%20%2F%207.7%20GB%20total heap=83%20MB%20used%20of%201.0%20GB%20limit%20(8.0%25) disk=373.4%20GB%20available%20%2F%20452.1%20GB%20total cgroupVersion=2 cgroupMemLimitBytes=2079809536 cgroupMemCurrentBytes=352743424 cgroupMemPeakBytes=2079809536 cgroupOomEvents=0 cgroupOomKills=0
+[2026-12-27T10:35:59.955Z] [INFO] 
+[2026-12-27T10:35:59.955Z] [INFO] ✅ Process completed
+[2026-12-27T10:35:59.956Z] [INFO] 📁 Full log file: /home/box/solve-2026-12-27T08-00-46-347Z.log
+[2026-12-27T10:35:59.957Z] [INFO] 🔍 Development log finalize: issue #303, PR #304, branch issue-303-515b111a7e5d, session 01a2b68c-8551-7510-94e7-37dfa5643b56, log slice from byte 0
