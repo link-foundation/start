@@ -40,6 +40,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { failureEntries, validateReport } from './lychee-report.mjs';
 
 // Environment-derived settings are read inside main(), not here: the Deno
 // test leg imports this module under `--allow-read` only, and any
@@ -63,20 +64,7 @@ const ACCEPT_DEFAULT = '100..=103,200..=299';
  * @returns {Array<{marker: string, url: string, detail: string, answered: boolean, retryable: boolean}>}
  */
 export function parseLycheeFailures(content) {
-  const failures = [];
-  const entryPattern =
-    /^\s*(?:\*|-)\s+\[([^\]]+)\]\s+<?([^\s>|)]+)>?(?:\s+\(at [^)]*\))?\s*\|?\s*(.*)$/gim;
-
-  let match;
-  while ((match = entryPattern.exec(content)) !== null) {
-    const marker = match[1].trim();
-    const url = match[2].trim().replace(/[.,;!?]+$/, '');
-    const detail = match[3].trim();
-
-    if (!url) {
-      continue;
-    }
-
+  return failureEntries(content).map(({ marker, url, detail }) => {
     const answered =
       /^\d{3}$/.test(marker) || /rejected status code/i.test(detail);
 
@@ -84,10 +72,8 @@ export function parseLycheeFailures(content) {
       ? Number(marker)
       : Number(detail.match(/rejected status code:?\s*(\d{3})/i)?.[1]);
     const retryable = !answered || isTransientStatus(status);
-    failures.push({ marker, url, detail, answered, retryable });
-  }
-
-  return failures;
+    return { marker, url, detail, answered, retryable };
+  });
 }
 
 /**
@@ -226,7 +212,7 @@ export async function recheckUnanswered(urls, options) {
     );
     try {
       const response = await fetchImpl(url, {
-        method: api ? 'GET' : 'HEAD',
+        method: 'GET',
         redirect: api ? 'error' : 'follow',
         signal: controller.signal,
         headers: {
@@ -316,14 +302,25 @@ async function main() {
   const workflowText = readFileSync('.github/workflows/links.yml', 'utf8');
   const options = extractLycheeRequestOptions(workflowText);
   const content = readFileSync(lycheeOutput, 'utf8');
+  validateReport(content, process.env.LYCHEE_EXIT_CODE);
   const failures = parseLycheeFailures(content);
 
   const finalFailures = failures.filter(
     (failure) => !failure.retryable || !/^https?:\/\//i.test(failure.url)
   );
-  const unanswered = failures
-    .filter((failure) => failure.retryable && /^https?:\/\//i.test(failure.url))
-    .map((failure) => failure.url);
+  const finalUrls = new Set(finalFailures.map(({ url }) => url));
+  const unanswered = [
+    ...new Set(
+      failures
+        .filter(
+          (failure) =>
+            !finalUrls.has(failure.url) &&
+            failure.retryable &&
+            /^https?:\/\//i.test(failure.url)
+        )
+        .map((failure) => failure.url)
+    ),
+  ];
 
   console.log(
     `Re-check: ${failures.length} lychee failure(s), ${finalFailures.length} final, ${unanswered.length} transient or unanswered`

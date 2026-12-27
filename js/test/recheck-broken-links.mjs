@@ -271,7 +271,7 @@ describe('re-check requests', () => {
     });
 
     expect(seen.url).toBe('https://a.example/x');
-    expect(seen.init.method).toBe('HEAD');
+    expect(seen.init.method).toBe('GET');
     expect(seen.init.headers['user-agent']).toBe('my-checker/2.0');
   });
 });
@@ -279,7 +279,10 @@ describe('re-check requests', () => {
 describe('re-check step end to end', () => {
   function writeReport(dir, entries) {
     const reportPath = path.join(dir, 'out.md');
-    writeFileSync(reportPath, `## Errors per input\n\n${entries.join('\n')}\n`);
+    writeFileSync(
+      reportPath,
+      `# Summary\n| Total | ${entries.length} |\n| Errors | ${entries.length} |\n## Errors per input\n\n${entries.join('\n')}\n`
+    );
     return reportPath;
   }
 
@@ -352,6 +355,41 @@ describe('re-check step end to end', () => {
     }
   });
 
+  it('never releases the gate for partial reports or scanner errors', async () => {
+    const server = createServer((_request, response) => response.end());
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const dir = mkdtempSync(path.join(tmpdir(), 'recheck-'));
+    try {
+      for (const [errors, exit] of [
+        [2, '2'],
+        [1, '1'],
+      ]) {
+        const report = path.join(dir, 'out.md');
+        writeFileSync(
+          report,
+          `# Summary
+| Total | 2 |
+| Errors | ${errors} |
+## Errors per input
+- [503] <http://127.0.0.1:${server.address().port}/healthy> | cached
+`
+        );
+        const output = path.join(dir, 'output');
+        await runRecheck({
+          LYCHEE_OUTPUT: report,
+          LYCHEE_EXIT_CODE: exit,
+          RECOVERED_OUTPUT: path.join(dir, 'recovered'),
+          GITHUB_OUTPUT: output,
+          RECHECK_WAIT_MS: '1',
+        });
+        expect(existsSync(output)).toBe(false);
+      }
+    } finally {
+      server.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('releases the gate when a cached 503 recovers with a fresh success', async () => {
     const server = createServer((request, response) => {
       response.writeHead(200);
@@ -363,6 +401,7 @@ describe('re-check step end to end', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'recheck-'));
     try {
       const reportPath = writeReport(dir, [
+        `- [503] <http://127.0.0.1:${port}/slow> | Error (cached)`,
         `- [503] <http://127.0.0.1:${port}/slow> | Error (cached)`,
       ]);
       const recoveredPath = path.join(dir, 'recovered.txt');

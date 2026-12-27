@@ -33,11 +33,20 @@ describe('broken link workflow', () => {
     const failureStep = getStepBlock('Fail if broken links were found');
 
     expect(failureStep).toContain('!cancelled()');
-    expect(failureStep).toContain('steps.lychee.outputs.exit_code != 0');
+    expect(failureStep).toContain("steps.lychee.outputs.exit_code == '2'");
     expect(failureStep).not.toContain('steps.webarchive.outputs.all_archived');
     expect(failureStep).toContain(
       'An archive is a suggested replacement; it does not make the live link valid.'
     );
+  });
+
+  it('validates the report on both successful and failed scans', () => {
+    const check = getStepBlock('Verify the scanner and report agree');
+    expect(check).toContain('bun scripts/lychee-report.mjs');
+    expect(check).toContain(
+      'LYCHEE_EXIT_CODE: ${{ steps.lychee.outputs.exit_code }}'
+    );
+    expect(check).not.toContain('if:');
   });
 
   it('re-asks the links that never got an answer before giving up', () => {
@@ -45,7 +54,7 @@ describe('broken link workflow', () => {
 
     expect(recheckStep).toContain('id: recheck');
     expect(recheckStep).toContain('bun scripts/recheck-broken-links.mjs');
-    expect(recheckStep).toContain('if: steps.lychee.outputs.exit_code != 0');
+    expect(recheckStep).toContain("if: steps.lychee.outputs.exit_code == '2'");
     expect(recheckStep).toContain('LYCHEE_OUTPUT: lychee/out.md');
     expect(recheckStep).toContain('RECOVERED_OUTPUT: lychee/recovered.txt');
     expect(recheckStep).toContain('GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}');
@@ -80,6 +89,8 @@ describe('broken link workflow', () => {
   it('triggers on changes to every file the check depends on', () => {
     const expected = [
       '.lycheeignore',
+      'scripts/lychee-report.mjs',
+      'js/test/check-web-archive.mjs',
       'scripts/check-web-archive.mjs',
       'scripts/recheck-broken-links.mjs',
       'js/test/fixtures/lychee-report.md',

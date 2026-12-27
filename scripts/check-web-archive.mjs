@@ -31,6 +31,8 @@
 import { readFileSync, appendFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { failureEntries, validateReport } from './lychee-report.mjs';
+export { extractErrorsSection } from './lychee-report.mjs';
 
 const WAYBACK_API = 'https://archive.org/wayback/available?url=';
 
@@ -48,37 +50,6 @@ function setOutput(name, value) {
 }
 
 /**
- * Extract the "Errors per input" section of a lychee markdown report.
- *
- * Everything after it - most importantly "## Redirects per input" - describes
- * links that resolved successfully, so scanning the whole report would make
- * every redirected link look broken. Reports without that heading (older
- * lychee versions, hand-written fixtures) are parsed in full.
- *
- * @param {string} content - The markdown content from lychee
- * @returns {string} The errors section, or the whole document when there is none
- */
-export function extractErrorsSection(content) {
-  const lines = content.split('\n');
-  const start = lines.findIndex((line) =>
-    /^#+\s+Errors per input\s*$/.test(line)
-  );
-  if (start === -1) {
-    return content;
-  }
-  const heading = /^(#+)\s/.exec(lines[start])[1].length;
-  const section = [];
-  for (const line of lines.slice(start + 1)) {
-    const next = /^(#+)\s/.exec(line);
-    if (next && next[1].length <= heading) {
-      break; // a sibling or parent heading ends the errors section
-    }
-    section.push(line);
-  }
-  return section.join('\n');
-}
-
-/**
  * Extract broken links from lychee markdown output.
  * Lychee markdown format includes lines like:
  *   * [404] https://example.com/broken-link
@@ -89,22 +60,9 @@ export function extractErrorsSection(content) {
  *   unresolvable root-relative links, ...)
  */
 export function extractBrokenLinks(content) {
-  const section = extractErrorsSection(content);
   const urls = [];
   const others = [];
-
-  // One bullet per broken link; the status marker is always present, so it
-  // anchors the match. Any link shape then qualifies, including the non-HTTP
-  // failures (a missing local file, an unresolvable root-relative link) that
-  // the Wayback Machine cannot answer.
-  const entryPattern =
-    /^\s*(?:\*|-)\s+\[(?:4\d\d|5\d\d|ERROR|TIMEOUT|UNKNOWN)\]\s+<?([^\s>|)]+)>?/gim;
-  let match;
-  while ((match = entryPattern.exec(section)) !== null) {
-    const link = match[1].trim().replace(/[.,;!?]+$/, '');
-    if (!link) {
-      continue;
-    }
+  for (const { url: link } of failureEntries(content)) {
     if (/^https?:\/\//i.test(link)) {
       if (!urls.includes(link)) {
         urls.push(link);
@@ -155,14 +113,14 @@ export function splitRecoveredUrls(urls, recoveredText) {
  * @param {string} url - The URL to check
  * @returns {Promise<{available: boolean, archiveUrl: string|null, timestamp: string|null}>}
  */
-async function checkWaybackMachine(url) {
+export async function checkWaybackMachine(url, request = globalThis.fetch) {
   const apiUrl = `${WAYBACK_API}${encodeURIComponent(url)}`;
 
   const controller = new AbortController();
   const timeoutId = globalThis.setTimeout(() => controller.abort(), 10000);
 
   try {
-    const response = await fetch(apiUrl, {
+    const response = await request(apiUrl, {
       headers: {
         'User-Agent': 'broken-link-checker/1.0 (GitHub Actions CI)',
       },
@@ -171,14 +129,26 @@ async function checkWaybackMachine(url) {
 
     if (!response.ok) {
       await response.body?.cancel();
-      console.warn(`  Wayback API returned ${response.status} for ${url}`);
-      return { available: false, archiveUrl: null, timestamp: null };
+      throw new Error(`HTTP ${response.status}`);
     }
 
     const data = await response.json();
 
-    if (data.archived_snapshots?.closest?.available === true) {
+    if (
+      !data?.archived_snapshots ||
+      typeof data.archived_snapshots !== 'object' ||
+      Array.isArray(data.archived_snapshots)
+    ) {
+      throw new Error('Malformed Wayback response');
+    }
+    if (data.archived_snapshots.closest?.available === true) {
       const snapshot = data.archived_snapshots.closest;
+      if (
+        !/^https?:\/\//.test(snapshot.url) ||
+        typeof snapshot.timestamp !== 'string'
+      ) {
+        throw new Error('Malformed snapshot');
+      }
       const archiveUrl = snapshot.url.replace(/^http:\/\//, 'https://');
       return {
         available: true,
@@ -189,10 +159,7 @@ async function checkWaybackMachine(url) {
 
     return { available: false, archiveUrl: null, timestamp: null };
   } catch (error) {
-    console.warn(
-      `  Failed to check Wayback Machine for ${url}: ${error.message}`
-    );
-    return { available: false, archiveUrl: null, timestamp: null };
+    return { available: false, error: error.message };
   } finally {
     globalThis.clearTimeout(timeoutId);
   }
@@ -311,13 +278,8 @@ async function main() {
   console.log('=== Web Archive Fallback Check ===\n');
   console.log(`Reading lychee output from: ${lycheeOutput}\n`);
 
-  if (!existsSync(lycheeOutput)) {
-    console.log('No lychee output file found. Skipping web archive check.');
-    setOutput('all_archived', 'true');
-    process.exit(0);
-  }
-
   const content = readFileSync(lycheeOutput, 'utf-8');
+  validateReport(content, process.env.LYCHEE_EXIT_CODE);
   const { urls: extractedUrls, others: unarchivableLinks } =
     extractBrokenLinks(content);
 
@@ -349,12 +311,18 @@ async function main() {
 
   const withArchive = [];
   const withoutArchive = [];
+  let unknown = 0;
 
   for (const url of brokenUrls) {
     console.log(`Checking: ${url}`);
     const result = await checkWaybackMachine(url);
 
-    if (result.available) {
+    if (result.error) {
+      unknown++;
+      console.error(
+        `::error::Archive lookup failed for ${url} (${result.error}). Retry after service recovery.`
+      );
+    } else if (result.available) {
       const date = formatTimestamp(result.timestamp);
       console.log(`  ✓ Archived on ${date}: ${result.archiveUrl}`);
       withArchive.push({ url, archiveUrl: result.archiveUrl, date });
@@ -373,7 +341,9 @@ async function main() {
   reportUnarchivedUrls(withoutArchive);
 
   const allArchived =
-    withoutArchive.length === 0 && unarchivableLinks.length === 0;
+    unknown === 0 &&
+    withoutArchive.length === 0 &&
+    unarchivableLinks.length === 0;
   setOutput('all_archived', allArchived ? 'true' : 'false');
 
   if (!allArchived) {
@@ -398,7 +368,8 @@ const isDirectExecution =
 
 if (isDirectExecution) {
   main().catch((error) => {
-    console.error('Unexpected error:', error);
+    setOutput('all_archived', 'false');
+    console.error('Archive check failed:', error.message);
     process.exit(1);
   });
 }

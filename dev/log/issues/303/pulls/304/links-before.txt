@@ -1,0 +1,90 @@
+bun test v1.5.0 (9749a871a)
+
+js/test/check-web-archive.mjs:
+(pass) extractErrorsSection > stops at the next top-level heading [0.18ms]
+(pass) extractErrorsSection > falls back to the whole document when the heading is absent [0.03ms]
+38 |   });
+39 | });
+40 | 
+41 | describe('extractBrokenUrls', () => {
+42 |   it('keeps full autolinks in both failure sections, excluding redirects', () => {
+43 |     assert.deepEqual(extractBrokenUrls(`## Errors per input
+                ^
+AssertionError: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
++   'https://example.com/a_(b'
+-   'https://example.com/a_(b)',
+-   'https://example.com/slow!'
+  ]
+
+      at <anonymous> (/tmp/gh-issue-solver-1798358484301/js/test/check-web-archive.mjs:43:12)
+(fail) extractBrokenUrls > keeps full autolinks in both failure sections, excluding redirects [4.22ms]
+(pass) extractBrokenUrls > ignores successful redirects outside the errors section [0.03ms]
+(pass) extractBrokenUrls > parses the full document when the errors section is absent
+(pass) extractBrokenUrls > extracts every http error from a full report exactly once [0.13ms]
+(pass) extractBrokenLinks > reports errors that the Wayback Machine cannot answer [0.05ms]
+(pass) extractBrokenLinks > never classifies a non-http error as a URL [0.01ms]
+(pass) extractBrokenLinks > matches the error count lychee itself reports [0.03ms]
+(pass) check-web-archive.mjs end to end > fails when the only lychee errors have no http URL to archive [5.89ms]
+
+js/test/recheck-broken-links.mjs:
+(pass) lychee report classification > marks a failure carrying a status code as final [0.20ms]
+(pass) lychee report classification > marks ERROR, TIMEOUT, and UNKNOWN markers as never answered [0.06ms]
+(pass) lychee report classification > treats a rejected status code as an answer whatever the marker
+(pass) lychee report classification > keeps non-http failures out of the re-check even when unanswered [0.04ms]
+(pass) lychee request option sharing > reads the same accept list and user agent as the lychee step [0.05ms]
+(pass) lychee request option sharing > extracts the flags when the workflow sets them
+(pass) accept list parsing > honours ranges, singles, and stray spaces [0.05ms]
+(pass) complete report recovery verdict > requires every failure in a non-empty unanswered-only report to recover [0.02ms]
+(pass) re-check requests > recovers a URL that answers accepted [0.37ms]
+(pass) re-check requests > stops at the first rejected answer and never retries it [0.07ms]
+(pass) re-check requests > retries a URL that never answers and takes a later success [3.60ms]
+(pass) re-check requests > gives up without an answer once the budget expires [0.05ms]
+(pass) re-check requests > asks a duplicated URL only once [0.04ms]
+(pass) re-check requests > sends the request the way lychee was configured to [0.05ms]
+(pass) re-check step end to end > recovers only the URLs that answer healthy and never re-asks a 404 [14.27ms]
+371 |           LYCHEE_EXIT_CODE: exit,
+372 |           RECOVERED_OUTPUT: path.join(dir, 'recovered'),
+373 |           GITHUB_OUTPUT: output,
+374 |           RECHECK_WAIT_MS: '1',
+375 |         });
+376 |         expect(existsSync(output)).toBe(false);
+                                         ^
+error: expect(received).toBe(expected)
+
+Expected: false
+Received: true
+
+      at <anonymous> (/tmp/gh-issue-solver-1798358484301/js/test/recheck-broken-links.mjs:376:36)
+(fail) re-check step end to end > never releases the gate for partial reports or scanner errors [7.52ms]
+405 |         RECHECK_WAIT_MS: '10',
+406 |         RECHECK_BUDGET_SECONDS: '30',
+407 |       });
+408 | 
+409 |       expect(code).toBe(0);
+410 |       expect(readFileSync(outputPath, 'utf8')).toContain('all_recovered=true');
+                   ^
+ENOENT: no such file or directory, open '/tmp/recheck-Ad8fzi/github-output.txt'
+    path: "/tmp/recheck-Ad8fzi/github-output.txt",
+ syscall: "open",
+   errno: -2,
+    code: "ENOENT"
+
+      at <anonymous> (/tmp/gh-issue-solver-1798358484301/js/test/recheck-broken-links.mjs:410:14)
+(fail) re-check step end to end > releases the gate when a cached 503 recovers with a fresh success [8.17ms]
+(pass) re-check step end to end > does not release the gate when a 404 remains beside a recovered link [6.97ms]
+(pass) re-check step end to end > exits 0 even when the report is missing entirely [4.64ms]
+(pass) web archive fallback honouring the re-check > drops recovered URLs from the archive lookup [0.08ms]
+(pass) web archive fallback honouring the re-check > skips nothing when the recovered file is missing or empty [0.02ms]
+
+3 tests failed:
+(fail) extractBrokenUrls > keeps full autolinks in both failure sections, excluding redirects [4.22ms]
+(fail) re-check step end to end > never releases the gate for partial reports or scanner errors [7.52ms]
+(fail) re-check step end to end > releases the gate when a cached 503 recovers with a fresh success [8.17ms]
+
+ 28 pass
+ 3 fail
+ 56 expect() calls
+Ran 31 tests across 2 files. [67.00ms]

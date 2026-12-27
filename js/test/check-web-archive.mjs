@@ -11,10 +11,44 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  checkWaybackMachine,
   extractBrokenLinks,
   extractBrokenUrls,
   extractErrorsSection,
 } from '../../scripts/check-web-archive.mjs';
+
+import { validateReport } from '../../scripts/lychee-report.mjs';
+
+describe('scanner evidence', () => {
+  it('rejects missing results, empty scans and inconsistent totals', () => {
+    const good = '# Summary\n| Total | 1 |\n| Errors | 0 |';
+    validateReport(good, '0');
+    for (const content of [
+      '',
+      good.replace('1', '0'),
+      good.replace('0', '1'),
+    ]) {
+      assert.throws(() => validateReport(content, '0'));
+    }
+    assert.throws(() => validateReport(good, '2'));
+    assert.throws(() => validateReport(good, ''));
+  });
+
+  it('distinguishes archive service errors from absent snapshots', async () => {
+    const probe = (ok, data) =>
+      checkWaybackMachine('https://example.com', async () => ({
+        ok,
+        status: 503,
+        json: async () => data,
+      }));
+    assert.match((await probe(false)).error, /503/);
+    assert.match((await probe(true, {})).error, /Malformed/);
+    assert.equal(
+      (await probe(true, { archived_snapshots: {} })).error,
+      undefined
+    );
+  });
+});
 
 const here = dirname(fileURLToPath(import.meta.url));
 const report = readFileSync(
@@ -39,6 +73,17 @@ describe('extractErrorsSection', () => {
 });
 
 describe('extractBrokenUrls', () => {
+  it('keeps full autolinks in both failure sections, excluding redirects', () => {
+    assert.deepEqual(
+      extractBrokenUrls(`## Errors per input
+- [503] <https://example.com/a_(b)>
+## Timeouts per input
+- [TIMEOUT] <https://example.com/slow!>
+## Redirects per input
+- [301] <https://example.com/ok>`),
+      ['https://example.com/a_(b)', 'https://example.com/slow!']
+    );
+  });
   it('ignores successful redirects outside the errors section', () => {
     const shortReport = `## Errors per input
 
