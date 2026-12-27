@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.1.0] - 2026-12-27
+
+Route requests to Formal AI, Qwen or both with `start --natural-language`,
+`START_NL_MODE` or global `natural-language.lino` settings. Record each
+target response in a task directory and optionally a review checkout. Use
+ordered anonymous substitution rules and retain support for legacy tables.
+
+Keep status polling and clink off the launch lock, retry contended saves and recover terminal Docker reservations.
+
+Refresh the sanitizer, links-notation and ureq, and keep native macOS release checks running during ARM runner shortages.
+
 ## [1.0.5] - 2026-12-19
 
 Manual patch release.
