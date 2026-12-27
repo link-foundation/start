@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.2.2] - 2026-12-27
+
+Manual patch release.
+
 ## [1.2.1] - 2026-12-27
 
 Update Tokio and verify the same Bun toolchain across the Rust and JavaScript checks.
