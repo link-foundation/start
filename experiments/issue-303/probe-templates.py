@@ -26,7 +26,7 @@ with HTTPServer(("127.0.0.1", 0), Fixture) as server, TemporaryDirectory() as tm
     output = Path(tmp, "out.txt")
     for name in ["js", "rust", "python", "start"]:
         cwd = Path(sys.argv[1], name) if name != "start" else Path.cwd()
-        command = (["python3", "scripts/recheck_broken_links.py"] if name == "python"
+        command = (["python3", "-B", "scripts/recheck_broken_links.py"] if name == "python"
                    else ["bun" if name == "start" else "node", "scripts/recheck-broken-links.mjs"])
         for case, errors, paths in [
             ("partial", 2, ["ok"]),
