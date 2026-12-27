@@ -279,7 +279,7 @@ export function cargoDependencies(text, file) {
 /** Every version of each package in a Cargo.lock. */
 export function cargoLockVersions(text) {
   const versions = {};
-  for (const block of text.split(/\n\[\[package\]\]\n/).slice(1)) {
+  for (const block of text.split(/^\[\[package\]\]\r?\n/m).slice(1)) {
     const name = /^name = "([^"]+)"/m.exec(block)?.[1];
     const version = /^version = "([^"]+)"/m.exec(block)?.[1];
     if (name && version) {
@@ -314,7 +314,7 @@ export function collectCargo(root = repoRoot) {
 /** One line of a workflow or script, turned into zero or more dependencies. */
 export function lineDependencies(row, file, line, env = {}) {
   const blocker = issueOf(commentOf(row));
-  const code = row.replace(/^\s*-?\s*/, '');
+  const code = row.trimEnd().replace(/^\s*-?\s*/, '');
   const at = (dep) => ({ file, line, blocker, ...dep });
   const deps = [];
   const uses = /^uses:\s*([^\s@#]+)@([^\s#]+)\s*(#.*)?$/.exec(code);
@@ -519,7 +519,7 @@ function gitRefs(url, patterns) {
       );
     }
     const refs = {};
-    for (const row of stdout.trim().split('\n').filter(Boolean)) {
+    for (const row of stdout.trim().split(/\r?\n/).filter(Boolean)) {
       const [sha, ref] = row.split('\t');
       const peeled = ref.endsWith('^{}');
       const name = peeled ? ref.slice(0, -3) : ref;
