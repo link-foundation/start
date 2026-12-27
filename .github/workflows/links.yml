@@ -34,6 +34,9 @@ on:
       - 'js/test/links-workflow.mjs'
       - 'js/test/recheck-broken-links.mjs'
       - 'scripts/check-pipeline-status.sh'
+  # External links can break without a documentation change.
+  schedule:
+    - cron: '0 6 * * 1'
   workflow_dispatch:
 
 # Least-privilege default; jobs escalate individually when needed.
@@ -66,12 +69,16 @@ jobs:
 
       # `--cache` only writes .lycheecache into the workspace; without this
       # step every run starts cold and `--max-cache-age 1d` never applies.
+      - name: Scope the cache to the current UTC day
+        id: day
+        run: echo "utc=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       - name: Restore lychee cache
         uses: actions/cache@v6
         with:
           path: .lycheecache
-          key: cache-lychee-${{ github.sha }}
-          restore-keys: cache-lychee-
+          key: cache-lychee-${{ runner.os }}-${{ steps.day.outputs.utc }}-${{ github.sha }}
+          restore-keys: cache-lychee-${{ runner.os }}-${{ steps.day.outputs.utc }}-
 
       - name: Check links with lychee
         id: lychee

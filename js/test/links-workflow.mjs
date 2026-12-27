@@ -88,6 +88,7 @@ describe('broken link workflow', () => {
   // check on the pull request that changed them.
   it('triggers on changes to every file the check depends on', () => {
     const expected = [
+      '.github/actions/setup-bun/**',
       '.lycheeignore',
       'scripts/lychee-report.mjs',
       'js/test/check-web-archive.mjs',
@@ -116,6 +117,16 @@ describe('broken link workflow', () => {
 
   // `--cache` writes .lycheecache into the workspace, which a fresh runner
   // discards; without a cache step `--max-cache-age` never applies (#234).
+  it('checks link rot weekly and never restores a previous day’s cache', () => {
+    expect(workflow).toMatch(/schedule:\s+- cron: '0 6 \* \* 1'/);
+    expect(workflow).toContain('date -u +%F');
+    const cache = getStepBlock('Restore lychee cache');
+    const prefix =
+      'cache-lychee-${{ runner.os }}-${{ steps.day.outputs.utc }}-';
+    expect(cache).toContain(`key: ${prefix}\${{ github.sha }}`);
+    expect(cache).toContain(`restore-keys: ${prefix}`);
+  });
+
   it('persists the lychee cache it asks for', () => {
     expect(workflow).toContain('--cache');
     const cacheStep = getStepBlock('Restore lychee cache');
