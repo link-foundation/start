@@ -410,6 +410,15 @@ export function collectWorkflows(root = repoRoot) {
     .filter((name) => /\.ya?ml$/.test(name))
     .sort()
     .map((name) => `.github/workflows/${name}`);
+  const actions = join(root, '.github/actions');
+  if (existsSync(actions)) {
+    for (const path of readdirSync(actions, { recursive: true }).sort()) {
+      const name = path.replaceAll('\\', '/');
+      if (/(?:^|\/)action\.ya?ml$/.test(name)) {
+        files.push(`.github/actions/${name}`);
+      }
+    }
+  }
   const scripts = readdirSync(join(root, 'scripts'))
     .filter((name) => name.endsWith('.sh'))
     .sort()
@@ -680,6 +689,9 @@ export async function evaluate(dep, registry) {
     case 'node':
       return major(dep, await registry.nodeLts(), /^(\d+)/);
     case 'bun':
+      if (parseStable(dep.declared)) {
+        return exact(await registry.npm('bun'));
+      }
       return major(dep, (await registry.npm('bun')).split('.')[0], /^(\d+)/);
     case 'dotnet':
       return major(dep, await registry.dotnetLts(), /^(\d+\.\d+)/);

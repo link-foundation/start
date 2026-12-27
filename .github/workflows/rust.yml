@@ -68,9 +68,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.x'
+        uses: ./.github/actions/setup-bun
 
       - name: Check JavaScript syntax
         run: bun scripts/check-js-syntax.mjs
@@ -104,9 +102,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.x'
+        uses: ./.github/actions/setup-bun
 
       - name: Detect changes
         id: changes
@@ -226,9 +222,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.x'
+        uses: ./.github/actions/setup-bun
 
       - name: Cache cargo registry
         uses: actions/cache@v6
@@ -295,9 +289,7 @@ jobs:
 
       # Linux doc examples and the sanitizer CLI on every OS.
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.x'
+        uses: ./.github/actions/setup-bun
 
       # Log and issue sanitization runs the shared library CLI (issue #250);
       # install the version locked for the JavaScript package and put it on PATH.
@@ -440,9 +432,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.x'
+        uses: ./.github/actions/setup-bun
 
       - name: Verify per-feature evidence
         env:
@@ -505,9 +495,7 @@ jobs:
           bash scripts/prepare-docker-test-images.sh
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.x'
+        uses: ./.github/actions/setup-bun
 
       # Log and issue sanitization runs the shared library CLI (issue #250);
       # install the version locked for the JavaScript package and put it on PATH.
@@ -646,9 +634,7 @@ jobs:
           toolchain: stable
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.x'
+        uses: ./.github/actions/setup-bun
 
       - name: Preflight credential checks
         env:
@@ -813,9 +799,7 @@ jobs:
           toolchain: stable
 
       - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: '1.x'
+        uses: ./.github/actions/setup-bun
 
       - name: Preflight credential checks
         env:
@@ -942,7 +926,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup-bun
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -1024,7 +1008,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup-bun
 
       - name: Check aggregate pipeline status
         env:

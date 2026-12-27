@@ -8,6 +8,7 @@ on:
       - '**.md'
       - '**.html'
       - '.github/workflows/links.yml'
+      - '.github/actions/setup-bun/**'
       - '.lycheeignore'
       - 'scripts/lychee-report.mjs'
       - 'scripts/check-web-archive.mjs'
@@ -23,6 +24,7 @@ on:
       - '**.md'
       - '**.html'
       - '.github/workflows/links.yml'
+      - '.github/actions/setup-bun/**'
       - '.lycheeignore'
       - 'scripts/lychee-report.mjs'
       - 'scripts/check-web-archive.mjs'
@@ -107,7 +109,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - uses: ./.github/actions/setup-bun
 
       - name: Verify the scanner and report agree
         env:

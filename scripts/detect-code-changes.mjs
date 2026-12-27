@@ -34,7 +34,7 @@
  *   - mjs-changed: 'true' if any .mjs files changed
  *   - package-changed: 'true' if package.json changed
  *   - docs-changed: 'true' if any .md files changed
- *   - workflow-changed: 'true' if any .github/workflows/ files changed
+ *   - workflow-changed: 'true' if any workflows or composite actions changed
  *   - any-rust-code-changed: 'true' if any Rust code files changed
  *   - any-js-code-changed: 'true' if any JS code files changed
  *   - any-code-changed: 'true' if any code files changed (excludes docs, rust/changelog.d, experiments, examples)
@@ -175,8 +175,10 @@ function detectChanges() {
   setOutput('docs-changed', docsChanged ? 'true' : 'false');
 
   // Detect workflow changes
-  const workflowChanged = changedFiles.some((file) =>
-    file.startsWith('.github/workflows/')
+  const workflowChanged = changedFiles.some(
+    (file) =>
+      file.startsWith('.github/workflows/') ||
+      file.startsWith('.github/actions/')
   );
   setOutput('workflow-changed', workflowChanged ? 'true' : 'false');
 

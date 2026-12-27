@@ -13,6 +13,7 @@ import {
   cargoLockVersions,
   checkDependencies,
   collectAll,
+  collectWorkflows,
   createRegistry,
   evaluate,
   lineDependencies,
@@ -355,6 +356,19 @@ describe('evaluate', () => {
         pinnedBranch: 'master',
       })
     ).toEqual([`pinned ${SHA_B}`]);
+  });
+
+  it('includes composite actions and checks the exact Bun patch before it goes stale', async () => {
+    const pins = collectWorkflows().filter((dep) =>
+      dep.file.startsWith('.github/actions/setup-bun/')
+    );
+    expect(pins.map((dep) => dep.name)).toEqual(['oven-sh/setup-bun', 'bun']);
+    expect(
+      await problems({ kind: 'bun', name: 'bun', declared: '1.4.2' })
+    ).toEqual(['declared 1.4.2']);
+    expect(
+      await problems({ kind: 'bun', name: 'bun', declared: '1.4.3' })
+    ).toEqual([]);
   });
 
   it('checks runtimes, runners, releases and git revisions', async () => {
