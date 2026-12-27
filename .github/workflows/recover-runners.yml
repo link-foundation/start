@@ -1,0 +1,52 @@
+name: Recover hosted runners
+
+# Only the trusted default-branch revision runs here. No PR checkout or artifacts.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] -- Only query server-side run metadata.
+    workflows: [JavaScript CI/CD, Security, Broken Link Checker, Workflows]
+    types: [completed]
+
+permissions:
+  contents: read
+
+env:
+  GIT_CONFIG_COUNT: '1'
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+jobs:
+  recover:
+    name: Check hosted runner allocation
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt <= 3
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    concurrency:
+      group: check-recovery-${{ github.event.workflow_run.id }}
+      cancel-in-progress: false
+    permissions:
+      actions: write
+      checks: read
+      pull-requests: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Retry only confirmed allocation failures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun scripts/recover-runners.mjs
+
+  pipeline-status:
+    name: Recovery Status
+    needs: [recover]
+    if: always() && needs.recover.result != 'skipped'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Check recovery status
+        env:
+          RESULT: ${{ needs.recover.result }}
+        run: test "$RESULT" = success

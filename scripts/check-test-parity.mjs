@@ -6,18 +6,20 @@ import { fileURLToPath } from 'node:url';
 import { minimumRustTestCount } from './parity-threshold.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-function count(directory, extension, pattern) {
+function count(directory, extensions, pattern) {
   return readdirSync(directory, { withFileTypes: true }).reduce(
     (total, entry) => {
       const path = resolve(directory, entry.name);
       if (entry.isDirectory()) {
-        return ['target', 'node_modules'].includes(entry.name)
+        return ['target', 'node_modules', 'setup', 'fixtures'].includes(
+          entry.name
+        )
           ? total
-          : total + count(path, extension, pattern);
+          : total + count(path, extensions, pattern);
       }
       return (
         total +
-        (path.endsWith(extension)
+        (extensions.some((suffix) => path.endsWith(suffix))
           ? [...readFileSync(path, 'utf8').matchAll(pattern)].length
           : 0)
       );
@@ -27,10 +29,10 @@ function count(directory, extension, pattern) {
 }
 const javascript = count(
   resolve(root, 'js/test'),
-  '.js',
-  /\b(?:it|test)\s*\(/g
+  ['.js', '.mjs'],
+  /^\s*(?:it|test)\s*\(/gm
 );
-const rust = count(resolve(root, 'rust'), '.rs', /#\[test\]/g);
+const rust = count(resolve(root, 'rust'), ['.rs'], /^\s*#\[test\]/gm);
 const minimum = Math.ceil(minimumRustTestCount(javascript));
 console.log(
   JSON.stringify({
@@ -40,8 +42,11 @@ console.log(
     ratio: javascript ? rust / javascript : null,
   })
 );
-if (!javascript || !rust || rust < minimum) {
-  console.warn(
-    '::warning::Test-count disparity is a secondary signal. Review feature evidence and shared goldens; do not pad tests to satisfy a count.'
+if (!javascript || !rust) {
+  console.error('::error::Test inventory missing for one or both languages.');
+  process.exitCode = 1;
+} else if (rust < minimum) {
+  console.log(
+    `::notice::Counted ${rust} Rust and ${javascript} JavaScript test declarations (reference ${minimum}). Review feature evidence and shared goldens. Counts alone cannot establish parity.`
   );
 }

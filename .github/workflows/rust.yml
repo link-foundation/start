@@ -253,7 +253,7 @@ jobs:
         working-directory: rust
         run: |
           set -o pipefail
-          cargo update --dry-run 2>&1 | tee "$RUNNER_TEMP/cargo-update.txt"
+          cargo update --dry-run --color never 2>&1 | tee "$RUNNER_TEMP/cargo-update.txt"
           if grep -Eq '^ *(Updating|Adding|Removing|Downgrading) [^ ]+ v[0-9]' "$RUNNER_TEMP/cargo-update.txt"; then
             echo "::error file=rust/Cargo.lock::Cargo.lock is behind the latest compatible crates; run 'cargo update' in rust/"
             exit 1
@@ -283,10 +283,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Hosted ARM64 capacity left PR #295 without a runner. Keep ARM64 on main.
+        # Use Intel for release and PR checks. Exercise ARM64 weekly on main (#303).
         os:
           - ubuntu-26.04
-          - "${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}"
+          - "${{ github.event_name == 'schedule' && 'macos-26' || 'macos-26-intel' }}"
           - windows-2025
     steps:
       - uses: actions/checkout@v7
@@ -546,6 +546,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: rust-line-coverage
+          if-no-files-found: error
           path: |
             rust/coverage/cobertura.xml
             rust/coverage/tarpaulin.log
@@ -953,6 +954,8 @@ jobs:
           build-mode: none
           # Keeps archived third-party evidence under dev/log/ out of the
           # analysis; see the file for why (issue #168).
+          # Scheduled analyses and retries can revisit an immutable SHA cache.
+          trap-caching: false
           config-file: .github/codeql/codeql-config.yml
 
       - name: Analyze

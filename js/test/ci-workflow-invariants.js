@@ -262,14 +262,17 @@ describe('CI workflow invariants', () => {
           );
         } else {
           assert.ok(
-            group.startsWith('check-') && group.includes('github.run_id'),
+            job.name === 'recover'
+              ? group === 'check-recovery-${{ github.event.workflow_run.id }}'
+              : group.startsWith('check-') && group.includes('github.run_id'),
             `${name}: check "${job.name}" must use a check-* group, got ${group}`
           );
           assert.strictEqual(
             cancel,
             name === 'rust.yml' ||
               job.name === 'rust-stage' ||
-              job.name === 'rust-main'
+              job.name === 'rust-main' ||
+              job.name === 'recover'
               ? 'false'
               : "${{ github.event_name == 'pull_request' && github.event.action == 'synchronize' }}",
             `${name}: checks must preserve main and the gated Rust stage`
@@ -548,7 +551,7 @@ describe('CI workflow invariants', () => {
     const lint = parseJobs(readWorkflow('rust.yml')).find(
       (job) => job.name === 'lint'
     );
-    assert.match(lint.body, /cargo update --dry-run/);
+    assert.match(lint.body, /cargo update --dry-run --color never/);
   });
 
   it('reports a failed Rust test as a failed test, not low coverage', () => {

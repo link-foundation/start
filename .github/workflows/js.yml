@@ -270,10 +270,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Hosted ARM64 capacity left PR #295 without a runner. Keep ARM64 on main.
+        # Use Intel for release and PR checks. Exercise ARM64 weekly on main (#303).
         os:
           - ubuntu-26.04
-          - "${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}"
+          - "${{ github.event_name == 'schedule' && 'macos-26' || 'macos-26-intel' }}"
           - windows-2025
     steps:
       - uses: actions/checkout@v7
@@ -353,34 +353,37 @@ jobs:
         run: bun experiments/issue-236/docker-smoke.mjs js
 
       - name: Verify Docker cgroup sampler polling (Linux)
+        id: probe238
         if: runner.os == 'Linux'
         run: |
           mkdir -p issue-238-evidence
           bun experiments/issue-238-real-docker.mjs > issue-238-evidence/docker-probe.jsonl 2> issue-238-evidence/docker-probe-stderr.txt
 
       - name: Preserve cgroup polling evidence (Linux)
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && steps.probe238.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
           name: issue-238-docker-evidence
           path: issue-238-evidence/
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - name: Reproduce stale-sample OOM attribution (Linux)
+        id: probe209
         if: runner.os == 'Linux'
         run: |
           mkdir -p issue-209-evidence
           bun experiments/issue-209-docker.mjs > issue-209-evidence/docker-probe.jsonl 2> issue-209-evidence/docker-probe-stderr.txt
 
       - name: Preserve OOM reproduction evidence (Linux)
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && steps.probe209.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
           name: issue-209-docker-evidence
           path: issue-209-evidence/
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - name: Verify docker --init keeps exit evidence (Linux)
+        id: probe244
         if: runner.os == 'Linux'
         env:
           ISSUE_244_REQUIRE_OOM: '1'
@@ -390,12 +393,12 @@ jobs:
           bun experiments/issue-244-tini-exit-evidence.mjs 2>&1 | tee issue-244-evidence/tini-exit-evidence.txt
 
       - name: Preserve --init exit evidence (Linux)
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && steps.probe244.outcome != 'skipped' }}
         uses: actions/upload-artifact@v7
         with:
           name: issue-244-docker-evidence
           path: issue-244-evidence/
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - name: Check documented examples (JavaScript)
         if: runner.os == 'Linux'

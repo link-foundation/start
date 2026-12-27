@@ -248,7 +248,7 @@ describe('workflow lines', () => {
     ]);
     expect(
       kinds(
-        "          - \"${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}\""
+        "          - \"${{ github.event_name == 'schedule' && 'macos-26' || 'macos-26-intel' }}\""
       )
     ).toEqual([['runner', 'macos-26', 'macos-26']]);
     expect(kinds('  # mentions ubuntu-22.04 in prose')).toEqual([]);
