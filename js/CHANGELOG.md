@@ -1,5 +1,11 @@
 # start-command
 
+## 1.1.1
+
+### Patch Changes
+
+- 59b60ea: Refresh dependencies and recover CI checks when GitHub cannot assign a hosted runner.
+
 ## 1.1.0
 
 ### Minor Changes
