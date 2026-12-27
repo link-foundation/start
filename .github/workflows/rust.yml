@@ -68,7 +68,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Check JavaScript syntax
         run: bun scripts/check-js-syntax.mjs
@@ -102,7 +102,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Detect changes
         id: changes
@@ -222,7 +222,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Cache cargo registry
         uses: actions/cache@v6
@@ -289,7 +289,7 @@ jobs:
 
       # Linux doc examples and the sanitizer CLI on every OS.
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       # Log and issue sanitization runs the shared library CLI (issue #250);
       # install the version locked for the JavaScript package and put it on PATH.
@@ -432,7 +432,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Verify per-feature evidence
         env:
@@ -495,7 +495,7 @@ jobs:
           bash scripts/prepare-docker-test-images.sh
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       # Log and issue sanitization runs the shared library CLI (issue #250);
       # install the version locked for the JavaScript package and put it on PATH.
@@ -634,7 +634,7 @@ jobs:
           toolchain: stable
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Preflight credential checks
         env:
@@ -799,7 +799,7 @@ jobs:
           toolchain: stable
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Preflight credential checks
         env:
@@ -926,7 +926,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -1008,7 +1008,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Check aggregate pipeline status
         env:

@@ -116,7 +116,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Verify the scanner and report agree
         env:

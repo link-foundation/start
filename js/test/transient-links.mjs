@@ -137,9 +137,22 @@ describe('transient link failures', () => {
     )) {
       const text = readFileSync(path.join(dir, file), 'utf8');
       expect(text).not.toContain('oven-sh/setup-bun@');
-      for (const job of Object.values(YAML.parse(text).jobs)) {
-        if (job.steps?.some((step) => /\bbunx?\s/.test(step.run))) {
-          expect(job.steps.some((step) => step.uses === local)).toBe(true);
+      for (const { steps = [] } of Object.values(YAML.parse(text).jobs)) {
+        const setupIndex = steps.findIndex((step) => step.uses === local);
+        const firstUse = steps.findIndex((step) => /\bbunx?\s/.test(step.run));
+        if (firstUse >= 0) {
+          expect(setupIndex).toBeGreaterThanOrEqual(0);
+          expect(setupIndex).toBeLessThan(firstUse);
+        }
+        if (setupIndex >= 0) {
+          // A relative action must come from the workflow's own checkout.
+          const checkout = steps
+            .slice(0, setupIndex)
+            .findLast((step) => step.uses?.startsWith('actions/checkout@'));
+          expect(checkout).toBeDefined();
+          expect(checkout.with?.ref ?? '${{ github.sha }}').toBe(
+            '${{ github.sha }}'
+          );
         }
       }
     }

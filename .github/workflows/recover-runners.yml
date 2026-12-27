@@ -33,7 +33,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
       - name: Retry eligible infrastructure failures
         env:
           GH_TOKEN: ${{ github.token }}

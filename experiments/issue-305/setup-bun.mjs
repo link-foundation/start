@@ -17,7 +17,7 @@ try {
         console.log("request", url);
         throw new TypeError("fetch failed");
       };
-      require(process.argv[1]);
+      import(process.argv[1]);
     `, resolve(process.argv[2], 'dist/setup/index.js')], {
       cwd: home, encoding: 'utf8', env: {
         PATH: process.env.PATH, HOME: home, RUNNER_TEMP: home,

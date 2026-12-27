@@ -71,7 +71,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Check JavaScript syntax
         run: bun scripts/check-js-syntax.mjs
@@ -108,7 +108,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Detect changes
         id: changes
@@ -183,7 +183,7 @@ jobs:
           fetch-depth: 0
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Install dependencies
         working-directory: js
@@ -221,7 +221,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Install dependencies
         working-directory: js
@@ -273,7 +273,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Install screen and tmux (Linux)
         if: runner.os == 'Linux'
@@ -519,7 +519,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Install dependencies
         working-directory: js
@@ -599,7 +599,7 @@ jobs:
           ssh-key: ${{ secrets.START_RELEASE_SSH_KEY }}
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Setup Node.js for npm publishing
         uses: actions/setup-node@v7
@@ -717,7 +717,7 @@ jobs:
           ssh-key: ${{ secrets.START_RELEASE_SSH_KEY }}
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Setup Node.js for npm publishing
         uses: actions/setup-node@v7
@@ -815,7 +815,7 @@ jobs:
           fi
 
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Create changeset file
         env:
@@ -863,7 +863,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup Bun
-        uses: ./.github/actions/setup-bun
+        uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
       # The npm compatibility lockfile is also checked with its own solver.
       - uses: actions/setup-node@v7
         with:
@@ -893,7 +893,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
       - name: Check the JavaScript gate across every workflow
         run: bun scripts/check-javascript-first.mjs
       - name: Verify per-feature evidence and changes in both languages
@@ -955,7 +955,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Check aggregate pipeline status
         env:
