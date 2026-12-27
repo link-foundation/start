@@ -725,6 +725,16 @@ describe('JavaScript first CI gate', () => {
     }
   });
 
+  it('keeps workflow mappings explicit for Zizmor source locations', () => {
+    for (const name of Object.keys(workflows())) {
+      const source = readFileSync(
+        resolve(root, '.github/workflows', name),
+        'utf8'
+      );
+      assert.doesNotMatch(source, /^ *[\w-]+: +[&*][\w-]+ *(?:#.*)?$/m, name);
+    }
+  });
+
   it('gates Rust on pull requests and starts both suites on main', () => {
     const files = workflows();
     assert.deepEqual(Object.keys(files['rust.yml'].on), ['workflow_call']);
@@ -735,6 +745,8 @@ describe('JavaScript first CI gate', () => {
     assert.equal(call.concurrency['cancel-in-progress'], false);
     const mainCall = files['js.yml'].jobs['rust-main'];
     assert.equal(mainCall.uses, call.uses);
+    assert.deepEqual(mainCall.permissions, call.permissions);
+    assert.deepEqual(mainCall.with, call.with);
     assert.equal(mainCall.needs, undefined);
     assert.match(mainCall.if, /github\.ref == 'refs\/heads\/main'/);
     assert.match(mainCall.if, /github\.event_name != 'pull_request'/);

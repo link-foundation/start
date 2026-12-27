@@ -6,7 +6,7 @@ import sys
 import zipfile
 from pathlib import Path
 
-ansi = re.compile(r'\x1b\[[\d;]*[a-zA-Z]')
+ansi = re.compile(r'(?:\x1b|\^\[)\[[\d;]*[a-zA-Z]')
 marker = re.compile(r'##\[(warning|error)\]|\b(?:warn(?:ing)?|error|fatal|severe)(?:\[\w+\])?[:\]]|\bdeprecated\b', re.I)
 
 

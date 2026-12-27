@@ -998,7 +998,7 @@ jobs:
       ${{ !cancelled() && (github.ref != 'refs/heads/main' || github.event_name == 'pull_request')
           && needs.pipeline-status.result == 'success' }}
     uses: ./.github/workflows/rust.yml # zizmor: ignore[self-repository] -- Relative same-commit call is required and validated by our gate.
-    permissions: &rust-permissions
+    permissions:
       contents: write
       actions: read
       security-events: write
@@ -1012,7 +1012,7 @@ jobs:
     concurrency:
       group: check-rust-stage-${{ github.run_id }}
       cancel-in-progress: false
-    with: &rust-with
+    with:
       release_mode: ${{ inputs.release_mode || 'instant' }}
       bump_type: ${{ inputs.bump_type || 'patch' }}
       description: ${{ inputs.description || '' }}
@@ -1022,9 +1022,16 @@ jobs:
     name: Rust CI/CD (main)
     if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     uses: ./.github/workflows/rust.yml # zizmor: ignore[self-repository] -- Use the same commit as the JavaScript suite.
-    permissions: *rust-permissions
+    permissions:
+      contents: write
+      actions: read
+      security-events: write
+      id-token: write
     secrets: inherit # zizmor: ignore[secrets-inherit] -- See rust-stage above.
     concurrency:
       group: check-rust-main-${{ github.run_id }}
       cancel-in-progress: false
-    with: *rust-with
+    with:
+      release_mode: ${{ inputs.release_mode || 'instant' }}
+      bump_type: ${{ inputs.bump_type || 'patch' }}
+      description: ${{ inputs.description || '' }}
