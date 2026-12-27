@@ -1,0 +1,4 @@
+2495852583	.github/workflows/security.yml:codeql/language:actions	0		2026-12-27T20:13:23Z	12e14593880084a569025c783dc3ef1334ea355c
+2495852366	.github/workflows/security.yml:codeql/language:javascript-typescript	0		2026-12-27T20:13:20Z	12e14593880084a569025c783dc3ef1334ea355c
+2495809499	.github/workflows/security.yml:codeql/language:javascript-typescript	0		2026-12-27T19:59:50Z	cc70537f5be7c260c45b6b4d4f61aa278f8b87a1
+2495807842	.github/workflows/security.yml:codeql/language:actions	0		2026-12-27T19:59:12Z	cc70537f5be7c260c45b6b4d4f61aa278f8b87a1
