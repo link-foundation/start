@@ -1,0 +1,4 @@
+    Updating crates.io index
+     Locking 2 packages to highest compatible versions
+    Updating links-notation v0.35.0 -> v0.35.1
+    Updating ureq v3.6.0 -> v3.6.1

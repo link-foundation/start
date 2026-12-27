@@ -73,10 +73,10 @@
     ]
   },
   "dependencies": {
-    "@link-foundation/sensitive-data-sanitizer": "^2.3.2",
+    "@link-foundation/sensitive-data-sanitizer": "^2.3.3",
     "@xterm/headless": "^6.0.0",
     "command-stream": "^4.0.3",
-    "links-notation": "^0.35.0",
+    "links-notation": "^0.35.1",
     "lino-objects-codec": "^1.3.2"
   },
   "overrides": {

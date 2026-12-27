@@ -1,0 +1,256 @@
+﻿2026-12-27T08:08:52.4650329Z Current runner version: '2.338.2'
+2026-12-27T08:08:52.4668464Z ##[group]Runner Image Provisioner
+2026-12-27T08:08:52.4669113Z Hosted Compute Agent
+2026-12-27T08:08:52.4669464Z Version: 20261207.648
+2026-12-27T08:08:52.4669834Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-27T08:08:52.4670313Z Build Date: 2026-12-07T12:11:09Z
+2026-12-27T08:08:52.4670736Z Worker ID: {a9a3ea6b-c793-4881-a958-dfd0dc5242f1}
+2026-12-27T08:08:52.4671243Z Region: centralus
+2026-12-27T08:08:52.4671583Z Cloud: Azure
+2026-12-27T08:08:52.4671902Z ##[endgroup]
+2026-12-27T08:08:52.4673033Z ##[group]Operating System
+2026-12-27T08:08:52.4673400Z Ubuntu
+2026-12-27T08:08:52.4673781Z 26.04.1
+2026-12-27T08:08:52.4674100Z LTS
+2026-12-27T08:08:52.4674413Z ##[endgroup]
+2026-12-27T08:08:52.4674775Z ##[group]Runner Image
+2026-12-27T08:08:52.4675152Z Image: ubuntu-26.04
+2026-12-27T08:08:52.4675571Z Version: 20261214.36.1
+2026-12-27T08:08:52.4676307Z Included Software: https://github.com/actions/runner-images/blob/ubuntu26/20261214.36/images/ubuntu/Ubuntu2604-Readme.md
+2026-12-27T08:08:52.4677181Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu26%2F20261214.36
+2026-12-27T08:08:52.4677734Z ##[endgroup]
+2026-12-27T08:08:52.4678473Z ##[group]GITHUB_TOKEN Permissions
+2026-12-27T08:08:52.4679662Z Contents: read
+2026-12-27T08:08:52.4680050Z Metadata: read
+2026-12-27T08:08:52.4680399Z ##[endgroup]
+2026-12-27T08:08:52.4681781Z Secret source: Actions
+2026-12-27T08:08:52.4682567Z Cache mode: write
+2026-12-27T08:08:52.4682994Z Prepare workflow directory
+2026-12-27T08:08:52.4934828Z Prepare all required actions
+2026-12-27T08:08:52.4982769Z Getting action download info
+2026-12-27T08:08:52.8013445Z Download action repository 'actions/checkout@v7' (SHA:3d3c42e5aac5ba805825da76410c181273ba90b1)
+2026-12-27T08:08:53.2626809Z Download action repository 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6' (SHA:0c5077e51419868618aeaa5fe8019c62421857d6)
+2026-12-27T08:08:53.5901392Z Download action repository 'actions/setup-node@v7' (SHA:8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce)
+2026-12-27T08:08:54.0875965Z Complete job name: Dependency Freshness
+2026-12-27T08:08:54.1502018Z ##[group]Run actions/checkout@v7
+2026-12-27T08:08:54.1502951Z with:
+2026-12-27T08:08:54.1503491Z   persist-credentials: false
+2026-12-27T08:08:54.1504149Z   repository: link-foundation/start
+2026-12-27T08:08:54.1508835Z   token: ***
+2026-12-27T08:08:54.1509358Z   ssh-strict: true
+2026-12-27T08:08:54.1509898Z   ssh-user: git
+2026-12-27T08:08:54.1510455Z   clean: true
+2026-12-27T08:08:54.1511011Z   sparse-checkout-cone-mode: true
+2026-12-27T08:08:54.1511656Z   fetch-depth: 1
+2026-12-27T08:08:54.1512278Z   fetch-tags: false
+2026-12-27T08:08:54.1512832Z   show-progress: true
+2026-12-27T08:08:54.1513398Z   lfs: false
+2026-12-27T08:08:54.1513906Z   submodules: false
+2026-12-27T08:08:54.1514466Z   set-safe-directory: true
+2026-12-27T08:08:54.1515102Z   allow-unsafe-pr-checkout: false
+2026-12-27T08:08:54.1515812Z env:
+2026-12-27T08:08:54.1516352Z   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+2026-12-27T08:08:54.1517069Z   GIT_CONFIG_COUNT: 1
+2026-12-27T08:08:54.1518281Z   GIT_CONFIG_KEY_0: init.defaultBranch
+2026-12-27T08:08:54.1519229Z   GIT_CONFIG_VALUE_0: main
+2026-12-27T08:08:54.1520050Z ##[endgroup]
+2026-12-27T08:08:54.2239950Z Syncing repository: link-foundation/start
+2026-12-27T08:08:54.2241731Z ##[group]Getting Git version info
+2026-12-27T08:08:54.2242680Z Working directory is '/home/runner/work/start/start'
+2026-12-27T08:08:54.2243841Z [command]/usr/bin/git version
+2026-12-27T08:08:54.2244474Z git version 2.56.1
+2026-12-27T08:08:54.2256408Z ##[endgroup]
+2026-12-27T08:08:54.2264195Z Temporarily overriding HOME='/home/runner/work/_temp/4fe83d72-2a9d-4221-bc5c-73ac74fbda75' before making global git config changes
+2026-12-27T08:08:54.2266460Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-27T08:08:54.2268978Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/start/start
+2026-12-27T08:08:54.2603475Z Deleting the contents of '/home/runner/work/start/start'
+2026-12-27T08:08:54.2605403Z ##[group]Determining repository object format
+2026-12-27T08:08:54.2606744Z ##[endgroup]
+2026-12-27T08:08:54.2607641Z ##[group]Initializing the repository
+2026-12-27T08:08:54.2608681Z [command]/usr/bin/git init /home/runner/work/start/start
+2026-12-27T08:08:54.3083702Z Initialized empty Git repository in /home/runner/work/start/start/.git/
+2026-12-27T08:08:54.3092367Z [command]/usr/bin/git remote add origin https://github.com/link-foundation/start
+2026-12-27T08:08:54.3304120Z ##[endgroup]
+2026-12-27T08:08:54.3305579Z ##[group]Disabling automatic garbage collection
+2026-12-27T08:08:54.3306921Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-27T08:08:54.3340107Z ##[endgroup]
+2026-12-27T08:08:54.3341027Z ##[group]Setting up auth
+2026-12-27T08:08:54.3341702Z Removing SSH command configuration
+2026-12-27T08:08:54.3344464Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-27T08:08:54.3374028Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-27T08:08:54.5220807Z Removing HTTP extra header
+2026-12-27T08:08:54.5227115Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-27T08:08:54.5259846Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-27T08:08:54.5489673Z Removing includeIf entries pointing to credentials config files
+2026-12-27T08:08:54.5494020Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-27T08:08:54.5523663Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-27T08:08:54.5751161Z [command]/usr/bin/git config --file /home/runner/work/_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-27T08:08:54.5782060Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/start/start/.git.path /home/runner/work/_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config
+2026-12-27T08:08:54.5810135Z [command]/usr/bin/git config --local includeIf.gitdir:/home/runner/work/start/start/.git/worktrees/*.path /home/runner/work/_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config
+2026-12-27T08:08:54.5881855Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git.path /github/runner_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config
+2026-12-27T08:08:54.5910494Z [command]/usr/bin/git config --local includeIf.gitdir:/github/workspace/.git/worktrees/*.path /github/runner_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config
+2026-12-27T08:08:54.5935733Z ##[endgroup]
+2026-12-27T08:08:54.5936622Z ##[group]Fetching the repository
+2026-12-27T08:08:54.5940580Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +3df9b52c7a4174408684823fd19a7d906c3004d6:refs/remotes/pull/304/merge
+2026-12-27T08:08:56.2795464Z From https://github.com/link-foundation/start
+2026-12-27T08:08:56.2796042Z  * [new ref]         3df9b52c7a4174408684823fd19a7d906c3004d6 -> pull/304/merge
+2026-12-27T08:08:56.2798354Z ##[endgroup]
+2026-12-27T08:08:56.2798825Z ##[group]Determining the checkout info
+2026-12-27T08:08:56.2799205Z ##[endgroup]
+2026-12-27T08:08:56.2803452Z [command]/usr/bin/git sparse-checkout disable
+2026-12-27T08:08:56.2987552Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-27T08:08:56.3039869Z ##[group]Checking out the ref
+2026-12-27T08:08:56.3043677Z [command]/usr/bin/git checkout --progress --force refs/remotes/pull/304/merge
+2026-12-27T08:08:56.6586728Z Note: switching to 'refs/remotes/pull/304/merge'.
+2026-12-27T08:08:56.6587386Z 
+2026-12-27T08:08:56.6587591Z You are in 'detached HEAD' state. You can look around, make experimental
+2026-12-27T08:08:56.6588016Z changes and commit them, and you can discard any commits you make in this
+2026-12-27T08:08:56.6588415Z state without impacting any branches by switching back to a branch.
+2026-12-27T08:08:56.6588690Z 
+2026-12-27T08:08:56.6588886Z If you want to create a new branch to retain commits you create, you may
+2026-12-27T08:08:56.6589255Z do so (now or later) by using -c with the switch command. Example:
+2026-12-27T08:08:56.6589464Z 
+2026-12-27T08:08:56.6589604Z   git switch -c <new-branch-name>
+2026-12-27T08:08:56.6589766Z 
+2026-12-27T08:08:56.6589884Z Or undo this operation with:
+2026-12-27T08:08:56.6590092Z 
+2026-12-27T08:08:56.6590172Z   git switch -
+2026-12-27T08:08:56.6590337Z 
+2026-12-27T08:08:56.6590514Z Turn off this advice by setting config variable advice.detachedHead to false
+2026-12-27T08:08:56.6590777Z 
+2026-12-27T08:08:56.6591074Z HEAD is now at 3df9b52 Merge 893a0004c08ac8132b6c36bcd15ee397b0549242 into 8e7bec50909d72b6187420d9166f0b694f175328
+2026-12-27T08:08:56.6675031Z ##[endgroup]
+2026-12-27T08:08:56.6722809Z [command]/usr/bin/git log -1 --format=%H
+2026-12-27T08:08:56.6749886Z 3df9b52c7a4174408684823fd19a7d906c3004d6
+2026-12-27T08:08:56.6803535Z ##[group]Removing auth
+2026-12-27T08:08:56.6804048Z Removing SSH command configuration
+2026-12-27T08:08:56.6804648Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-27T08:08:56.6806414Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-27T08:08:56.7082779Z Removing HTTP extra header
+2026-12-27T08:08:56.7083216Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-27T08:08:56.7130707Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-27T08:08:56.7407564Z Removing includeIf entries pointing to credentials config files
+2026-12-27T08:08:56.7433027Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-27T08:08:56.7453073Z includeif.gitdir:/home/runner/work/start/start/.git.path
+2026-12-27T08:08:56.7453530Z includeif.gitdir:/home/runner/work/start/start/.git/worktrees/*.path
+2026-12-27T08:08:56.7453881Z includeif.gitdir:/github/workspace/.git.path
+2026-12-27T08:08:56.7454200Z includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-27T08:08:56.7455146Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/start/start/.git.path
+2026-12-27T08:08:56.7463940Z /home/runner/work/_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config
+2026-12-27T08:08:56.7482678Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/start/start/.git.path \/home\/runner\/work\/_temp\/git\-credentials\-558ee883\-216f\-4dce\-9442\-d293bf7f3766\.config
+2026-12-27T08:08:56.7546599Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/home/runner/work/start/start/.git/worktrees/*.path
+2026-12-27T08:08:56.7567455Z /home/runner/work/_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config
+2026-12-27T08:08:56.7574594Z [command]/usr/bin/git config --local --unset includeif.gitdir:/home/runner/work/start/start/.git/worktrees/*.path \/home\/runner\/work\/_temp\/git\-credentials\-558ee883\-216f\-4dce\-9442\-d293bf7f3766\.config
+2026-12-27T08:08:56.7604587Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git.path
+2026-12-27T08:08:56.7626398Z /github/runner_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config
+2026-12-27T08:08:56.7631786Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git.path \/github\/runner_temp\/git\-credentials\-558ee883\-216f\-4dce\-9442\-d293bf7f3766\.config
+2026-12-27T08:08:56.7661383Z [command]/usr/bin/git config --local --get-all includeif.gitdir:/github/workspace/.git/worktrees/*.path
+2026-12-27T08:08:56.7681859Z /github/runner_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config
+2026-12-27T08:08:56.7687420Z [command]/usr/bin/git config --local --unset includeif.gitdir:/github/workspace/.git/worktrees/*.path \/github\/runner_temp\/git\-credentials\-558ee883\-216f\-4dce\-9442\-d293bf7f3766\.config
+2026-12-27T08:08:56.7715969Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-27T08:08:56.7944613Z Removing credentials config '/home/runner/work/_temp/git-credentials-558ee883-216f-4dce-9442-d293bf7f3766.config'
+2026-12-27T08:08:56.7953209Z ##[endgroup]
+2026-12-27T08:08:56.8151861Z ##[group]Run oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+2026-12-27T08:08:56.8152073Z with:
+2026-12-27T08:08:56.8152383Z   bun-version: 1.x
+2026-12-27T08:08:56.8152512Z   no-cache: false
+2026-12-27T08:08:56.8153814Z   token: ***
+2026-12-27T08:08:56.8153925Z env:
+2026-12-27T08:08:56.8154049Z   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+2026-12-27T08:08:56.8154209Z   GIT_CONFIG_COUNT: 1
+2026-12-27T08:08:56.8154344Z   GIT_CONFIG_KEY_0: init.defaultBranch
+2026-12-27T08:08:56.8154567Z   GIT_CONFIG_VALUE_0: main
+2026-12-27T08:08:56.8154725Z ##[endgroup]
+2026-12-27T08:08:57.4218978Z Cache hit for: bun-++M5JkKKwtfJyYMQ59pcS3IPcM8=
+2026-12-27T08:08:58.3056992Z Received 78133116 of 78133116 (100.0%), 98.7 MBs/sec
+2026-12-27T08:08:58.3058092Z Cache Size: ~75 MB (78133116 B)
+2026-12-27T08:08:58.3107186Z [command]/usr/bin/tar -xf /home/runner/work/_temp/e2febf45-ebe8-445f-b4bd-f8835fd40279/cache.tzst -P -C /home/runner/work/start/start --use-compress-program unzstd
+2026-12-27T08:08:58.4905766Z Cache restored successfully
+2026-12-27T08:08:58.4943817Z [command]/home/runner/.bun/bin/bun --revision
+2026-12-27T08:08:58.5015027Z 1.5.0+9749a871a
+2026-12-27T08:08:58.5021023Z Using a cached version of Bun: 1.5.0+9749a871a
+2026-12-27T08:08:58.5201757Z ##[group]Run actions/setup-node@v7
+2026-12-27T08:08:58.5201916Z with:
+2026-12-27T08:08:58.5202033Z   node-version: 26.x
+2026-12-27T08:08:58.5202341Z   check-latest: false
+2026-12-27T08:08:58.5202467Z   allow-alpha: false
+2026-12-27T08:08:58.5203644Z   token: ***
+2026-12-27T08:08:58.5203791Z   package-manager-cache: true
+2026-12-27T08:08:58.5203929Z env:
+2026-12-27T08:08:58.5204047Z   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+2026-12-27T08:08:58.5204200Z   GIT_CONFIG_COUNT: 1
+2026-12-27T08:08:58.5204332Z   GIT_CONFIG_KEY_0: init.defaultBranch
+2026-12-27T08:08:58.5204487Z   GIT_CONFIG_VALUE_0: main
+2026-12-27T08:08:58.5204620Z ##[endgroup]
+2026-12-27T08:08:58.6525210Z Found in cache @ /opt/hostedtoolcache/node/26.15.0/x64
+2026-12-27T08:08:59.3920086Z ##[group]Environment details
+2026-12-27T08:09:01.0851360Z node: v26.15.0
+2026-12-27T08:09:01.0851610Z npm: 11.21.3
+2026-12-27T08:09:01.0851732Z yarn: 1.22.22
+2026-12-27T08:09:01.0852250Z ##[endgroup]
+2026-12-27T08:09:01.0965720Z ##[group]Run if [ "$EVENT_NAME" = pull_request ]; then
+2026-12-27T08:09:01.0965982Z [36;1mif [ "$EVENT_NAME" = pull_request ]; then[0m
+2026-12-27T08:09:01.0966227Z [36;1m  bun scripts/check-dependency-freshness.mjs --lockfiles[0m
+2026-12-27T08:09:01.0966434Z [36;1melse[0m
+2026-12-27T08:09:01.0966619Z [36;1m  bun scripts/check-dependency-freshness.mjs --lockfiles --report[0m
+2026-12-27T08:09:01.0966828Z [36;1mfi[0m
+2026-12-27T08:09:01.0999686Z shell: /usr/bin/bash -e {0}
+2026-12-27T08:09:01.0999843Z env:
+2026-12-27T08:09:01.0999975Z   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+2026-12-27T08:09:01.1000139Z   GIT_CONFIG_COUNT: 1
+2026-12-27T08:09:01.1000282Z   GIT_CONFIG_KEY_0: init.defaultBranch
+2026-12-27T08:09:01.1000445Z   GIT_CONFIG_VALUE_0: main
+2026-12-27T08:09:01.1001772Z   GITHUB_TOKEN: ***
+2026-12-27T08:09:01.1001910Z   EVENT_NAME: pull_request
+2026-12-27T08:09:01.1002051Z ##[endgroup]
+2026-12-27T08:09:11.4331913Z ##[error]js/package.json:76 npm @link-foundation/sensitive-data-sanitizer: declared ^2.3.2; js/package-lock.json resolves 2.3.2; js/bun.lock resolves 2.3.2; latest is 2.3.3
+2026-12-27T08:09:11.4338585Z ##[error]js/package.json:79 npm links-notation: declared ^0.35.0; js/package-lock.json resolves 0.35.0; js/bun.lock resolves 0.35.0; latest is 0.35.1
+2026-12-27T08:09:11.4339666Z ##[error]rust/Cargo.toml:31 crate links-notation: declared 0.35.0; rust/Cargo.lock resolves 0.35.0; latest is 0.35.1
+2026-12-27T08:09:11.4340554Z ##[error]rust/Cargo.toml:36 crate ureq: declared 3.6.0; rust/Cargo.lock resolves 3.6.0; latest is 3.6.1
+2026-12-27T08:09:11.4341429Z ##[error].github/workflows/security.yml:140 npm secretlint: declared 15.3.0; latest is 15.4.0
+2026-12-27T08:09:11.4343003Z ##[error]parity/translation.json:3 git https://github.com/link-foundation/meta-language.git: revision 7166153c1306cec3b3e5ec087fe9204f3653ed15; latest is 25c0d6b4d1e1c3e170a20934a7c9fceacb8a047f
+2026-12-27T08:09:11.4344447Z ##[error]js/package-lock.json node_modules/@link-foundation/sensitive-data-sanitizer: 2.3.2 -> 2.3.3 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4345873Z ##[error]js/package-lock.json node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/command-stream: 3.4.0 -> 4.0.2 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4347899Z ##[error]js/package-lock.json node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/cross-spawn: 7.1.2 -> absent (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4349613Z ##[error]js/package-lock.json node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/links-notation: 0.33.0 -> 0.34.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4351884Z ##[error]js/package-lock.json node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/lino-objects-codec: 1.3.0 -> absent (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4354425Z ##[error]js/package-lock.json node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/lino-objects-codec/node_modules/links-notation: 0.32.0 -> absent (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4355936Z ##[error]js/package-lock.json node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/path-key: 3.1.1 -> absent (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4357180Z ##[error]js/package-lock.json node_modules/@secretlint/core: 14.1.0 -> 15.3.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4358696Z ##[error]js/package-lock.json node_modules/@secretlint/profiler: 14.1.0 -> 15.3.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4359907Z ##[error]js/package-lock.json node_modules/@secretlint/types: 14.1.0 -> 15.3.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4361029Z ##[error]js/package-lock.json node_modules/libphonenumber-js: 1.13.18 -> 1.13.19 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4362798Z ##[error]js/package-lock.json node_modules/links-notation: 0.35.0 -> 0.35.1 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4363911Z ##[error]js/package-lock.json node_modules/minimatch: 11.0.27 -> 11.0.28 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4365068Z ##[error]js/bun.lock node_modules/@link-foundation/sensitive-data-sanitizer: 2.3.2 -> 2.3.3 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4366481Z ##[error]js/bun.lock node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/command-stream: 3.4.0 -> 4.0.2 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4367892Z ##[error]js/bun.lock node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/command-stream/node_modules/cross-spawn: absent -> 8.0.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4369435Z ##[error]js/bun.lock node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/command-stream/node_modules/cross-spawn/node_modules/path-key: absent -> 4.0.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4370882Z ##[error]js/bun.lock node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/links-notation: 0.33.0 -> 0.34.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4372428Z ##[error]js/bun.lock node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/lino-objects-codec: 1.3.0 -> absent (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4373905Z ##[error]js/bun.lock node_modules/@link-foundation/sensitive-data-sanitizer/node_modules/lino-objects-codec/node_modules/links-notation: 0.32.0 -> absent (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4375114Z ##[error]js/bun.lock node_modules/@secretlint/core: 14.1.0 -> 15.3.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4376181Z ##[error]js/bun.lock node_modules/@secretlint/profiler: 14.1.0 -> 15.3.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4377256Z ##[error]js/bun.lock node_modules/@secretlint/types: 14.1.0 -> 15.3.0 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4378332Z ##[error]js/bun.lock node_modules/libphonenumber-js: 1.13.18 -> 1.13.19 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4379427Z ##[error]js/bun.lock node_modules/links-notation: 0.35.0 -> 0.35.1 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4380465Z ##[error]js/bun.lock node_modules/minimatch: 11.0.27 -> 11.0.28 (run: cd js && npm update --allow-remote=all --package-lock-only && bun update --lockfile-only)
+2026-12-27T08:09:11.4384436Z Checked 206 dependencies: 32 stale or unverifiable, 0 blocked by open issues.
+2026-12-27T08:09:11.4385093Z Update them to the latest release, or add an open issue URL explaining the blocker (a comment on the line, or .github/dependency-blockers.json).
+2026-12-27T08:09:11.4388056Z ##[error]Process completed with exit code 1.
+2026-12-27T08:09:11.4489076Z Post job cleanup.
+2026-12-27T08:09:11.5108772Z [command]/usr/bin/git version
+2026-12-27T08:09:11.5149707Z git version 2.56.1
+2026-12-27T08:09:11.5175417Z Temporarily overriding HOME='/home/runner/work/_temp/b3c85fba-84b4-4b73-bc8a-7f36c7f4ed30' before making global git config changes
+2026-12-27T08:09:11.5176131Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-27T08:09:11.5178910Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/start/start
+2026-12-27T08:09:11.5213845Z Removing SSH command configuration
+2026-12-27T08:09:11.5219003Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-27T08:09:11.5251374Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-27T08:09:11.5519739Z Removing HTTP extra header
+2026-12-27T08:09:11.5520639Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-27T08:09:11.5554789Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-27T08:09:11.5788358Z Removing includeIf entries pointing to credentials config files
+2026-12-27T08:09:11.5793416Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-27T08:09:11.5822263Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-27T08:09:11.6162580Z Cleaning up orphan processes

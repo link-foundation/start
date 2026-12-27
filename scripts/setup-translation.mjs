@@ -18,12 +18,17 @@ const run = (program, args, cwd = destination) => {
   execFileSync(program, args, { cwd, stdio: 'inherit' });
 };
 run('git', ['init', '--quiet']);
+// A named remote lets Git fetch only the selected blobs during checkout.
+// The upstream archive includes unrelated evidence and other language trees.
+run('git', ['config', 'remote.upstream.url', config.repository]);
+run('git', ['sparse-checkout', 'set', '--cone', 'js/src']);
 run('git', [
   'fetch',
   '--quiet',
   '--depth',
   '1',
-  config.repository,
+  '--filter=blob:none',
+  'upstream',
   config.revision,
 ]);
 run('git', ['checkout', '--quiet', '--detach', config.revision]);

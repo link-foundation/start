@@ -499,9 +499,9 @@ dependencies = [
 
 [[package]]
 name = "links-notation"
-version = "0.35.0"
+version = "0.35.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27cfa00ff37675582d21595f6f5da24a79c85c3909befe24a973ea9aa4fd79b7"
+checksum = "c7e07d9a091459c57e110e6b7f888ea9e0ad6361ab43ec798528b84c7725cc3f"
 dependencies = [
  "links-notation-macro",
  "nom",
@@ -1015,7 +1015,7 @@ dependencies = [
  "command-stream",
  "dirs",
  "libc",
- "links-notation 0.35.0",
+ "links-notation 0.35.1",
  "lino-objects-codec",
  "regex",
  "sad-chrono",
@@ -1153,9 +1153,9 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
 name = "ureq"
-version = "3.6.0"
+version = "3.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d14ef2a0a9a4a8ae4425f87bf7e33a29dcbb7ccfa382d5becaae62dca7e588a4"
+checksum = "b019e091c7f0b7d69ff216293c10bfaffc2073516b55ee4bb38e897fbed17559"
 dependencies = [
  "base64",
  "der",
