@@ -54,9 +54,35 @@ function hasMessage(item) {
   );
 }
 
-// SARIF defaults an omitted notification level to warning. Even an otherwise
-// successful invocation can contain extraction/configuration diagnostics.
-function invocationDiagnostics(invocation, context, problems) {
+// CodeQL Rust's five internal consistency queries select (type, count).
+// In 2.27.7 the count can produce a notification without a level. Confirm
+// its origin in the query pack and the extraction metrics before classifying
+// it as telemetry. See dev/log/issues/303/pulls/304/codeql/queries.tsv.
+function internalCount(run, notification, metrics) {
+  const extracted = metrics.get(
+    'rust/summary/number-of-successfully-extracted-files'
+  );
+  const ref = notification.descriptor;
+  const pack = run.tool?.extensions?.[ref?.toolComponent?.index];
+  const definition = pack?.notifications?.[ref?.index];
+  return (
+    !Object.hasOwn(notification, 'level') &&
+    !Object.hasOwn(notification, 'locations') &&
+    pack?.name === 'codeql/rust-queries' &&
+    definition?.properties?.kind === 'diagnostic' &&
+    definition.id === ref.id &&
+    /^rust\/diagnostics\/(?:ast|cfg|ssa|data-flow|type-inference)-consistency-counts$/.test(
+      ref.id
+    ) &&
+    metrics.get('rust/summary/number-of-files-extracted-with-errors') === 0 &&
+    Number.isSafeInteger(extracted) &&
+    extracted > 0
+  );
+}
+
+// Other omitted notification levels default to warning, even for successful
+// invocations. Check explicit errors and warnings regardless of their origin.
+function invocationDiagnostics(run, invocation, context, metrics, problems) {
   for (const field of [
     'toolExecutionNotifications',
     'toolConfigurationNotifications',
@@ -81,6 +107,15 @@ function invocationDiagnostics(invocation, context, problems) {
       }
       const level = notification.level ?? 'warning';
       if (level === 'note' || level === 'none') {
+        continue;
+      }
+      if (
+        field === 'toolExecutionNotifications' &&
+        internalCount(run, notification, metrics)
+      ) {
+        console.log(
+          `CodeQL internal count: ${quote(notification.descriptor.id)} ${describe(notification)}`
+        );
         continue;
       }
       problems.push(
@@ -157,6 +192,26 @@ export function checkCodeqlResults(directory, interpreterDirectory) {
     }
     for (const [index, run] of data.runs.entries()) {
       const context = `${quote(file)}, run ${index + 1}`;
+      const metrics = new Map();
+      const rows = run?.properties?.metricResults ?? [];
+      if (!Array.isArray(rows)) {
+        problems.push(`Malformed CodeQL metrics: ${context}`);
+      }
+      for (const row of Array.isArray(rows) ? rows : []) {
+        if (typeof row?.ruleId !== 'string') {
+          problems.push(`Malformed CodeQL metric: ${context}`);
+          continue;
+        }
+        metrics.set(row.ruleId, row.value);
+        if (
+          row.ruleId === 'rust/summary/number-of-files-extracted-with-errors' &&
+          row.value !== 0
+        ) {
+          problems.push(
+            `Rust extraction errors: ${context}: ${quote(row.value)}`
+          );
+        }
+      }
       if (
         run?.tool?.driver?.name !== 'CodeQL' ||
         !Array.isArray(run.results) ||
@@ -176,7 +231,7 @@ export function checkCodeqlResults(directory, interpreterDirectory) {
           problems.push(`Missing or unsuccessful CodeQL analysis: ${at}`);
         }
         if (invocation && typeof invocation === 'object') {
-          invocationDiagnostics(invocation, at, problems);
+          invocationDiagnostics(run, invocation, at, metrics, problems);
         }
       }
       for (const [resultIndex, result] of (Array.isArray(run?.results)

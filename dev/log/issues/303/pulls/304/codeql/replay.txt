@@ -1,0 +1,4 @@
+CodeQL internal count: "rust/diagnostics/type-inference-consistency-counts" "?":"?": "Non-unique certain type information"
+CodeQL gate: 1 report(s) and interpreter logs passed
+CodeQL gate: 1 report(s) and interpreter logs passed
+CodeQL gate: 1 report(s) and interpreter logs passed

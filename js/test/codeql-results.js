@@ -71,6 +71,8 @@ it('requires complete analysis even when it reports no findings', () => {
     { invocations: [] },
     { invocations: [{ executionSuccessful: false }] },
     { results: [{}] },
+    { properties: { metricResults: {} } },
+    { properties: { metricResults: [null] } },
   ]) {
     assert.throws(() => check(run));
   }
@@ -100,4 +102,54 @@ it('requires complete analysis even when it reports no findings', () => {
   ]) {
     assert.throws(() => check({}, log));
   }
+});
+
+it('distinguishes CodeQL Rust internal count rows from analysis diagnostics', () => {
+  const {
+    runs: [run],
+  } = JSON.parse(
+    gunzipSync(
+      readFileSync(
+        join(
+          import.meta.dirname,
+          '../../dev/log/issues/303/pulls/304/codeql/rust.sarif.gz'
+        )
+      )
+    )
+  );
+  const invocation = run.invocations[0];
+  const counter = invocation.toolExecutionNotifications.find(
+    (row) => row.level === undefined
+  );
+  assert.equal(
+    counter.descriptor.id,
+    'rust/diagnostics/type-inference-consistency-counts'
+  );
+  assert.equal(check(run), 1);
+
+  for (const change of [
+    { level: 'warning' },
+    { level: 'error' },
+    { locations: [{}] },
+    {
+      descriptor: {
+        ...counter.descriptor,
+        id: 'rust/diagnostics/extraction-warnings',
+      },
+    },
+    { descriptor: { ...counter.descriptor, index: 0 } },
+  ]) {
+    invocation.toolExecutionNotifications = [{ ...counter, ...change }];
+    assert.throws(() => check(run), /Incomplete CodeQL/);
+  }
+  invocation.toolExecutionNotifications = [counter];
+  assert.throws(() => check({ ...run, properties: {} }), /Incomplete CodeQL/);
+  invocation.toolExecutionNotifications = [];
+  invocation.toolConfigurationNotifications = [counter];
+  assert.throws(() => check(run), /Incomplete CodeQL/);
+  invocation.toolConfigurationNotifications = [];
+  run.properties.metricResults.find(
+    (row) => row.ruleId === 'rust/summary/number-of-files-extracted-with-errors'
+  ).value = 1;
+  assert.throws(() => check(run), /extraction errors/);
 });
