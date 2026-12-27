@@ -15,11 +15,11 @@ const original = JSON.parse(gunzipSync(read('main-jobs.json.gz')));
 // Replay the API records from both stages. Never contact GitHub in tests.
 function replay({
   jobs = original.jobs,
-  current = run,
-  branch = run.head_sha,
-  pull = { state: 'open', head: { sha: run.head_sha } },
-  latest = run,
   event = run,
+  current = event,
+  branch = event.head_sha,
+  pull = { state: 'open', head: { sha: run.head_sha } },
+  latest = event,
   annotations,
   total = jobs.length,
 } = {}) {
@@ -48,7 +48,7 @@ function replay({
     if (path === 'pulls/304') {
       return pull;
     }
-    assert.equal(path, 'actions/runs/52026717847');
+    assert.equal(path, `actions/runs/${event.id}`);
     return current;
   };
   recover(event, request, () => {});
@@ -56,6 +56,93 @@ function replay({
 }
 
 describe('hosted runner recovery', () => {
+  const dir = resolve(root, 'dev/log/issues/305/pulls/306/runs');
+  const load = (file) => readFileSync(resolve(dir, file));
+  const event = JSON.parse(load('main.json'));
+  const jobs = JSON.parse(gunzipSync(load('jobs.json.gz'))).flatMap(
+    (page) => page.jobs
+  );
+  const annotations = Object.fromEntries(
+    jobs
+      .filter((job) => ['failure', 'cancelled'].includes(job.conclusion))
+      .map(({ id }) => [id, JSON.parse(load(`${id}.annotations.json`))])
+  );
+  const incident = { jobs, event, annotations };
+
+  it('recovers the assigned step-less timeout and Bun fetch failure together or separately', () => {
+    for (const records of [
+      jobs,
+      jobs.filter((job) => job.name.startsWith('Rust CI/CD')),
+      jobs.filter((job) => !job.name.startsWith('Rust CI/CD')),
+    ]) {
+      assert.deepEqual(replay({ ...incident, jobs: records }), [
+        'actions/runs/52099546337/rerun-failed-jobs',
+      ]);
+    }
+  });
+
+  it('refuses ambiguous, user-cancelled, started, self-hosted and non-test job timeouts', () => {
+    for (const change of [
+      { steps: [{ name: 'Run tests', conclusion: 'cancelled' }] },
+      { steps: undefined },
+      { runner_group_name: 'private' },
+      { runner_id: 0 },
+      { runner_name: '' },
+      { name: 'Release' },
+      { conclusion: 'failure' },
+      { check_run_url: null },
+    ]) {
+      assert.deepEqual(
+        replay({
+          ...incident,
+          jobs: jobs.map((job) =>
+            job.id === 161097099446 ? { ...job, ...change } : job
+          ),
+        }),
+        []
+      );
+    }
+    for (const id of [161097099446, 161097097536, 161099682180, 161111478498]) {
+      const other = {
+        annotation_level: 'failure',
+        message: 'required lint: failure',
+      };
+      for (const values of [[], [other], [...annotations[id], other]]) {
+        assert.deepEqual(
+          replay({
+            ...incident,
+            annotations: { ...annotations, [id]: values },
+          }),
+          []
+        );
+      }
+    }
+  });
+
+  it('does not retry a fetch exception inside a test or after another failure', () => {
+    for (const steps of [
+      [{ name: 'Run tests', conclusion: 'failure' }],
+      [
+        { name: 'Setup Bun', conclusion: 'failure' },
+        { name: 'Run tests', conclusion: 'success' },
+      ],
+      [
+        { name: 'Setup Bun', conclusion: 'failure' },
+        { name: 'Post Checkout', conclusion: 'failure' },
+      ],
+    ]) {
+      assert.deepEqual(
+        replay({
+          ...incident,
+          jobs: jobs.map((job) =>
+            job.id === 161097097536 ? { ...job, steps } : job
+          ),
+        }),
+        []
+      );
+    }
+  });
+
   it('retries only the failed jobs and dependents of the recorded dual-stage outage', () => {
     assert.deepEqual(replay(), ['actions/runs/52026717847/rerun-failed-jobs']);
   });
