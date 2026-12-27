@@ -1,0 +1,21 @@
+1.x 1 request https://api.github.com/repos/oven-sh/bun/git/refs/tags
+::error::TypeError: fetch failed
+
+default 1 request https://api.github.com/repos/oven-sh/bun/git/refs/tags
+::error::TypeError: fetch failed
+
+1.5.0 0 ::add-path::/tmp/setup-bun-vBa3mb/.bun/bin
+[command]/tmp/setup-bun-vBa3mb/.bun/bin/bun --revision
+1.5.0
+Using existing Bun installation: 1.5.0
+::save-state name=cache::{"cacheEnabled":false,"cacheHit":true,"bunPath":"/tmp/setup-bun-vBa3mb/.bun/bin/bun","url":"https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip"}
+
+::set-output name=bun-version::1.5.0
+
+::set-output name=bun-revision::1.5.0
+
+::set-output name=bun-path::/tmp/setup-bun-vBa3mb/.bun/bin/bun
+
+::set-output name=bun-download-url::https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-aarch64.zip
+
+::set-output name=cache-hit::true
