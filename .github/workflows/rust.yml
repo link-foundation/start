@@ -947,6 +947,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
@@ -954,12 +956,18 @@ jobs:
           build-mode: none
           # Keeps archived third-party evidence under dev/log/ out of the
           # analysis; see the file for why (issue #168).
+          config-file: .github/codeql/codeql-config.yml
           # Scheduled analyses and retries can revisit an immutable SHA cache.
           trap-caching: false
-          config-file: .github/codeql/codeql-config.yml
+
+      - name: Create CodeQL interpreter log directory
+        run: mkdir -p "$RUNNER_TEMP/codeql-interpreter"
 
       - name: Analyze
         uses: github/codeql-action/analyze@v4
+        env:
+          CODEQL_ACTION_EXTRA_OPTIONS: >-
+            {"database":{"interpret-results":["--logdir=${{ runner.temp }}/codeql-interpreter"]}}
         with:
           output: ${{ runner.temp }}/rust-analysis
 
@@ -977,6 +985,21 @@ jobs:
         with:
           sarif_file: ${{ runner.temp }}/rust-comparison.sarif
           category: .github/workflows/security.yml:codeql/language:rust
+
+      - name: Check CodeQL findings and interpreter diagnostics
+        if: '!cancelled()'
+        run: bun scripts/check-codeql-results.mjs "$RUNNER_TEMP/rust-analysis" "$RUNNER_TEMP/codeql-interpreter"
+
+      - name: Preserve CodeQL evidence
+        if: '!cancelled()'
+        uses: actions/upload-artifact@v7
+        with:
+          name: codeql-rust
+          path: |
+            ${{ runner.temp }}/rust-analysis/
+            ${{ runner.temp }}/codeql-interpreter/
+          if-no-files-found: error
+          retention-days: 14
 
   # === PIPELINE STATUS ===
   # Aggregates every job so a run cannot look green while a job failed or was

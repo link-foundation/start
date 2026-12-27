@@ -67,7 +67,9 @@ describe('buildResumePlan', () => {
       probeWith(SessionState.RUNNING, 'running')
     );
     assert.match(plan.error, /still running/);
-    assert.match(plan.error, /--attach/);
+    assert.ok(
+      plan.error.includes('--attach 11111111-2222-3333-4444-555555555555')
+    );
   });
 
   test('restarts a stopped container with the stored command', () => {

@@ -121,8 +121,8 @@ fn points_at_resume_when_the_session_is_not_running() {
         &dead_probe("docker", "box", SessionState::Stopped),
     )
     .unwrap_err();
-    assert!(error.contains("is not running"), "{}", error);
-    assert!(error.contains("--resume"), "{}", error);
+    assert!(error.contains("is not running"));
+    assert!(error.contains("--resume 11111111-2222-3333-4444-555555555555"));
 }
 
 #[test]
@@ -134,29 +134,21 @@ fn reports_a_removed_container_distinctly() {
         &dead_probe("docker", "box", SessionState::Missing),
     )
     .unwrap_err();
-    assert!(error.contains("no longer exists"), "{}", error);
+    assert!(error.contains("no longer exists"));
 }
 
 #[test]
 fn rejects_records_without_a_session_name() {
     let record = make_record(Some("docker"), None);
     let error = build_attach_plan(&record, false, &SessionProbe::default()).unwrap_err();
-    assert!(
-        error.contains("does not contain an isolation session name"),
-        "{}",
-        error
-    );
+    assert!(error.contains("does not contain an isolation session name"));
 }
 
 #[test]
 fn rejects_attached_non_detached_executions() {
     let record = make_record_with_mode(Some("docker"), Some("box"), "attached");
     let error = build_attach_plan(&record, false, &running_probe("docker", "box")).unwrap_err();
-    assert!(
-        error.contains("Only detached isolated executions"),
-        "{}",
-        error
-    );
+    assert!(error.contains("Only detached isolated executions"));
 }
 
 #[test]

@@ -148,14 +148,15 @@ function buildCgroupSamplerStartSnippet(containerName) {
   );
   return [
     buildCgroupFunctionsSnippet(),
-    `${v.file}="\${TMPDIR:-/tmp}/start-command-cgroup.$$"`,
+    `${v.file}="` + '${TMPDIR:-/tmp}/start-command-cgroup.$$"',
     `rm -f "$${v.file}" "$${v.file}.tmp" "$${v.file}.reason"`,
     `__start_command_memory_limit=$(docker inspect -f '{{.HostConfig.Memory}}' ${name} 2>/dev/null)`,
     `__start_command_sample_name=${name}`,
     `( export START_COMMAND_CGROUP_SAMPLING=1; ` +
       // Validate in the watcher, so attached and detached launches inherit the
       // same setting. Never allow a malformed/zero sleep to create a busy loop.
-      `__scs_interval=\${START_COMMAND_CGROUP_SAMPLE_INTERVAL_SECONDS:-${CGROUP_SAMPLE_INTERVAL_SECONDS}}; ` +
+      '__scs_interval=${START_COMMAND_CGROUP_SAMPLE_INTERVAL_SECONDS:-' +
+      `${CGROUP_SAMPLE_INTERVAL_SECONDS}}; ` +
       `case "$__scs_interval" in [Oo][Ff][Ff]) printf '%s\\n' '${CGROUP_SAMPLING_OFF_REASON}' > "$${v.file}.reason"; exit 0;; ` +
       `*[!0-9]*|'') __scs_interval=${CGROUP_SAMPLE_INTERVAL_SECONDS};; esac; ` +
       `[ "$__scs_interval" -gt 0 ] 2>/dev/null || __scs_interval=${CGROUP_SAMPLE_INTERVAL_SECONDS}; ` +
@@ -184,7 +185,7 @@ function buildCgroupSamplerStartSnippet(containerName) {
       `{ { while :; do echo || exit 0; sleep "$__scs_interval" || exit 0; done 2>/dev/null & } | ` +
       `docker exec -i ${name} sh -c ${shellQuote(buildCgroupStreamScript())} ${CGROUP_STREAM_NAME} /sys/fs/cgroup 2>&1; printf '__scs_exit %s\\n' "$?"; } | ` +
       `{ __scs_got=''; __scs_exit=''; __scs_detail=''; while IFS= read -r __scs_line; do case "$__scs_line" in ` +
-      `'__scs_exit '*) __scs_exit=\${__scs_line#__scs_exit };; ` +
+      "'__scs_exit '*) __scs_exit=${__scs_line#__scs_exit };; " +
       `*) if __scs_record "$__scs_line"; then __scs_got=1; elif [ -z "$__scs_detail" ]; then __scs_detail=$(printf '%s' "$__scs_line" | cut -c 1-240); fi;; esac; done; ` +
       `[ -z "$__scs_got" ] || exit 0; ${execReason}; ` +
       `case "$__scs_exit" in ''|0|*[!0-9]*) exit 1;; esac; exit "$__scs_exit"; } & ` +
@@ -249,7 +250,9 @@ function buildCgroupMemoryLogSnippet(quotedLogPath) {
     `printf 'Memory:     memory.max=%s memory.peak=%s oom=%s oom_kill=%s%s\\n' ` +
     `"$1" "$2" "$3" "$4" "$__scm_note"; }; ` +
     `if [ -n "$${v.sample}" ]; then __start_command_cgroup_log $${v.sample} >> ${quotedLogPath}; ` +
-    `else printf 'Memory:     unavailable (%s) memory.limit=%s (HostConfig)\\n' "\${__start_command_memory_unavailable:-sampler stopped before a reading; local cgroup unavailable}" "\${__start_command_memory_limit:-unknown}" >> ${quotedLogPath}; fi`
+    `else printf 'Memory:     unavailable (%s) memory.limit=%s (HostConfig)\\n' "` +
+    '${__start_command_memory_unavailable:-sampler stopped before a reading; local cgroup unavailable}" "${__start_command_memory_limit:-unknown}"' +
+    ` >> ${quotedLogPath}; fi`
   );
 }
 

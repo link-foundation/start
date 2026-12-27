@@ -119,7 +119,9 @@ describe('buildAttachPlan', () => {
       },
     });
     assert.match(plan.error, /is not running/);
-    assert.match(plan.error, /--resume/);
+    assert.ok(
+      plan.error.includes('--resume 11111111-2222-3333-4444-555555555555')
+    );
   });
 
   test('reports a removed container distinctly', () => {

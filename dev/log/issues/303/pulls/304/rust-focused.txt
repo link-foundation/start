@@ -34,7 +34,7 @@ test uses_not_cancelled_rather_than_always_outside_the_status_job ... ok
 test uses_the_same_codeql_analysis_categories_on_pull_requests_and_main ... ok
 test writers_share_the_main_writer_group_and_are_not_cancellable ... ok
 
-test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
 
 
 running 1 test

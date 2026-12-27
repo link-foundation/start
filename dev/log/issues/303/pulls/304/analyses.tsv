@@ -1,0 +1,3 @@
+2492160118	10			.github/workflows/js.yml:rust-codeql
+2492146612	0			.github/workflows/security.yml:codeql/language:actions
+2492146292	5			.github/workflows/security.yml:codeql/language:javascript-typescript

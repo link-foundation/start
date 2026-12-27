@@ -80,6 +80,19 @@ describe('JavaScript first CI gate', () => {
         (step) => step.uses === 'github/codeql-action/init@v4'
       );
       assert.equal(init.with['trap-caching'], false);
+      const analyze = job.steps.find(
+        (step) => step.uses === 'github/codeql-action/analyze@v4'
+      );
+      assert.match(
+        analyze.env.CODEQL_ACTION_EXTRA_OPTIONS,
+        /interpret-results/
+      );
+      const gate = job.steps.find((step) =>
+        step.run?.includes('scripts/check-codeql-results.mjs')
+      );
+      assert.ok(gate.run.includes(analyze.with.output.split('/').pop()));
+      assert.equal(gate.if, '!cancelled()');
+      assert.ok(job.steps.indexOf(gate) > job.steps.indexOf(analyze));
     }
     const manifest = readFileSync(
       resolve(root, 'experiments/resource-ownership/Cargo.toml'),
