@@ -10,19 +10,30 @@ cat > "$START_DOCKER_BIN" <<'DOCKER'
 #!/bin/sh
 set -eu
 step_file="$START_CPU_FIXTURE/step"
+# Optional reproduction of slow process launches on hosted macOS (#305).
+if [ "${START_CPU_FIXTURE_SLOW:-}" = 1 ]; then sleep 0.1; fi
+# Advance the workload on actual transitions. A fixed 36 ticks launched at
+# least 144 Docker processes even when three full windows finished early.
+updates=0
+if [ -f "$START_CPU_FIXTURE/updates" ]; then
+  while read -r cpus; do
+    updates=$((updates + 1))
+    limit=$cpus
+  done < "$START_CPU_FIXTURE/updates"
+fi
 case "$1" in
   inspect)
     if [ "$3" = '{{json .HostConfig}}' ]; then
-      if [ -f "$START_CPU_FIXTURE/updates" ]; then
-        cpus=$(tail -n 1 "$START_CPU_FIXTURE/updates")
-        printf '{"NanoCpus":%s000000000}\n' "$cpus"
+      if [ "$updates" -gt 0 ]; then
+        printf '{"NanoCpus":%s000000000}\n' "$limit"
       else
         echo '{}'
       fi
       exit 0
     fi
+    if [ "$updates" -ge 3 ]; then echo false; exit 0; fi
     step=0
-    if [ -f "$step_file" ]; then step=$(cat "$step_file"); fi
+    if [ -f "$step_file" ]; then read -r step < "$step_file"; fi
     step=$((step + 1))
     echo "$step" > "$step_file"
     if [ "$step" -gt 36 ]; then echo false; else echo true; fi;;
@@ -30,8 +41,7 @@ case "$1" in
   stats)
     # Passing a possibly missing container name would break this request.
     [ "$#" -eq 4 ]
-    step=$(cat "$step_file")
-    if [ "$step" -le 12 ] || [ "$step" -gt 24 ]; then cpu=600.00; else cpu=20.00; fi
+    if [ "$updates" -eq 1 ]; then cpu=20.00; else cpu=600.00; fi
     echo '{"Name":"unrelated","CPUPerc":"900.00%"}'
     printf '{"Name":"cpu-task","CPUPerc":"%s%%"}\n' "$cpu";;
   update)
@@ -49,3 +59,4 @@ chmod +x "$START_DOCKER_BIN"
 [ "$(sed -n '1p' "$fixture_dir/updates")" = 2 ]
 [ "$(sed -n '2p' "$fixture_dir/updates")" = 6 ]
 [ "$(sed -n '3p' "$fixture_dir/updates")" = 2 ]
+cat "$fixture_dir/step"

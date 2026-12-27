@@ -162,6 +162,17 @@ fn monitor_applies_lifts_and_reapplies_without_tracking() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+    let samples: usize = String::from_utf8_lossy(&result.stdout)
+        .trim()
+        .parse()
+        .unwrap();
+    if std::env::var("START_CPU_FIXTURE_DEBUG").as_deref() == Ok("1") {
+        eprintln!("CPU monitor fixture samples={samples}");
+    }
+    assert!(
+        (6..36).contains(&samples),
+        "unexpected sample count {samples}"
+    );
     let log = std::fs::read_to_string(&record.log_path).unwrap();
     let lines = log.lines().collect::<Vec<_>>();
     assert_eq!(lines.len(), 3);
