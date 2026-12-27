@@ -83,7 +83,78 @@ function diagnostics(request, job) {
     .map((item) => item.message);
 }
 
-function propagatedFailure(request, job, missing) {
+// Empty server-side step history alone is ambiguous. Limit assigned-runner
+// recovery to the read-only test matrices, never a writer or release job.
+function hostedTest(job) {
+  const label = job.labels?.[0];
+  return (
+    job.runner_group_name === 'GitHub Actions' &&
+    Number.isSafeInteger(job.runner_id) &&
+    job.runner_id > 0 &&
+    job.runner_name === `GitHub Actions ${job.runner_id}` &&
+    job.labels?.length === 1 &&
+    /^(?:macos-\d+(?:-intel)?|ubuntu-\d+\.\d+|windows-\d+)$/.test(label) &&
+    [
+      `Test (Bun on ${label})`,
+      `Rust CI/CD / Test (${label})`,
+      `Rust CI/CD (main) / Test (${label})`,
+    ].includes(job.name)
+  );
+}
+
+function retryReason(request, job) {
+  if (
+    !Array.isArray(job.steps) ||
+    !['failure', 'cancelled'].includes(job.conclusion)
+  ) {
+    return;
+  }
+  if (!job.steps.length && [null, ''].includes(job.runner_name)) {
+    const errors = diagnostics(request, job);
+    if (
+      errors.length &&
+      errors.every((message) => missingRunner.test(message))
+    ) {
+      return 'unassigned hosted runner';
+    }
+    return;
+  }
+  if (!hostedTest(job)) {
+    return;
+  }
+  if (!job.steps.length && job.conclusion === 'cancelled') {
+    const errors = diagnostics(request, job);
+    if (
+      errors.length === 1 &&
+      /^The job has exceeded the maximum execution time of \d+m\d+s$/.test(
+        errors[0]
+      )
+    ) {
+      return 'assigned test runner timed out without reported steps';
+    }
+  }
+  const setup = job.steps.findIndex(
+    (step) => step.name === 'Setup Bun' && step.conclusion === 'failure'
+  );
+  if (
+    job.conclusion === 'failure' &&
+    setup >= 0 &&
+    job.steps.every(
+      (step, index) =>
+        index === setup ||
+        step.conclusion === 'skipped' ||
+        (step.conclusion === 'success' &&
+          (index < setup || /^(?:Post |Complete job$)/.test(step.name)))
+    )
+  ) {
+    const errors = diagnostics(request, job);
+    if (errors.length === 1 && errors[0] === 'TypeError: fetch failed') {
+      return 'Bun setup fetch failed';
+    }
+  }
+}
+
+function propagatedFailure(request, job, retryable) {
   if (
     !gates.has(job.name) ||
     !Array.isArray(job.steps) ||
@@ -92,13 +163,12 @@ function propagatedFailure(request, job, missing) {
     return false;
   }
   const scope = (name) => name.split(' / ').slice(0, -1).join(' / ');
-  if (
-    !missing.some(
-      (item) =>
-        scope(item.name) === scope(job.name) ||
-        (job.name === 'JavaScript Stage' && scope(item.name) === 'Security')
-    )
-  ) {
+  const related = retryable.filter(
+    (item) =>
+      scope(item.name) === scope(job.name) ||
+      (job.name === 'JavaScript Stage' && scope(item.name) === 'Security')
+  );
+  if (!related.length) {
     return false;
   }
   const failed = job.steps.filter(
@@ -114,6 +184,18 @@ function propagatedFailure(request, job, missing) {
   const errors = diagnostics(request, job).filter(
     (message) => message !== 'Process completed with exit code 1.'
   );
+  if (related.every(hostedTest)) {
+    const expected = related.map((item) => `required test: ${item.conclusion}`);
+    return (
+      errors.some((message) => expected.includes(message)) &&
+      errors.every(
+        (message) =>
+          expected.includes(message) ||
+          (job.name.endsWith(' / Rust Stage') &&
+            message === 'required build: skipped')
+      )
+    );
+  }
   // The server calls the job cancelled but reports abandoned to downstream
   // gates. The Rust package build also depends on the missing test or lint.
   return (
@@ -144,39 +226,43 @@ export function recover(run, request = api, log = console.log) {
     throw new Error('Missing workflow run identity');
   }
   const endpoint = `actions/runs/${run.id}`;
-  const missing = [];
+  const retryable = [];
   const failed = [];
   for (const job of attemptJobs(request, endpoint, run.run_attempt)) {
     if (['success', 'skipped'].includes(job.conclusion)) {
       continue;
     }
-    debug('Checking job', job.id, job.conclusion, job.steps?.length);
-    if (
-      ['cancelled', 'failure'].includes(job.conclusion) &&
-      [null, ''].includes(job.runner_name) &&
-      Array.isArray(job.steps) &&
-      job.steps.length === 0 &&
-      diagnostics(request, job).some((message) => missingRunner.test(message))
-    ) {
-      missing.push(job);
+    debug('Checking job', {
+      id: job.id,
+      conclusion: job.conclusion,
+      runner: job.runner_id,
+      started: job.started_at,
+      completed: job.completed_at,
+      steps: job.steps?.length,
+      check: job.check_run_url,
+    });
+    const reason = retryReason(request, job);
+    if (reason) {
+      log(`Job ${job.id}: ${reason}.`);
+      retryable.push(job);
     } else {
       failed.push(job);
     }
   }
   const other = failed
-    .filter((job) => !propagatedFailure(request, job, missing))
+    .filter((job) => !propagatedFailure(request, job, retryable))
     .map((job) => job.id);
-  const ids = missing.map((job) => job.id);
-  if (!missing.length || other.length) {
-    log(`No retry. Unassigned jobs [${ids}], independent failures [${other}].`);
+  const ids = retryable.map((job) => job.id);
+  if (!retryable.length || other.length) {
+    log(`No retry. Eligible jobs [${ids}], independent failures [${other}].`);
     return;
   }
   log(
-    `GitHub could not assign a hosted runner to jobs [${ids}] in run ${run.id}, attempt ${run.run_attempt}.`
+    `Hosted infrastructure failures in jobs [${ids}] in run ${run.id}, attempt ${run.run_attempt}.`
   );
   if (run.run_attempt === 3) {
     throw new Error(
-      `Automatic retries exhausted. Check capacity before running gh run rerun ${run.id} --failed`
+      `Automatic retries exhausted. Check job diagnostics before running gh run rerun ${run.id} --failed`
     );
   }
 

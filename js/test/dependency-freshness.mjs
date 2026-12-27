@@ -13,6 +13,7 @@ import {
   cargoLockVersions,
   checkDependencies,
   collectAll,
+  collectWorkflows,
   createRegistry,
   evaluate,
   lineDependencies,
@@ -140,6 +141,9 @@ describe('lockfiles', () => {
     const lock =
       'version = 4\n\n[[package]]\nname = "a"\nversion = "1.0.0"\n\n[[package]]\nname = "a"\nversion = "2.0.0"\n';
     expect(cargoLockVersions(lock)).toEqual({ a: ['1.0.0', '2.0.0'] });
+    expect(cargoLockVersions(lock.replaceAll('\n', '\r\n'))).toEqual({
+      a: ['1.0.0', '2.0.0'],
+    });
   });
 });
 
@@ -206,6 +210,15 @@ describe('workflow lines', () => {
     expect(branch.pinnedBranch).toBe('master');
     expect(kinds('      - uses: ./.github/actions/local')).toEqual([]);
     expect(kinds('      uses: ./.github/workflows/rust.yml')).toEqual([]);
+  });
+
+  it('keeps annotated action pins in Windows checkouts', () => {
+    for (const note of ['v2.2.0', 'master @ 2026-10-24']) {
+      const row = `      uses: o/r@${SHA_A} # ${note}`;
+      expect(lineDependencies(`${row}\r`, 'action.yml', 9)).toEqual(
+        lineDependencies(row, 'action.yml', 9)
+      );
+    }
   });
 
   it('recognises CI tools and runtimes', () => {
@@ -355,6 +368,19 @@ describe('evaluate', () => {
         pinnedBranch: 'master',
       })
     ).toEqual([`pinned ${SHA_B}`]);
+  });
+
+  it('includes composite actions and checks the exact Bun patch before it goes stale', async () => {
+    const pins = collectWorkflows().filter((dep) =>
+      dep.file.startsWith('.github/actions/setup-bun/')
+    );
+    expect(pins.map((dep) => dep.name)).toEqual(['oven-sh/setup-bun', 'bun']);
+    expect(
+      await problems({ kind: 'bun', name: 'bun', declared: '1.4.2' })
+    ).toEqual(['declared 1.4.2']);
+    expect(
+      await problems({ kind: 'bun', name: 'bun', declared: '1.4.3' })
+    ).toEqual([]);
   });
 
   it('checks runtimes, runners, releases and git revisions', async () => {

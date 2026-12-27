@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { YAML } from 'bun';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'bun:test';
@@ -128,12 +129,39 @@ describe('transient link failures', () => {
     expect(result.stillBroken.length).toBe(1);
   });
 
-  it('pins every Bun setup to the supported major line', () => {
-    const workflow = readFileSync(
-      path.join(root, '.github/workflows/js.yml'),
-      'utf8'
+  it('uses the verified exact Bun setup in every workflow, including link retries', () => {
+    const dir = path.join(root, '.github/workflows');
+    const local = './.github/actions/setup-bun';
+    for (const file of readdirSync(dir).filter((name) =>
+      /\.ya?ml$/.test(name)
+    )) {
+      const text = readFileSync(path.join(dir, file), 'utf8');
+      expect(text).not.toContain('oven-sh/setup-bun@');
+      for (const { steps = [] } of Object.values(YAML.parse(text).jobs)) {
+        const setupIndex = steps.findIndex((step) => step.uses === local);
+        const firstUse = steps.findIndex((step) => /\bbunx?\s/.test(step.run));
+        if (firstUse >= 0) {
+          expect(setupIndex).toBeGreaterThanOrEqual(0);
+          expect(setupIndex).toBeLessThan(firstUse);
+        }
+        if (setupIndex >= 0) {
+          // A relative action must come from the workflow's own checkout.
+          const checkout = steps
+            .slice(0, setupIndex)
+            .findLast((step) => step.uses?.startsWith('actions/checkout@'));
+          expect(checkout).toBeDefined();
+          expect(checkout.with?.ref ?? '${{ github.sha }}').toBe(
+            '${{ github.sha }}'
+          );
+        }
+      }
+    }
+    const action = YAML.parse(
+      readFileSync(path.join(root, local, 'action.yml'), 'utf8')
     );
-    expect(workflow).not.toContain('bun-version: latest');
-    expect(workflow).toContain("bun-version: '1.x'");
+    const [setup, verify] = action.runs.steps;
+    expect(setup.uses).toMatch(/^oven-sh\/setup-bun@[a-f0-9]{40}$/);
+    expect(setup.with['bun-version']).toMatch(/^1\.\d+\.\d+$/);
+    expect(verify.run).toContain('bun --version');
   });
 });

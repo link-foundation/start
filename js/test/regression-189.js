@@ -182,7 +182,13 @@ it('monitor applies, lifts and reapplies with tracking disabled', () => {
       ],
       { encoding: 'utf8' }
     );
-    expect(result.status).toBe(0);
+    const samples = Number(result.stdout);
+    if (process.env.START_CPU_FIXTURE_DEBUG === '1') {
+      console.error('CPU monitor fixture', { samples, signal: result.signal });
+    }
+    expect(result.status, result.error?.message || result.stderr).toBe(0);
+    expect(samples).toBeGreaterThanOrEqual(6);
+    expect(samples).toBeLessThan(36);
     const lines = fs.readFileSync(logPath, 'utf8').trim().split('\n');
     expect(lines.length).toBe(3);
     expect(lines[0]).toContain('CPU penalty applied: 2');

@@ -1,0 +1,4 @@
+<stdin>:36:15: specifying action "$/.github/actions/setup-bun" in invalid format because ref is missing. available formats are "{owner}/{repo}@{ref}" or "{owner}/{repo}/{path}@{ref}" [action]
+   |
+36 |       - uses: $/.github/actions/setup-bun
+   |               ^~~~~~~~~~~~~~~~~~~~~~~~~~~
