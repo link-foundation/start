@@ -7,6 +7,21 @@ use start_command::cgroup_memory::{
 };
 use std::{fs, process::Command};
 
+#[test]
+fn leaves_sampler_parameter_expansion_to_the_shell() {
+    let script =
+        build_cgroup_sampler_start_snippet("task") + &build_cgroup_memory_log_snippet("log");
+    for token in [
+        "${TMPDIR:-/tmp}",
+        "${START_COMMAND_CGROUP_SAMPLE_INTERVAL_SECONDS:-5}",
+        "${__scs_line#__scs_exit }",
+        "${__start_command_memory_unavailable:-",
+        "${__start_command_memory_limit:-unknown}",
+    ] {
+        assert!(script.contains(token));
+    }
+}
+
 fn sample(mode: &str, interval: Option<&str>, clock_step: &str) -> String {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("sample.sh");

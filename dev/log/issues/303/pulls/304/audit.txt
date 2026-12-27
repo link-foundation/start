@@ -1,0 +1,4 @@
+bun audit v1.5.0 (9749a871a)
+
+No vulnerabilities found (checked 239 packages) [1257.00ms]
+found 0 vulnerabilities

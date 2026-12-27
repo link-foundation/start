@@ -1,0 +1,12 @@
+# CodeQL needs a crate root for macro expansion. The negative fixture is compile-only.
+[package]
+name = "resource-ownership-fixture"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "rejected"
+path = "rejected.rs"
+test = false
+bench = false

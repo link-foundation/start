@@ -1,0 +1,52 @@
+
+running 33 tests
+test aggregates_every_job_into_a_pipeline_status_gate ... ok
+test audits_both_dependency_graphs_for_advisories ... ok
+test configures_git_before_checkout_so_no_init_hints_are_printed ... ok
+test coverage_step_enables_pipefail_so_tee_cannot_hide_failures ... ok
+test declares_a_least_privilege_default_permission_set ... ok
+test does_not_persist_credentials_on_read_only_checkouts ... ok
+test fails_a_main_run_whose_release_was_skipped_although_its_needs_succeeded ... ok
+test fails_a_pull_request_whose_cargo_lock_is_out_of_date ... ok
+test finds_every_workflow_file ... ok
+test gates_pull_requests_on_every_dependency_being_its_latest_release ... ok
+test gives_every_job_a_timeout ... ok
+test gives_every_job_its_own_concurrency_group ... ok
+test gives_every_required_dispatch_input_a_default ... ok
+test link_workflow_checks_links_and_falls_back_to_the_web_archive ... ok
+test lints_and_audits_the_workflows_themselves ... ok
+test lints_the_repository_level_scripts_directory ... ok
+test never_interpolates_untrusted_context_into_a_run_block ... ok
+test never_puts_concurrency_at_workflow_level ... ok
+test never_swallows_a_failing_command_in_a_quality_gate ... ok
+test opens_release_pull_requests_with_a_token_that_triggers_their_checks ... ok
+test parses_coverage_through_the_tested_helper_not_an_inline_grep ... ok
+test pins_third_party_actions_to_a_commit_hash ... ok
+test re_runs_a_path_filtered_workflow_when_a_script_it_runs_changes ... ok
+test read_only_checks_protect_main_and_the_gated_rust_stage ... ok
+test references_only_helper_scripts_that_exist ... ok
+test releases_only_after_every_check_its_stage_requires_has_passed ... ok
+test rust_coverage_reports_a_failed_test_as_a_failed_test ... ok
+test rust_workflow_keeps_the_test_parity_gate ... ok
+test scopes_codeql_to_this_projects_own_code ... ok
+test security_workflow_scans_code_dependencies_and_secrets ... ok
+test uses_not_cancelled_rather_than_always_outside_the_status_job ... ok
+test uses_the_same_codeql_analysis_categories_on_pull_requests_and_main ... ok
+test writers_share_the_main_writer_group_and_are_not_cancellable ... ok
+
+test result: ok. 33 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+
+
+running 1 test
+test release_checks_use_intel_and_weekly_checks_keep_arm_coverage ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+{
+  "name": "rejected",
+  "test": false,
+  "kind": [
+    "bin"
+  ]
+}
+Clippy rejected all six resource leaks.

@@ -99,17 +99,18 @@ describe('log sanitization', () => {
       'utf8'
     );
     const [, major, minor, patch] = range.match(/^\^(\d+)\.(\d+)\.(\d+)$/);
-    assert.ok(
-      rust.includes(
-        `PACKAGE: &str = "@link-foundation/sensitive-data-sanitizer@${range}";`
-      ),
-      `Rust must install the sanitizer range declared in package.json (${range})`
-    );
-    assert.ok(
-      rust.includes(
-        `MINIMUM_VERSION: (u64, u64, u64) = (${major}, ${minor}, ${patch});`
-      ),
-      `Rust must require the minimum sanitizer version declared in package.json (${major}.${minor}.${patch})`
+    // Show both drifted Rust pins together when the JS dependency is bumped.
+    assert.deepStrictEqual(
+      {
+        installer: rust.match(/PACKAGE: &str = "([^"]+)";/)?.[1],
+        minimum: rust.match(
+          /MINIMUM_VERSION: \(u64, u64, u64\) = \(([^)]+)\);/
+        )?.[1],
+      },
+      {
+        installer: `@link-foundation/sensitive-data-sanitizer@${range}`,
+        minimum: [major, minor, patch].join(', '),
+      }
     );
     const bundled = resolveSanitizerCommand({});
     assert.strictEqual(bundled?.command, process.execPath);

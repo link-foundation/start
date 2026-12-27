@@ -67,6 +67,8 @@ jobs:
         with:
           persist-credentials: false
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
         with:
@@ -74,15 +76,39 @@ jobs:
           # Keeps archived third-party evidence under dev/log/ out of the
           # analysis; see the file for why (issue #168).
           config-file: .github/codeql/codeql-config.yml
+          # Scheduled analyses and retries can revisit an immutable SHA cache.
+          trap-caching: false
 
       - name: Autobuild
         uses: github/codeql-action/autobuild@v4
 
+      - name: Create CodeQL interpreter log directory
+        run: mkdir -p "$RUNNER_TEMP/codeql-interpreter"
+
       - name: Analyze
         uses: github/codeql-action/analyze@v4
+        env:
+          CODEQL_ACTION_EXTRA_OPTIONS: >-
+            {"database":{"interpret-results":["--logdir=${{ runner.temp }}/codeql-interpreter"]}}
         with:
+          output: ${{ runner.temp }}/security-analysis
           # Keep comparisons with main when this job runs through js.yml on PRs.
           category: .github/workflows/security.yml:codeql/language:${{ matrix.language }}
+
+      - name: Check CodeQL findings and interpreter diagnostics
+        if: '!cancelled()'
+        run: bun scripts/check-codeql-results.mjs "$RUNNER_TEMP/security-analysis" "$RUNNER_TEMP/codeql-interpreter"
+
+      - name: Preserve CodeQL evidence
+        if: '!cancelled()'
+        uses: actions/upload-artifact@v7
+        with:
+          name: codeql-${{ matrix.language }}
+          path: |
+            ${{ runner.temp }}/security-analysis/
+            ${{ runner.temp }}/codeql-interpreter/
+          if-no-files-found: error
+          retention-days: 14
 
   dependency-review:
     name: Dependency Review
@@ -137,7 +163,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
 
       - name: Run secretlint
-        run: bunx --bun secretlint@15.3.0 --secretlintignore .gitignore "**/*"
+        run: bunx --bun secretlint@15.4.0 --secretlintignore .gitignore "**/*"
 
   # === PIPELINE STATUS ===
   pipeline-status:

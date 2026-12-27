@@ -1,0 +1,5 @@
+https://github.com/github/codeql/blob/codeql-cli/v2.27.7/rust/ql/src/queries/diagnostics/AstConsistencyCounts.ql	68daa4ee9e8bdf3d624e46e30cd8f4b721af6139	 * @id rust/diagnostics/ast-consistency-counts select type, num
+https://github.com/github/codeql/blob/codeql-cli/v2.27.7/rust/ql/src/queries/diagnostics/CfgConsistencyCounts.ql	ecc1833176aa9c5dc9f9a929ceed87e60bef8ad9	 * @id rust/diagnostics/cfg-consistency-counts select type, num
+https://github.com/github/codeql/blob/codeql-cli/v2.27.7/rust/ql/src/queries/diagnostics/SsaConsistencyCounts.ql	7b79a275f0ad72bb4388568775645fdf8cfae9ab	 * @id rust/diagnostics/ssa-consistency-counts select type, num
+https://github.com/github/codeql/blob/codeql-cli/v2.27.7/rust/ql/src/queries/diagnostics/DataFlowConsistencyCounts.ql	ecc7d1eb55a69ebf40a1c13d01b6ac8b40c7a7a8	 * @id rust/diagnostics/data-flow-consistency-counts select type, num
+https://github.com/github/codeql/blob/codeql-cli/v2.27.7/rust/ql/src/queries/diagnostics/TypeInferenceConsistencyCounts.ql	c3cd00674c9ada84290b48215b50dfd1ad5b0ee6	 * @id rust/diagnostics/type-inference-consistency-counts select type, num

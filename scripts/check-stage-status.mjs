@@ -40,7 +40,15 @@ const releases = option('--release')
     return { job, needs: list.split(',').filter(Boolean) };
   });
 for (const [name, job] of Object.entries(needs)) {
-  if (!['success', 'skipped'].includes(job.result)) {
+  if (job.result === 'abandoned') {
+    console.log(
+      `${name} was abandoned. Check the job's hosted runner allocation annotations before investigating test timeouts.`
+    );
+  }
+  if (
+    !required.includes(name) &&
+    !['success', 'skipped'].includes(job.result)
+  ) {
     errors.push(`${name}: ${job.result}`);
   }
 }

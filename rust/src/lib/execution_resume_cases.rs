@@ -53,8 +53,8 @@ fn refuses_to_resume_a_live_session_and_points_at_attach() {
         &probe_with(SessionState::Running, Some("running")),
     )
     .unwrap_err();
-    assert!(error.contains("still running"), "{}", error);
-    assert!(error.contains("--attach"), "{}", error);
+    assert!(error.contains("still running"));
+    assert!(error.contains("--attach 11111111-2222-3333-4444-555555555555"));
 }
 
 #[test]
@@ -226,11 +226,7 @@ fn rejects_records_without_a_session_name() {
     record.options.remove("sessionName");
     let error =
         build_resume_plan(&record, None, &probe_with(SessionState::Missing, None)).unwrap_err();
-    assert!(
-        error.contains("does not contain an isolation session name"),
-        "{}",
-        error
-    );
+    assert!(error.contains("does not contain an isolation session name"));
 }
 
 #[test]
@@ -241,11 +237,7 @@ fn rejects_non_detached_executions() {
         .insert("isolationMode".to_string(), json!("attached"));
     let error =
         build_resume_plan(&record, None, &probe_with(SessionState::Stopped, None)).unwrap_err();
-    assert!(
-        error.contains("Only detached isolated executions"),
-        "{}",
-        error
-    );
+    assert!(error.contains("Only detached isolated executions"));
 }
 
 #[test]
@@ -254,7 +246,7 @@ fn rejects_records_with_no_command_to_resume() {
     record.command = String::new();
     let error =
         build_resume_plan(&record, None, &probe_with(SessionState::Missing, None)).unwrap_err();
-    assert!(error.contains("no stored command"), "{}", error);
+    assert!(error.contains("no stored command"));
 }
 
 #[test]

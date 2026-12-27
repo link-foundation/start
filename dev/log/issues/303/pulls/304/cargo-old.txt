@@ -1,0 +1,13 @@
+d09114194bbc22b9e31ffbff3bd532ae332706bc0471a0189d72f8c061b343d2  Cargo.lock
+     Locking 2 packages to highest compatible versions
+    Updating links-notation v0.35.0 -> v0.35.1
+    Updating ureq v3.6.0 -> v3.6.1
+error: cannot update the lock file /tmp/gh-issue-solver-1798358484301/experiments/issue-303/cargo.eqruQ/Cargo.lock because --locked was passed to prevent this
+help: to generate the lock file without accessing the network, remove the --locked flag and use --offline instead.
+locked old exit 101
+d09114194bbc22b9e31ffbff3bd532ae332706bc0471a0189d72f8c061b343d2  Cargo.lock
+     Locking 2 packages to highest compatible versions
+    Updating links-notation v0.35.0 -> v0.35.1
+    Updating ureq v3.6.0 -> v3.6.1
+warning: not updating lockfile due to dry run
+dry old exit 0

@@ -1,0 +1,29 @@
+error: RPC failed; curl 56 GnuTLS recv error (-9): Error decoding the received TLS packet.
+error: 35527 bytes of body are still expected
+fetch-pack: unexpected disconnect while reading sideband packet
+fatal: early EOF
+fatal: fetch-pack: invalid index-pack output
+node:internal/errors:999
+  const err = new Error(message);
+              ^
+
+Error: Command failed: git fetch --quiet --depth 1 https://github.com/link-foundation/meta-language.git 25c0d6b4d1e1c3e170a20934a7c9fceacb8a047f
+    at genericNodeError (node:internal/errors:999:15)
+    at wrappedFn (node:internal/errors:544:14)
+    at checkExecSyncError (node:child_process:1024:11)
+    at execFileSync (node:child_process:1060:15)
+    at run (file:///tmp/gh-issue-solver-1798358484301/scripts/setup-translation.mjs:18:3)
+    at file:///tmp/gh-issue-solver-1798358484301/scripts/setup-translation.mjs:21:1
+    at #evaluateSync (node:internal/modules/esm/module_job:702:24)
+    at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
+    at node:internal/modules/esm/loader:383:11
+    at TracingChannel.traceSync (node:diagnostics_channel:557:14) {
+  status: 128,
+  signal: null,
+  output: [ null, null, null ],
+  pid: 5124,
+  stdout: null,
+  stderr: null
+}
+
+Node.js v26.15.1

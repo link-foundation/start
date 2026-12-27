@@ -1,12 +1,5 @@
 //! Structural invariants for every GitHub Actions workflow (issue #158).
-//!
-//! These guard the CI/CD properties that silently regressed before: a job with
-//! no timeout, a workflow-level `concurrency` block that cancels a started
-//! release, a bare `always()` that keeps work running after cancellation, a
-//! missing aggregate status job that lets a red run look green, and coverage
-//! gates that swallow their own failures.
-//!
-//! This mirrors `js/test/ci-workflow-invariants.js`.
+//! Mirrors `js/test/ci-workflow-invariants.js`.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -250,14 +243,19 @@ fn read_only_checks_protect_main_and_the_gated_rust_stage() {
                 continue;
             };
             assert!(
-                group.starts_with("check-") && group.contains("github.run_id"),
+                if job.name == "recover" {
+                    group == "check-recovery-${{ github.event.workflow_run.id }}"
+                } else {
+                    group.starts_with("check-") && group.contains("github.run_id")
+                },
                 "{name}: check \"{}\" must use a check-* group, got {group}",
                 job.name
             );
             assert_eq!(
                 concurrency_key(&job.body, "cancel-in-progress").as_deref(),
                 Some(
-                    if name == "rust.yml" || matches!(job.name.as_str(), "rust-stage" | "rust-main")
+                    if name == "rust.yml"
+                        || matches!(job.name.as_str(), "rust-stage" | "rust-main" | "recover")
                     {
                         "false"
                     } else {
@@ -748,7 +746,7 @@ fn gates_pull_requests_on_every_dependency_being_its_latest_release() {
         .into_iter()
         .find(|job| job.name == "lint")
         .expect("rust.yml has no lint job");
-    assert!(lint.body.contains("cargo update --dry-run"));
+    assert!(lint.body.contains("cargo update --locked"));
 }
 
 #[test]
@@ -775,7 +773,7 @@ fn rust_coverage_reports_a_failed_test_as_a_failed_test() {
     );
 }
 
-/// Jobs the stage's pipeline-status gate passes to `--required`.
+/// Jobs the stage gate passes to `--required`.
 fn required_stage_jobs(jobs: &[Job]) -> Vec<String> {
     let Some(status) = jobs.iter().find(|job| job.name == "pipeline-status") else {
         return Vec::new();

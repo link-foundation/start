@@ -1,7 +1,9 @@
 import { describe, it } from 'bun:test';
 import assert from 'node:assert/strict';
 import {
+  mkdirSync,
   mkdtempSync,
+  copyFileSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -62,10 +64,42 @@ describe('JavaScript first CI gate', () => {
     for (const name of ['js.yml', 'rust.yml']) {
       assert.deepEqual(files[name].jobs.test.strategy.matrix.os, [
         'ubuntu-26.04',
-        "${{ github.event_name == 'pull_request' && 'macos-26-intel' || 'macos-26' }}",
+        "${{ github.event_name == 'schedule' && 'macos-26' || 'macos-26-intel' }}",
         'windows-2025',
       ]);
     }
+  });
+
+  it('keeps CodeQL analysis complete on reruns and compile-only fixtures', () => {
+    const files = workflows();
+    for (const job of [
+      files['security.yml'].jobs.codeql,
+      files['rust.yml'].jobs['rust-codeql'],
+    ]) {
+      const init = job.steps.find(
+        (step) => step.uses === 'github/codeql-action/init@v4'
+      );
+      assert.equal(init.with['trap-caching'], false);
+      const analyze = job.steps.find(
+        (step) => step.uses === 'github/codeql-action/analyze@v4'
+      );
+      assert.match(
+        analyze.env.CODEQL_ACTION_EXTRA_OPTIONS,
+        /interpret-results/
+      );
+      const gate = job.steps.find((step) =>
+        step.run?.includes('scripts/check-codeql-results.mjs')
+      );
+      assert.ok(gate.run.includes(analyze.with.output.split('/').pop()));
+      assert.equal(gate.if, '!cancelled()');
+      assert.ok(job.steps.indexOf(gate) > job.steps.indexOf(analyze));
+    }
+    const manifest = readFileSync(
+      resolve(root, 'experiments/resource-ownership/Cargo.toml'),
+      'utf8'
+    );
+    assert.match(manifest, /publish = false/);
+    assert.match(manifest, /path = "rejected.rs"/);
   });
 
   it('installs the Intel terminal binaries without running package scripts', () => {
@@ -376,7 +410,7 @@ describe('JavaScript first CI gate', () => {
     });
   }
 
-  for (const result of ['failure', 'cancelled', 'skipped']) {
+  for (const result of ['failure', 'cancelled', 'abandoned', 'skipped']) {
     it(`rejects a ${result} required JavaScript check`, () => {
       const check = spawnSync(
         process.execPath,
@@ -640,6 +674,67 @@ describe('JavaScript first CI gate', () => {
     assert.deepEqual(checkRegressionPairs(manifest.features), []);
   });
 
+  it('counts both JS test extensions, diagnoses gaps and rejects missing inventories', () => {
+    const dir = mkdtempSync(resolve(tmpdir(), 'start-test-counts-'));
+    try {
+      for (const path of ['js/test', 'rust', 'scripts']) {
+        mkdirSync(resolve(dir, path), { recursive: true });
+      }
+      for (const script of [
+        'scripts/check-test-parity.mjs',
+        'scripts/parity-threshold.mjs',
+      ]) {
+        copyFileSync(resolve(root, script), resolve(dir, script));
+      }
+      const check = () =>
+        spawnSync(process.execPath, ['scripts/check-test-parity.mjs'], {
+          cwd: dir,
+          encoding: 'utf8',
+        });
+      assert.equal(check().status, 1);
+      writeFileSync(resolve(dir, 'js/test/a.js'), 'it("one", fn)');
+      writeFileSync(resolve(dir, 'js/test/b.mjs'), 'test("two", fn)');
+      writeFileSync(resolve(dir, 'rust/test.rs'), '#[test] fn one() {}');
+      const result = check();
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(JSON.parse(result.stdout.split('\n')[0]).javascript, 2);
+      assert.match(result.stdout, /::notice::Counted 1 Rust and 2 JavaScript/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('requires diagnostic artifacts when the corresponding probe ran', () => {
+    const files = workflows();
+    for (const name of ['js.yml', 'rust.yml', 'links.yml']) {
+      const steps = Object.values(files[name].jobs).flatMap(
+        (job) => job.steps ?? []
+      );
+      const uploads = steps.filter((step) =>
+        step.uses?.startsWith('actions/upload-artifact@')
+      );
+      assert.ok(uploads.length);
+      for (const step of uploads) {
+        assert.equal(step.with['if-no-files-found'], 'error', step.name);
+        if (step.with.name.startsWith('issue-')) {
+          const id = `probe${step.with.name.split('-')[1]}`;
+          assert.ok(steps.some((probe) => probe.id === id));
+          assert.ok(step.if.includes(`steps.${id}.outcome != 'skipped'`));
+        }
+      }
+    }
+  });
+
+  it('keeps workflow mappings explicit for Zizmor source locations', () => {
+    for (const name of Object.keys(workflows())) {
+      const source = readFileSync(
+        resolve(root, '.github/workflows', name),
+        'utf8'
+      );
+      assert.doesNotMatch(source, /^ *[\w-]+: +[&*][\w-]+ *(?:#.*)?$/m, name);
+    }
+  });
+
   it('gates Rust on pull requests and starts both suites on main', () => {
     const files = workflows();
     assert.deepEqual(Object.keys(files['rust.yml'].on), ['workflow_call']);
@@ -650,6 +745,8 @@ describe('JavaScript first CI gate', () => {
     assert.equal(call.concurrency['cancel-in-progress'], false);
     const mainCall = files['js.yml'].jobs['rust-main'];
     assert.equal(mainCall.uses, call.uses);
+    assert.deepEqual(mainCall.permissions, call.permissions);
+    assert.deepEqual(mainCall.with, call.with);
     assert.equal(mainCall.needs, undefined);
     assert.match(mainCall.if, /github\.ref == 'refs\/heads\/main'/);
     assert.match(mainCall.if, /github\.event_name != 'pull_request'/);

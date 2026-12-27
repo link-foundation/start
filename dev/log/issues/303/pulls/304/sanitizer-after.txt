@@ -1,0 +1,10 @@
+$ bun ../scripts/run-js-tests.mjs test/log-sanitizer.js -t "requires the sanitizer release"
+bun test v1.5.0 (9749a871a)
+
+test/log-sanitizer.js:
+(pass) log sanitization > requires the sanitizer release the Rust installer asks for [238.75ms]
+
+ 1 pass
+ 14 filtered out
+ 0 fail
+Ran 1 test across 1 file. [268.00ms]

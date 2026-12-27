@@ -1,0 +1,70 @@
+js partial
+GET /ok
+Re-check: 1 lychee failure(s), 0 final, 1 transient or unanswered
+::notice::http://127.0.0.1:41309/ok never answered lychee but answers 100..=103,200..=299 now -- not a broken link
+Re-check finished: 1 recovered, 0 still without an answer
+ all_recovered=true
+
+js duplicate
+GET /ok
+Re-check: 2 lychee failure(s), 0 final, 2 transient or unanswered
+::notice::http://127.0.0.1:41309/ok never answered lychee but answers 100..=103,200..=299 now -- not a broken link
+Re-check finished: 1 recovered, 0 still without an answer
+ all_recovered=true
+
+js parentheses
+GET /a_(b)
+Re-check: 1 lychee failure(s), 0 final, 1 transient or unanswered
+Re-check finished: 0 recovered, 1 still without an answer
+ no recovery
+rust partial
+Re-check crashed (treating as no recovery): Error: Missing, empty, malformed or incomplete lychee report; re-run the link checker
+ no recovery
+rust duplicate
+GET /ok
+Re-check: 2 lychee failure(s), 0 permanent failures, 1 retryable failures
+::notice::http://127.0.0.1:41309/ok failed transiently in lychee but answers 100..=103,200..=299 now -- not a broken link
+Re-check finished: 1 recovered, 0 still failed
+ all_recovered=true
+
+rust parentheses
+GET /a_(b
+Re-check: 1 lychee failure(s), 0 permanent failures, 1 retryable failures
+::notice::http://127.0.0.1:41309/a_(b failed transiently in lychee but answers 100..=103,200..=299 now -- not a broken link
+Re-check finished: 1 recovered, 0 still failed
+ all_recovered=true
+
+python partial
+GET /ok
+Re-check: 1 lychee failure(s), 0 final, 1 eligible for retry
+::notice::http://127.0.0.1:41309/ok failed lychee but answers 100..=103,200..=299 now -- not a broken link
+Re-check finished: 1 recovered, 0 still broken
+ all_recovered=true
+
+python duplicate
+GET /ok
+Re-check: 2 lychee failure(s), 0 final, 1 eligible for retry
+::notice::http://127.0.0.1:41309/ok failed lychee but answers 100..=103,200..=299 now -- not a broken link
+Re-check finished: 1 recovered, 0 still broken
+ all_recovered=true
+
+python parentheses
+GET /a_(b)
+Re-check: 1 lychee failure(s), 0 final, 1 eligible for retry
+Re-check finished: 0 recovered, 1 still broken
+ no recovery
+start partial
+Re-check crashed (treating as no recovery): Error: Empty, inconsistent or incomplete lychee report
+ no recovery
+start duplicate
+GET /ok
+Re-check: 2 lychee failure(s), 0 final, 1 transient or unanswered
+::notice::http://127.0.0.1:41309/ok never answered lychee but answers 100..=103,200..=299 now -- not a broken link
+Re-check finished: 1 recovered, 0 still without an answer
+ all_recovered=true
+
+start parentheses
+GET /a_(b)
+Re-check: 1 lychee failure(s), 0 final, 1 transient or unanswered
+Re-check finished: 0 recovered, 1 still without an answer
+ no recovery

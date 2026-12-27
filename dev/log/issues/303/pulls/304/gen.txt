@@ -1,0 +1,16 @@
+[translation] git init --quiet
+[translation] git config remote.upstream.url https://github.com/link-foundation/meta-language.git
+[translation] git sparse-checkout set --cone js/src
+[translation] git fetch --quiet --depth 1 --filter=blob:none upstream 25c0d6b4d1e1c3e170a20934a7c9fceacb8a047f
+[translation] git checkout --quiet --detach 25c0d6b4d1e1c3e170a20934a7c9fceacb8a047f
+[translation] bun install --production --frozen-lockfile
+bun install v1.5.0 (9749a871a)
+[0.46ms] migrated lockfile from package-lock.json
+
++ links-notation@0.35.1
++ web-tree-sitter@0.27.3
+
+2 packages installed [3.06s]
+Prepared meta-language 25c0d6b4d1e1c3e170a20934a7c9fceacb8a047f
+Generated rust/src/lib/generated/parity_threshold.rs
+Verified rust/src/lib/generated/parity_threshold.rs

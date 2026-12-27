@@ -9,6 +9,20 @@ import {
   buildCgroupMemoryLogSnippet,
 } from '../src/lib/cgroup-memory.js';
 
+it('leaves sampler parameter expansion to the shell', () => {
+  const script =
+    buildCgroupSamplerStartSnippet('task') + buildCgroupMemoryLogSnippet('log');
+  for (const token of [
+    '${TMPDIR:-/tmp}',
+    '${START_COMMAND_CGROUP_SAMPLE_INTERVAL_SECONDS:-5}',
+    '${__scs_line#__scs_exit }',
+    '${__start_command_memory_unavailable:-',
+    '${__start_command_memory_limit:-unknown}',
+  ]) {
+    expect(script).toContain(token);
+  }
+});
+
 function sample(mode, interval, clockStep = '5') {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sampler-238-'));
   try {
