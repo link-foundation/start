@@ -1,5 +1,11 @@
 # start-command
 
+## 1.1.2
+
+### Patch Changes
+
+- 28af81b: Refresh the JavaScript lockfiles and make CI resilient to hosted test runner and Bun setup failures.
+
 ## 1.1.1
 
 ### Patch Changes
