@@ -18,7 +18,12 @@ import {
   ExecutionStatus,
   ExecutionStore,
 } from '../src/lib/execution-store.js';
-import { listExecutions, queryStatus } from '../src/lib/status-formatter.js';
+import { queueObservations } from '../src/lib/store-observations.js';
+import {
+  enrichDetachedStatus,
+  listExecutions,
+  queryStatus,
+} from '../src/lib/status-formatter.js';
 import {
   DOCKER_CONTAINER_CLEANUP_POLICY,
   buildDetachedDockerCompletionScript,
@@ -538,19 +543,117 @@ it('polling removed containers during a launch takes no database lock (#300)', (
   });
 });
 
-it('Docker exit repairs a pending launch across store reopen (#300)', () => {
-  if (needsPosixShell()) {
-    return;
-  }
+const owned = contracts['reservation-inspect'];
+function reservation() {
   const record = keptContainerRecord({
+    uuid: owned[2],
     status: 'executing',
     exitCode: null,
     endTime: null,
   });
-  record.options.launchPending = true;
+  Object.assign(record.options, {
+    launchPending: true,
+    containerId: owned[0],
+    launchOwner: { hostname: os.hostname(), pid: 2147483647 },
+  });
+  return record;
+}
+
+it('status and list reject active, incomplete, replaced and stale Docker observations (#307)', () => {
+  if (needsPosixShell()) {
+    return;
+  }
+  for (const mismatch of [
+    'active',
+    'unknown',
+    'id',
+    'uuid',
+    'session',
+    'earlier',
+    'missing',
+    'inverted',
+    'legacy',
+  ]) {
+    const record = reservation();
+    const row = structuredClone(owned);
+    if (mismatch === 'active') {
+      record.options.launchOwner.pid = process.pid;
+    }
+    if (mismatch === 'unknown') {
+      delete record.options.launchOwner;
+    }
+    if (mismatch === 'id') {
+      row[0] = 'b'.repeat(64);
+    }
+    if (mismatch === 'uuid') {
+      row[2] = 'other';
+    }
+    if (mismatch === 'session') {
+      row[3] = 'other';
+    }
+    if (mismatch === 'earlier') {
+      record.attempt = {
+        number: 2,
+        startedAt: '2026-10-19T00:00:05Z',
+        logOffset: 0,
+      };
+    }
+    if (mismatch === 'missing') {
+      delete row[4].StartedAt;
+    }
+    if (mismatch === 'inverted') {
+      row[4].FinishedAt = '2026-10-18T23:59:59Z';
+    }
+    const store = storeWith(record);
+    withFakeDocker(
+      mismatch === 'legacy' ? EXITED : `echo '${JSON.stringify(row)}'`,
+      () => {
+        for (const r of [
+          statusJson(store, record.uuid),
+          JSON.parse(listExecutions(store, 'json').output).executions[0],
+          store.get(record.uuid),
+        ]) {
+          expect(r.status).toBe('executing');
+          expect(r.exitCode).toBeNull();
+          expect(r.options.launchPending).toBe(true);
+          expect(r.oomKilled).not.toBe(true);
+        }
+      }
+    );
+  }
+});
+
+it('an observation queued before a concurrent claim cannot finish the new reservation (#307)', () => {
+  if (needsPosixShell()) {
+    return;
+  }
+  const record = reservation();
+  const store = storeWith(record);
+  withFakeDocker(`echo '${JSON.stringify(owned)}'`, () => {
+    const prior = store.get(record.uuid);
+    const seen = enrichDetachedStatus(prior);
+    expect(seen.exitCode).toBe(137);
+    record.options.launchOwner.pid = process.pid;
+    store.save(record);
+    queueObservations(store, [prior], [seen]);
+    store.save(keptContainerRecord());
+    expect(store.get(record.uuid).options.launchPending).toBe(true);
+  });
+});
+
+it('Docker exit repairs a pending launch across store reopen (#300)', () => {
+  if (needsPosixShell()) {
+    return;
+  }
+  const record = reservation();
+  delete record.options.containerId;
   const store = storeWith(record);
   const expected = contracts['launch-exit'];
-  withFakeDocker(EXITED.replace('false 1', 'false 137'), () => {
+  withFakeDocker(`echo '${JSON.stringify(owned)}'`, () => {
+    expect(
+      JSON.parse(listExecutions(store, 'json').output).executions[0].options
+        .containerId
+    ).toBe(owned[0]);
     const result = statusJson(store, record.uuid);
     for (const r of [
       result,

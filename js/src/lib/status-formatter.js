@@ -249,19 +249,9 @@ function probeDetachedSession(record, probe) {
     : null;
   if (
     record.options?.launchPending &&
-    (hasActiveLaunch(record) || dockerState)
+    (isDetachedDockerRecord(record) ? !dockerState : hasActiveLaunch(record))
   ) {
-    // A created container or a previous attempt is not evidence of exit.
-    if (
-      !dockerState ||
-      dockerState.running ||
-      !(
-        dockerState.finishedAt ||
-        ['exited', 'dead'].includes(dockerState.status)
-      )
-    ) {
-      return null;
-    }
+    return null;
   }
   const alive = isDetachedDockerRecord(record)
     ? dockerState === null
@@ -361,7 +351,11 @@ function resolveSessionStatus(record, logTail, session) {
     // #151).
     enriched.status = 'executed';
     if (record.options?.launchPending && dockerState) {
-      enriched.options = { ...record.options, launchPending: false };
+      enriched.options = {
+        ...record.options,
+        containerId: dockerState.containerId,
+        launchPending: false,
+      };
     }
     if (enriched.exitCode === null || enriched.exitCode === undefined) {
       enriched.exitCode =
@@ -524,6 +518,11 @@ function enrichDetachedStatus(record) {
   const probe = dockerProbe();
   const session = probeDetachedSession(record, probe);
   const logTail = readAttemptLogTail(record, FATAL_MARKER_TAIL_BYTES);
+  if (!session && isDetachedDockerRecord(record)) {
+    return readAttemptActivity(
+      Object.assign(Object.create(Object.getPrototypeOf(record)), record)
+    );
+  }
   const resolved = pause.attachPauseState(
     attachContainerRemoval(
       resolveSessionStatus(record, logTail, session),
@@ -592,6 +591,9 @@ function attachCurrentTime(record) {
  * @returns {Object} Record-like object with processIds in toObject()
  */
 function attachProcessIds(record) {
+  if (record.options?.launchPending && isDetachedDockerRecord(record)) {
+    return record;
+  }
   const processIds = collectProcessIds(record);
   if (!processIds) {
     return record;

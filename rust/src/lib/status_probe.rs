@@ -23,7 +23,7 @@ use std::process::Command;
 #[derive(Clone, Default)]
 pub struct DockerState {
     pub running: bool,
-    exited: bool,
+    pub(crate) container_id: Option<String>,
     exit_code: Option<i32>,
     oom_killed: Option<bool>,
     /// `.State.StartedAt`, normalized (issue #171.1).
@@ -96,7 +96,7 @@ pub(crate) fn inspect_docker_state(session_name: &str) -> Option<DockerState> {
     let started_at = normalize_docker_timestamp(parts.next());
     let finished_at = normalize_docker_timestamp(parts.next());
     Some(DockerState {
-        exited: matches!(parts.next(), Some("exited" | "dead")),
+        container_id: None,
         running,
         exit_code,
         oom_killed,
@@ -115,6 +115,80 @@ pub(crate) fn is_detached_docker_record(record: &ExecutionRecord) -> bool {
             .is_some()
 }
 
+// The regular batch omits labels. Get identity and state atomically so a
+// same-name replacement cannot supply the exit between two inspects.
+pub(crate) fn inspect_owned_docker(
+    record: &ExecutionRecord,
+) -> Option<(String, serde_json::Value)> {
+    let session = record.options.get("sessionName")?.as_str()?;
+    let format = r#"[{{json .Id}},{{json .Name}},{{json (index .Config.Labels "start-command.uuid")}},{{json (index .Config.Labels "start-command.session")}},{{json .State}}]"#;
+    let output = Command::new(docker_command())
+        .args(["inspect", "-f", format, session])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let (id, name, uuid, label, state): (String, String, String, String, serde_json::Value) =
+        serde_json::from_slice(&output.stdout).ok()?;
+    if uuid.is_empty()
+        || uuid != record.uuid
+        || session.is_empty()
+        || session != label
+        || name != format!("/{session}")
+        || id.len() != 64
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+        || record
+            .options
+            .get("containerId")
+            .and_then(|v| v.as_str())
+            .is_some_and(|saved| saved != id)
+    {
+        return None;
+    }
+    let since = record
+        .attempt
+        .as_ref()
+        .map_or(&record.start_time, |a| &a.started_at);
+    if chrono::DateTime::parse_from_rfc3339(state["StartedAt"].as_str()?).ok()?
+        < chrono::DateTime::parse_from_rfc3339(since).ok()?
+    {
+        return None;
+    }
+    Some((id, state))
+}
+
+fn abandoned_exit(record: &ExecutionRecord) -> Option<DockerState> {
+    if crate::launch_owner::has_active_launch(record) {
+        return None;
+    }
+    let (id, state) = inspect_owned_docker(record)?;
+    let started_at = normalize_docker_timestamp(state["StartedAt"].as_str())?;
+    let finished_at = normalize_docker_timestamp(state["FinishedAt"].as_str())?;
+    if state["Running"].as_bool()?
+        || !matches!(state["Status"].as_str()?, "exited" | "dead")
+        || chrono::DateTime::parse_from_rfc3339(&finished_at).ok()?
+            < chrono::DateTime::parse_from_rfc3339(&started_at).ok()?
+    {
+        return None;
+    }
+    Some(DockerState {
+        container_id: Some(id),
+        running: false,
+        exit_code: Some(state["ExitCode"].as_i64()?.try_into().ok()?),
+        oom_killed: state["OOMKilled"].as_bool(),
+        started_at: Some(started_at),
+        finished_at: Some(finished_at),
+    })
+}
+
+pub(crate) fn pending_docker(record: &ExecutionRecord) -> bool {
+    is_detached_docker_record(record)
+        && record.options.get("launchPending") == Some(&serde_json::Value::Bool(true))
+}
+
 pub(crate) fn read_docker_state(record: &ExecutionRecord) -> Option<DockerState> {
     if record.options.get("isolated")?.as_str()? != "docker" {
         return None;
@@ -125,6 +199,9 @@ pub(crate) fn read_docker_state(record: &ExecutionRecord) -> Option<DockerState>
         // A removed container stays removed: a relaunch clears the marker, so
         // there is nothing left to ask Docker (issue #243).
         return None;
+    }
+    if pending_docker(record) {
+        return abandoned_exit(record);
     }
     let state = inspect_docker_state(session_name)?;
     if let Some(attempt) = &record.attempt {
@@ -282,10 +359,8 @@ pub(crate) fn resolve_detached_status(record: &ExecutionRecord) -> ExecutionReco
 
     let pending = record.options.get("launchPending") == Some(&serde_json::Value::Bool(true));
     if pending
-        && (crate::launch_owner::has_active_launch(record) || docker_state.is_some())
-        && docker_state
-            .as_ref()
-            .is_none_or(|d| d.running || (!d.exited && d.finished_at.is_none()))
+        && (crate::launch_owner::has_active_launch(record)
+            || (is_detached_docker && docker_state.is_none()))
     {
         return record.clone();
     }
@@ -387,7 +462,13 @@ pub(crate) fn resolve_detached_status(record: &ExecutionRecord) -> ExecutionReco
             );
         }
         apply_end_time(&mut enriched, docker_state.as_ref(), &footer);
-        if pending && docker_state.is_some() {
+        if let Some(id) = docker_state
+            .as_ref()
+            .and_then(|state| state.container_id.as_ref())
+        {
+            enriched
+                .options
+                .insert("containerId".into(), serde_json::json!(id));
             enriched
                 .options
                 .insert("launchPending".into(), serde_json::Value::Bool(false));

@@ -7,7 +7,14 @@
 
 use crate::docker_inspect_batch::with_docker_inspect_batch;
 use crate::execution_attempt::{read_attempt_activity, read_attempt_log_tail};
-use crate::execution_control::collect_process_ids;
+use crate::status_probe::pending_docker;
+fn collect_process_ids(record: &ExecutionRecord) -> Option<Value> {
+    if pending_docker(record) {
+        None
+    } else {
+        crate::execution_control::collect_process_ids(record)
+    }
+}
 use crate::execution_store::{ExecutionRecord, ExecutionStatus, ExecutionStore};
 use crate::exit_reason::{
     attach_record_memory_exhaustion, describe_exit_code, is_quoted_exit_evidence,
@@ -39,9 +46,12 @@ pub fn read_exit_code_from_log(log_path: &str) -> Option<i32> {
 /// `oomKilled` (issue #165).
 pub fn enrich_detached_status(record: &ExecutionRecord) -> ExecutionRecord {
     // `dockerState`/`paused`/`pausedAt` follow Docker, not the record (#263).
-    let mut enriched = crate::execution_pause::attach_pause_state(
-        crate::container_removal::attach_container_removal(resolve_detached_status(record)),
-    );
+    let mut enriched = resolve_detached_status(record);
+    if !pending_docker(&enriched) {
+        enriched = crate::execution_pause::attach_pause_state(
+            crate::container_removal::attach_container_removal(enriched),
+        );
+    }
     if let Some(state) = crate::cpu_penalty_monitor::read_state(record) {
         enriched.cpu_penalty = Some(state);
     }

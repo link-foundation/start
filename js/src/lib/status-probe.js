@@ -7,6 +7,7 @@
  */
 
 import { getDockerCommand, getDockerSpawnOptions } from './docker-cleanup.js';
+import { hasActiveLaunch } from './launch-owner.js';
 import { normalizeDockerTimestamp } from './docker-post-mortem.js';
 import { CONTAINER_STATE_REMOVED, dockerInspect } from './container-removal.js';
 
@@ -89,6 +90,65 @@ function dockerProbeSpawnOptions() {
   });
 }
 
+// Read identity and state from the same snapshot. The ordinary batched
+// state probe has no labels and cannot establish ownership of a reservation.
+export function inspectOwnedDocker(record) {
+  const { sessionName, containerId } = record.options;
+  const format =
+    '[{{json .Id}},{{json .Name}},{{json (index .Config.Labels "start-command.uuid")}},{{json (index .Config.Labels "start-command.session")}},{{json .State}}]';
+  const { stdout } = dockerInspect(
+    getDockerCommand(),
+    dockerProbeSpawnOptions(),
+    format,
+    sessionName
+  );
+  try {
+    const [id, name, uuid, session, state] = JSON.parse(stdout);
+    if (
+      !record.uuid ||
+      uuid !== record.uuid ||
+      !sessionName ||
+      session !== sessionName ||
+      name !== `/${sessionName}` ||
+      !/^[a-f0-9]{64}$/.test(id) ||
+      (containerId && id !== containerId)
+    ) {
+      return null;
+    }
+    const startedAt = normalizeDockerTimestamp(state.StartedAt);
+    const since = record.attempt ? record.attempt.startedAt : record.startTime;
+    if (!startedAt || !(Date.parse(startedAt) >= Date.parse(since))) {
+      return null;
+    }
+    return {
+      containerId: id,
+      startedAt,
+      finishedAt: normalizeDockerTimestamp(state.FinishedAt),
+      running: state.Running,
+      status: state.Status,
+      paused: state.Paused,
+      exitCode: state.ExitCode,
+      oomKilled: state.OOMKilled,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function abandonedExit(record) {
+  if (hasActiveLaunch(record)) {
+    return null;
+  }
+  const state = inspectOwnedDocker(record);
+  return state?.running === false &&
+    ['exited', 'dead'].includes(state.status) &&
+    Number.isInteger(state.exitCode) &&
+    state.finishedAt &&
+    Date.parse(state.finishedAt) >= Date.parse(state.startedAt)
+    ? state
+    : null;
+}
+
 function readDockerState(record, probe = null) {
   const opts = record.options || {};
   if (opts.isolated !== 'docker' || !opts.sessionName) {
@@ -98,6 +158,9 @@ function readDockerState(record, probe = null) {
     // A removed container stays removed: a relaunch clears the marker, so
     // there is nothing left to ask Docker (issue #243).
     return null;
+  }
+  if (opts.launchPending && isDetachedDockerRecord(record)) {
+    return abandonedExit(record);
   }
   const state = inspectDockerState(opts.sessionName, probe);
   if (
