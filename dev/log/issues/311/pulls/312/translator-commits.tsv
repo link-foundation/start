@@ -1,0 +1,9 @@
+fd313e969c1ff668a2cb27a15b6c5cd1f269b814	2026-12-29T02:53:35Z	Initial commit with task details
+9973df8059135fb3296844766c9fb8019c724497	2026-12-29T03:17:33Z	Locate normalized quotes, explain bounded edits and pair shared word spans in JavaScript and Rust
+81d4d95e9afb5fc4ab8312a65ac8e58953a0bac4	2026-12-29T05:24:30Z	Assert discovery of issue 243 and its discussion alongside all existing sources
+e20eac55325fdfd4d2a91431edd09d6f4bd85e25	2026-12-29T07:01:18Z	Merge main and preserve native HTML and span lookup requirements
+70063c2ef00a9c9be111d56e7c882842e79a5137	2026-12-29T08:37:38Z	Make source boundary and byte offset helpers const for Clippy
+7aab82baedabccb263891f99661b7e2cd08351b1	2026-12-29T08:41:44Z	Qualify the span lookup minor release against the pinned dependency and identity checks
+d4c82d8624ed19451deaa548424af7dd3ac81081	2026-12-29T10:53:50Z	Regenerate the authenticated runner publication for the 3.4.0 dependency checks
+3226e1de56ff209a4a0b22f8ba8bd94e939401ff	2026-12-29T12:19:46Z	Show unexpected lookup results and edits in Rust assertion failures
+5cb7d12f88fdec48db60b2f5f3d67f80ab863e9a	2026-12-29T17:05:12Z	Merge pull request #283 from link-foundation/issue-243-a90d6635d5a1
