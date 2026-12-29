@@ -117,7 +117,11 @@ export function inspectOwnedDocker(record) {
     }
     const startedAt = normalizeDockerTimestamp(state.StartedAt);
     const since = record.attempt ? record.attempt.startedAt : record.startTime;
-    if (!startedAt || !(Date.parse(startedAt) >= Date.parse(since))) {
+    if (
+      !startedAt ||
+      !(Date.parse(startedAt) >= Date.parse(since)) ||
+      Date.parse(startedAt) > Date.now()
+    ) {
       return null;
     }
     return {
@@ -136,7 +140,10 @@ export function inspectOwnedDocker(record) {
 }
 
 function abandonedExit(record) {
-  if (hasActiveLaunch(record)) {
+  if (
+    hasActiveLaunch(record) ||
+    (record.options.dockerSetup && !record.options.containerId)
+  ) {
     return null;
   }
   const state = inspectOwnedDocker(record);
@@ -144,7 +151,8 @@ function abandonedExit(record) {
     ['exited', 'dead'].includes(state.status) &&
     Number.isInteger(state.exitCode) &&
     state.finishedAt &&
-    Date.parse(state.finishedAt) >= Date.parse(state.startedAt)
+    Date.parse(state.finishedAt) >= Date.parse(state.startedAt) &&
+    Date.parse(state.finishedAt) <= Date.now()
     ? state
     : null;
 }

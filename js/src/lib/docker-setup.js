@@ -2,6 +2,7 @@
 import { performance } from 'node:perf_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { inspectOwnedDocker } from './status-probe.js';
 import { hasActiveLaunch } from './launch-owner.js';
@@ -54,6 +55,16 @@ export function setupArgs({ dir, seconds }) {
   };
 }
 
+// Docker's CID file is the response channel. Keep the launcher event loop
+// available for cancellation even when the client withholds its output.
+export function runSetupClient(args, env) {
+  return new Promise((resolve, reject) => {
+    const child = spawn('docker', args, { env, stdio: 'ignore' });
+    child.once('error', reject);
+    child.once('close', (status) => resolve({ status }));
+  });
+}
+
 export function setupContainerId({ dir }) {
   const id = read(dir, 'cid');
   if (!/^[a-f0-9]{64}$/.test(id)) {
@@ -89,8 +100,33 @@ function decide(dir, action) {
 export function cancelSetup(store, record) {
   const setup = record?.options?.dockerSetup;
   if (setup) {
-    decide(directory(store, setup), 'abort');
+    const dir = directory(store, setup);
+    decide(dir, 'abort');
+    // A container may already have consumed release. Its own exit must win.
+    return Boolean(read(dir, 'cid'));
   }
+  return false;
+}
+
+// A launcher can die after Docker writes --cidfile but before the final save.
+// Keep the stored snapshot unchanged for the writer's reservation comparison.
+export function setupReservation(store, record) {
+  const { dockerSetup, launchPending, containerId } = record.options || {};
+  if (
+    !dockerSetup ||
+    !launchPending ||
+    containerId ||
+    hasActiveLaunch(record)
+  ) {
+    return record;
+  }
+  const id = read(directory(store, dockerSetup), 'cid');
+  const copy = Object.assign(
+    Object.create(Object.getPrototypeOf(record)),
+    record
+  );
+  copy.options = { ...record.options, containerId: id };
+  return copy;
 }
 
 export function finishSetupLaunch(setup, success) {

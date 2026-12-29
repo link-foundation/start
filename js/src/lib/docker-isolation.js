@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { setupArgs, setupContainerId } from './docker-setup.js';
+import { setupArgs, setupContainerId, runSetupClient } from './docker-setup.js';
 import { buildRecoverySelectorArgs } from './execution-recovery.js';
 import { generateSessionName } from './args-parser.js';
 import { captureIsolationClient } from './command-stream.js';
@@ -202,10 +202,12 @@ async function runInDocker(command, options = {}) {
         console.log(`[DEBUG] docker cleanup policy: ${cleanupPolicy}`);
       }
 
-      const dockerResult = await captureIsolationClient('docker', dockerArgs, {
-        env: dockerEnv,
-        useCommandStream: options.useCommandStream,
-      });
+      const dockerResult = options.setup
+        ? await runSetupClient(dockerArgs, dockerEnv)
+        : await captureIsolationClient('docker', dockerArgs, {
+            env: dockerEnv,
+            useCommandStream: options.useCommandStream,
+          });
 
       launchEnvironment.cleanup();
       if (dockerResult.error) {

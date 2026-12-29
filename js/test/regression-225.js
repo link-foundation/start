@@ -572,6 +572,7 @@ it('status and list reject active, incomplete, replaced and stale Docker observa
     'earlier',
     'missing',
     'inverted',
+    'future',
     'legacy',
   ]) {
     const record = reservation();
@@ -600,6 +601,9 @@ it('status and list reject active, incomplete, replaced and stale Docker observa
     }
     if (mismatch === 'missing') {
       delete row[4].StartedAt;
+    }
+    if (mismatch === 'future') {
+      row[4].FinishedAt = '2099-01-01T00:00:00Z';
     }
     if (mismatch === 'inverted') {
       row[4].FinishedAt = '2026-10-18T23:59:59Z';

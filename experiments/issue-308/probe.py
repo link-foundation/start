@@ -33,7 +33,7 @@ def probe(action, real=False):
                 return json.loads(result.stdout)
 
         seconds = 1 if action == "expire" else 2 if action == "crash" else 20
-        if action in ("fail", "early"):
+        if action in ("fail", "early", "post"):
             (root / action).touch()
         workload = "exit 124" if real else 'echo ran >> "$START_APP_FOLDER/result"; exit 124'
         process = subprocess.Popen([*cli, *CONTRACT["args"], str(seconds), "--session-id", uid,
@@ -71,8 +71,32 @@ def probe(action, real=False):
             assert ready["setupDeadlineUnixMs"] > 0 and ready["timingsMs"]["ready"] == 0
             handle = ready["handle"]
             assert query("status")["handle"] == handle
-            if action == "crash":
-                process.kill()
+            if action == "post":
+                # The gate has committed release, but Docker has yet to reply.
+                query("release", handle)
+                lock.unlink(missing_ok=True)
+                process.terminate()
+                process.wait()
+                (root / "ack").touch()
+                for _ in range(400):
+                    if (root / "code").exists():
+                        break
+                    time.sleep(0.01)
+                state = query("status")
+                assert state["commandStarted"] and state["workloadExitCode"] == 124, state
+                assert state["launcherError"] == "launcher-lost", state
+                assert query("release", handle)["decision"] == "release"
+                query("abort", handle, reject=True)
+                status = subprocess.check_output([*cli, "--status", uid, "--output-format", "json"], env=env)
+                assert json.loads(status)["exitCode"] == 124, status
+                assert (root / "result").read_text() == "ran\n"
+                return
+            if action in ("crash", "signal"):
+                if action == "signal":
+                    lock.unlink(missing_ok=True)
+                    process.terminate()
+                else:
+                    process.kill()
                 process.wait()
                 assert query("status")["launcherError"] == "launcher-lost"
                 query("release", handle, reject=True)
@@ -81,9 +105,19 @@ def probe(action, real=False):
                         break
                     time.sleep(0.01)
                 state = query("status")
-                assert state["setupError"] == "expired" and not state["commandStarted"], state
+                assert state["setupError"] == ("expired" if action == "crash" else "aborted"), state
+                assert not state["commandStarted"], state
                 assert not (root / "result").exists()
                 lock.unlink(missing_ok=True)
+                # The launcher died before it could copy the CID into the store.
+                # A replacement with both labels is still a different container.
+                (root / "replaced").touch()
+                for query_args in (["--list"], ["--status", uid]):
+                    data = json.loads(subprocess.check_output(
+                        [*cli, *query_args, "--output-format", "json"], env=env))
+                    record = data["executions"][0] if "--list" in query_args else data
+                    assert record["status"] == "executing" and record["exitCode"] is None, record
+                (root / "replaced").unlink()
                 status = subprocess.check_output([*cli, "--status", uid, "--output-format", "json"], env=env)
                 assert json.loads(status)["exitCode"] == 125, status
                 return
@@ -154,7 +188,7 @@ if __name__ == "__main__":
         invalid = subprocess.run([*sys.argv[1:], *args, "--", "true"], capture_output=True)
         assert invalid.returncode != 0, args
     cancellation()
-    for case in ("release", "abort", "expire", "fail", "early", "crash"):
+    for case in ("release", "abort", "expire", "fail", "early", "crash", "signal", "post"):
         probe(case)
     if shutil.which("docker") and subprocess.run(
             ["docker", "image", "inspect", "alpine:3.23"], capture_output=True).returncode == 0:

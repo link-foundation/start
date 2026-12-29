@@ -280,7 +280,7 @@ mod with_fake_docker {
             serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
         for mismatch in [
             "active", "unknown", "uuid", "session", "id", "earlier", "missing", "inverted",
-            "legacy",
+            "future", "legacy",
         ] {
             let mut record = abandoned();
             let mut row = fixtures["reservation-inspect"].clone();
@@ -294,6 +294,7 @@ mod with_fake_docker {
                 "id" => row[0] = "b".repeat(64).into(),
                 "earlier" => record.start_time = "2026-10-19T00:00:05Z".into(),
                 "missing" => row[4]["StartedAt"] = Value::Null,
+                "future" => row[4]["FinishedAt"] = "2099-01-01T00:00:00Z".into(),
                 "inverted" => row[4]["FinishedAt"] = "2026-10-18T23:59:59Z".into(),
                 _ => {}
             }

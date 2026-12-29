@@ -132,7 +132,10 @@ function cleanupExecution(signal, exitCode) {
     // SIGINT (Ctrl+C): 130 (128 + 2)
     // SIGTERM: 143 (128 + 15)
     // SIGHUP: 129 (128 + 1)
-    cancelSetup(executionStore, currentExecutionRecord);
+    if (cancelSetup(executionStore, currentExecutionRecord)) {
+      currentExecutionRecord = null;
+      return;
+    }
     currentExecutionRecord.complete(exitCode);
     try {
       executionStore.save(currentExecutionRecord);

@@ -7,6 +7,7 @@
  * - Text: Human-readable text format
  */
 
+import { setupReservation } from './docker-setup.js';
 import { execSync } from 'node:child_process';
 import { escapeForLinksNotation } from './output-blocks.js';
 import {
@@ -885,7 +886,9 @@ function queryStatus(store, identifier, outputFormat) {
       [record],
       dockerProbe(),
       () => {
-        const enrichedRecord = enrichDetachedStatus(record);
+        const enrichedRecord = enrichDetachedStatus(
+          setupReservation(store, record)
+        );
         queueObservations(store, [record], [enrichedRecord]);
         return attachProcessIds(enrichedRecord);
       }
@@ -921,7 +924,7 @@ function listExecutions(store, outputFormat, options = {}) {
     const all = store.getAll();
     // One docker inspect for every listed container (issue #243).
     const prepared = withDockerInspectBatch(all, dockerProbe(), () =>
-      all.map(prepareRecordForList)
+      all.map((record) => prepareRecordForList(setupReservation(store, record)))
     );
     queueObservations(store, all, prepared);
     const enriched = sortRecordsByStartTimeDesc(prepared);

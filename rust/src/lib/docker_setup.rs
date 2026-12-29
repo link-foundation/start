@@ -59,7 +59,7 @@ pub fn prepare(
     }
     record.options.insert(
         "dockerSetup".into(),
-        json!({ "token":token,"seconds":seconds,"attempt":attempt }),
+        json!({ "token": token, "seconds": seconds, "attempt": attempt }),
     );
     Ok(Setup {
         dir,
@@ -127,7 +127,7 @@ fn decide(dir: &Path, action: &str) -> io::Result<bool> {
     }
     Ok(decision(dir)?.as_deref() == Some(action))
 }
-pub fn cancel(store: &ExecutionStore, record: &ExecutionRecord) {
+pub fn cancel(store: &ExecutionStore, record: &ExecutionRecord) -> bool {
     if let Some(token) = record
         .options
         .get("dockerSetup")
@@ -135,8 +135,15 @@ pub fn cancel(store: &ExecutionStore, record: &ExecutionRecord) {
     {
         if let Ok(dir) = directory(store, token) {
             let _ = decide(&dir, "abort");
+            return container_id(&dir).is_some();
         }
     }
+    false
+}
+
+pub(crate) fn reserved_id(store: &ExecutionStore, record: &ExecutionRecord) -> Option<String> {
+    let token = record.options.get("dockerSetup")?["token"].as_str()?;
+    container_id(&directory(store, token).ok()?)
 }
 
 // Parse event names only. Never follow symlinks or open container-created files.
@@ -251,11 +258,22 @@ pub fn status(store: &ExecutionStore, identifier: &str) -> io::Result<Value> {
         id.as_deref()
             .unwrap_or_else(|| setup["token"].as_str().unwrap_or_default())
     );
-    Ok(
-        json!({"uuid":record.uuid,"attempt":setup["attempt"],"containerId":id,"verified":verified,"handle":handle,"stage":stage,"decision":choice,
-        "setupDeadlineUnixMs":deadline,"launcherElapsedMs":elapsed,"timingsMs":times,"commandStarted":started,"launcherError":launcher_error,"setupError":setup_error,
-        "workloadExitCode":(started&&stopped).then_some(&state["ExitCode"])}),
-    )
+    Ok(json!({
+        "uuid": record.uuid,
+        "attempt": setup["attempt"],
+        "containerId": id,
+        "verified": verified,
+        "handle": handle,
+        "stage": stage,
+        "decision": choice,
+        "setupDeadlineUnixMs": deadline,
+        "launcherElapsedMs": elapsed,
+        "timingsMs": times,
+        "commandStarted": started,
+        "launcherError": launcher_error,
+        "setupError": setup_error,
+        "workloadExitCode": (started && stopped).then_some(&state["ExitCode"])
+    }))
 }
 
 fn action(store: &ExecutionStore, handle: &str, action: &str) -> io::Result<Value> {

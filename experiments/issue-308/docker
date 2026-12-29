@@ -34,11 +34,20 @@ case $1 in
         sleep 0.1
       done
     fi
+    date -u +%Y-%m-%dT%H:%M:%S.%NZ > "$root/started"
     echo "$id" > "$cid"
     if [ -f "$root/fail" ]; then exit 1; fi
     code=0
     /bin/sh -c "$gate" start-setup "$dir/control" "$dir/events" "$seconds" "$@" || code=$?
     echo "$code" > "$root/code"
+    if [ -f "$root/post" ]; then
+      n=0
+      until [ -f "$root/ack" ]; do
+        n=$((n+1))
+        [ "$n" -lt 100 ] || exit 1
+        sleep 0.1
+      done
+    fi
     echo "$id"
     ;;
   inspect)
@@ -49,7 +58,7 @@ case $1 in
         running=true status=running code=0
         if [ -s "$root/code" ]; then running=false status=exited code=$(cat "$root/code"); fi
         session=$(cat "$root/session")
-        printf '["%s","/%s","%s","%s",{"Running":%s,"Paused":false,"Status":"%s","ExitCode":%s,"StartedAt":"2099-01-01T00:00:00Z","FinishedAt":"2099-01-01T00:00:05Z"}]\n' "$id" "$session" "$(cat "$root/uuid")" "$session" "$running" "$status" "$code" ;;
+        printf '["%s","/%s","%s","%s",{"Running":%s,"Paused":false,"Status":"%s","ExitCode":%s,"StartedAt":"%s","FinishedAt":"%s"}]\n' "$id" "$session" "$(cat "$root/uuid")" "$session" "$running" "$status" "$code" "$(cat "$root/started")" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" ;;
       *) exit 1 ;;
     esac ;;
   wait) cat "$root/code" ;;

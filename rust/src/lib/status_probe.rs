@@ -152,25 +152,28 @@ pub(crate) fn inspect_owned_docker(
         .attempt
         .as_ref()
         .map_or(&record.start_time, |a| &a.started_at);
-    if chrono::DateTime::parse_from_rfc3339(state["StartedAt"].as_str()?).ok()?
-        < chrono::DateTime::parse_from_rfc3339(since).ok()?
-    {
+    let started = chrono::DateTime::parse_from_rfc3339(state["StartedAt"].as_str()?).ok()?;
+    if started < chrono::DateTime::parse_from_rfc3339(since).ok()? || started > Utc::now() {
         return None;
     }
     Some((id, state))
 }
 
 fn abandoned_exit(record: &ExecutionRecord) -> Option<DockerState> {
-    if crate::launch_owner::has_active_launch(record) {
+    if crate::launch_owner::has_active_launch(record)
+        || (record.options.contains_key("dockerSetup")
+            && !record.options.contains_key("containerId"))
+    {
         return None;
     }
     let (id, state) = inspect_owned_docker(record)?;
     let started_at = normalize_docker_timestamp(state["StartedAt"].as_str())?;
     let finished_at = normalize_docker_timestamp(state["FinishedAt"].as_str())?;
+    let finished = chrono::DateTime::parse_from_rfc3339(&finished_at).ok()?;
     if state["Running"].as_bool()?
         || !matches!(state["Status"].as_str()?, "exited" | "dead")
-        || chrono::DateTime::parse_from_rfc3339(&finished_at).ok()?
-            < chrono::DateTime::parse_from_rfc3339(&started_at).ok()?
+        || finished > Utc::now()
+        || finished < chrono::DateTime::parse_from_rfc3339(&started_at).ok()?
     {
         return None;
     }
