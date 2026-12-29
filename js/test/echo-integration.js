@@ -25,7 +25,6 @@ import path from 'node:path';
 import {
   isCommandAvailable,
   canRunLinuxDockerImages,
-  hasTTY,
 } from '../src/lib/isolation.js';
 import { toShellWords } from '../src/lib/shell-utils.js';
 
@@ -80,12 +79,6 @@ function verifyAttachedModeOutput(output, expectedOutputText = 'hi') {
     'Output should contain start timestamp'
   );
 
-  // Should contain command output
-  assert.ok(
-    output.includes(expectedOutputText),
-    `Output should contain the "${expectedOutputText}" command output`
-  );
-
   // Should contain finish block
   assert.ok(
     output.includes('│ finish'),
@@ -95,36 +88,22 @@ function verifyAttachedModeOutput(output, expectedOutputText = 'hi') {
   assert.ok(output.includes('│ log'), 'Output should contain log path');
 
   // Should contain result marker
-  assert.ok(
-    output.includes('✓') || output.includes('✗'),
-    'Output should contain result marker (✓ or ✗)'
-  );
+  assert.ok(output.includes('✓'), 'Output should contain success marker');
 
   // Verify there are empty lines around output (structure check)
   const lines = output.split('\n');
   const outputIndex = lines.findIndex((l) => l.trim() === expectedOutputText);
 
-  if (outputIndex > 0) {
-    // Check for empty line before output
-    const lineBefore = lines[outputIndex - 1];
-    // Line before should be empty
-    assert.ok(
-      lineBefore.trim() === '',
-      `Expected empty line before output, got: "${lineBefore}"`
-    );
-  }
-
-  if (outputIndex >= 0 && outputIndex < lines.length - 1) {
-    // Check for empty line after output
-    const lineAfter = lines[outputIndex + 1];
-    // Line after should be empty or result marker (✓/✗)
-    assert.ok(
-      lineAfter.trim() === '' ||
-        lineAfter.includes('✓') ||
-        lineAfter.includes('✗'),
-      `Expected empty line or result marker after output, got: "${lineAfter}"`
-    );
-  }
+  assert.ok(
+    outputIndex > 0,
+    `Missing command output line: ${expectedOutputText}\n${output}`
+  );
+  assert.strictEqual(lines[outputIndex - 1].trim(), '');
+  const lineAfter = lines[outputIndex + 1];
+  assert.ok(
+    lineAfter?.trim() === '' || lineAfter?.includes('✓'),
+    `Expected empty line or success marker after output, got: "${lineAfter}"`
+  );
 }
 
 // Verify output for detached modes (only start block, no finish block)
@@ -200,7 +179,7 @@ describe('Echo Integration Tests - Issue #55', () => {
       const result = runCli("'echo hi'");
 
       assert.ok(result.success, 'Command should succeed');
-      assert.ok(result.output.includes('hi'), 'Output should contain "hi"');
+      verifyAttachedModeOutput(result.output);
 
       console.log('  ✓ No isolation mode: echo with single quotes works');
     });
@@ -209,7 +188,7 @@ describe('Echo Integration Tests - Issue #55', () => {
       const result = runCli('\'echo "hi"\'');
 
       assert.ok(result.success, 'Command should succeed');
-      assert.ok(result.output.includes('hi'), 'Output should contain "hi"');
+      verifyAttachedModeOutput(result.output);
 
       console.log('  ✓ No isolation mode: echo with double quotes works');
     });
@@ -262,17 +241,8 @@ describe('Echo Integration Tests - Issue #55', () => {
   // ============================================
   // SCREEN ISOLATION MODE (Attached + Detached)
   // ============================================
-  describe('Screen Isolation Mode', () => {
-    const screenAvailable = isCommandAvailable('screen');
-
-    if (!screenAvailable) {
-      it('should skip screen tests when screen is not installed', () => {
-        console.log('  ⚠ screen not installed, skipping screen tests');
-        assert.ok(true);
-      });
-      return;
-    }
-
+  const screenAvailable = isCommandAvailable('screen');
+  describe.skipIf(!screenAvailable)('Screen Isolation Mode', () => {
     describe('Attached Mode', () => {
       it('should execute echo hi in attached screen mode with proper formatting', () => {
         const result = runCli('--isolated screen -- echo hi', {
@@ -309,10 +279,7 @@ describe('Echo Integration Tests - Issue #55', () => {
           result.success,
           `Command should succeed. Output: ${result.output || result.stderr}`
         );
-        assert.ok(
-          result.output.includes('hello world'),
-          'Output should contain "hello world"'
-        );
+        verifyAttachedModeOutput(result.output, 'hello world');
 
         console.log('  ✓ Screen isolation (attached): echo with quotes works');
       });
@@ -387,7 +354,7 @@ describe('Echo Integration Tests - Issue #55', () => {
         // Session name is shown in spine format, user can use it to reattach with: screen -r <session>
         assert.ok(
           result.output.includes(`│ session`) &&
-            result.output.includes(sessionName.substring(0, 10)),
+            result.output.includes(sessionName),
           'Should show session name for reattaching'
         );
 
@@ -408,38 +375,13 @@ describe('Echo Integration Tests - Issue #55', () => {
   // ============================================
   // TMUX ISOLATION MODE (Attached + Detached)
   // ============================================
-  describe('Tmux Isolation Mode', () => {
-    const tmuxAvailable = isCommandAvailable('tmux');
-
-    if (!tmuxAvailable) {
-      it('should skip tmux tests when tmux is not installed', () => {
-        console.log('  ⚠ tmux not installed, skipping tmux tests');
-        assert.ok(true);
-      });
-      return;
-    }
-
+  describe.skipIf(!isCommandAvailable('tmux'))('Tmux Isolation Mode', () => {
     describe('Attached Mode', () => {
-      // Note: Attached tmux mode requires a TTY, which is not available in CI
-      // We test that it properly handles no-TTY scenario
-      it('should handle attached tmux mode (may require TTY)', () => {
+      it('should execute echo hi in attached tmux mode', () => {
         const result = runCli('--isolated tmux -- echo hi', { timeout: 30000 });
-
-        // Either succeeds or fails due to no TTY - both are valid
-        if (result.success) {
-          assert.ok(result.output.includes('hi'), 'Output should contain "hi"');
-          assert.ok(
-            result.output.includes('│ isolation tmux'),
-            'Should show tmux isolation info'
-          );
-          console.log('  ✓ Tmux isolation (attached): echo hi works correctly');
-        } else {
-          // May fail due to no TTY in CI
-          console.log(
-            '  ⚠ Tmux isolation (attached): skipped (no TTY available)'
-          );
-          assert.ok(true);
-        }
+        assert.ok(result.success, `${result.output}\n${result.stderr || ''}`);
+        verifyAttachedModeOutput(result.output);
+        assert.ok(result.output.includes('│ isolation tmux'));
       });
     });
 
@@ -546,28 +488,8 @@ describe('Echo Integration Tests - Issue #55', () => {
   // ============================================
   // DOCKER ISOLATION MODE (Attached + Detached)
   // ============================================
-  describe('Docker Isolation Mode', () => {
-    const dockerAvailable = canRunLinuxDockerImages();
-
-    if (!dockerAvailable) {
-      it('should skip docker tests when docker is not available or cannot run Linux containers', () => {
-        console.log(
-          '  ⚠ docker not available or cannot run Linux containers, skipping docker tests'
-        );
-        assert.ok(true);
-      });
-      return;
-    }
-
+  describe.skipIf(!canRunLinuxDockerImages())('Docker Isolation Mode', () => {
     describe('Attached Mode', () => {
-      if (!hasTTY()) {
-        it('should skip attached docker tests when no TTY is available', () => {
-          console.log('  ⚠ no TTY available, skipping attached docker tests');
-          assert.ok(true);
-        });
-        return;
-      }
-
       it('should execute echo hi in attached docker mode with proper formatting', () => {
         const containerName = `test-docker-attached-${Date.now()}`;
         const result = runCli(
@@ -607,10 +529,7 @@ describe('Echo Integration Tests - Issue #55', () => {
           result.success,
           `Command should succeed. Output: ${result.output || result.stderr}`
         );
-        assert.ok(
-          result.output.includes('hello world'),
-          'Output should contain "hello world"'
-        );
+        verifyAttachedModeOutput(result.output, 'hello world');
 
         console.log('  ✓ Docker isolation (attached): echo with quotes works');
       });
@@ -687,7 +606,7 @@ describe('Echo Integration Tests - Issue #55', () => {
         // Session/container info is shown in spine format, user can use it to reattach with: docker attach <container>
         assert.ok(
           result.output.includes(`│ session`) &&
-            result.output.includes(containerName.substring(0, 10)),
+            result.output.includes(containerName),
           'Should show session/container name for reattaching'
         );
 

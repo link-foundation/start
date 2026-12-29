@@ -1,0 +1,16 @@
+setup release: real=False root=/tmp/tmph7d8r4n8
+setup release: reaped pid=7570 status=0
+setup abort: real=False root=/tmp/tmpsggc9n7w
+setup abort: reaped pid=7842 status=0
+setup expire: real=False root=/tmp/tmpsyjt6i3f
+setup expire: reaped pid=8064 status=0
+setup fail: real=False root=/tmp/tmpj4fvtq1p
+Error: Failed to run in docker: Docker setup launch failed (exit 1)
+setup early: real=False root=/tmp/tmp7fo05dd7
+setup early: reaped pid=8307 status=0
+setup crash: real=False root=/tmp/tmpug2itcqz
+setup crash: reaped pid=8437 status=0
+setup signal: real=False root=/tmp/tmpx_cy8q7q
+setup signal: reaped pid=8653 status=0
+setup post: real=False root=/tmp/tmpre_g5y0e
+setup post: reaped pid=8828 status=0

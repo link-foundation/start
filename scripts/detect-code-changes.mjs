@@ -8,7 +8,7 @@
  *
  * Key behavior:
  * - For PRs: compares PR head against the merge base
- * - For pushes: compares the complete push range
+ * - For pushes: includes intervening failed main pushes when a successful ancestor is available
  * - Excludes certain folders and file types from "code changes" detection
  *
  * Excluded from code changes (don't require changelog fragments):
@@ -28,6 +28,7 @@
  *   - GITHUB_HEAD_SHA: Head commit SHA for PR or push
  *
  * Outputs (written to GITHUB_OUTPUT):
+ *   - compare-base: verified push ancestor or supplied event base
  *   - rs-changed: 'true' if any .rs files changed (rust/ folder)
  *   - toml-changed: 'true' if any .toml files changed
  *   - js-changed: 'true' if any .js files changed (js/ folder)
@@ -42,6 +43,7 @@
 
 import { execFileSync } from 'child_process';
 import { appendFileSync } from 'fs';
+import { pushComparisonBase } from './push-comparison.mjs';
 
 /**
  * Write output to GitHub Actions output file
@@ -58,9 +60,9 @@ function setOutput(name, value) {
 
 /**
  * Get the list of changed files between two commits
- * @returns {string[]} Array of changed file paths
+ * @returns {Promise<string[]>} Array of changed file paths
  */
-function getChangedFiles() {
+async function getChangedFiles() {
   const {
     GITHUB_EVENT_NAME: event,
     GITHUB_BASE_SHA: base,
@@ -75,8 +77,13 @@ function getChangedFiles() {
     if (event === 'push' && /^0+$/.test(base)) {
       return git('ls-tree', '-rz', '--name-only', head);
     }
+    const compareBase =
+      event === 'push' ? await pushComparisonBase(base, head) : base;
+    setOutput('compare-base', compareBase);
     const range =
-      event === 'pull_request' ? `${base}...${head}` : `${base}..${head}`;
+      event === 'pull_request'
+        ? `${base}...${head}`
+        : `${compareBase}..${head}`;
     console.log(`Comparing ${range}`);
     // Include both sides of renames across language and documentation paths.
     // CI checks out full history. An unreadable range must fail the job.
@@ -128,10 +135,10 @@ function isExcludedFromCodeChanges(filePath) {
 /**
  * Main function to detect changes
  */
-function detectChanges() {
+async function detectChanges() {
   console.log('Detecting file changes for CI/CD...\n');
 
-  const changedFiles = getChangedFiles();
+  const changedFiles = await getChangedFiles();
 
   console.log('Changed files:');
   if (changedFiles.length === 0) {
@@ -221,4 +228,4 @@ function detectChanges() {
 }
 
 // Run the detection
-detectChanges();
+await detectChanges();

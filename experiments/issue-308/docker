@@ -50,6 +50,19 @@ case $1 in
     fi
     echo "$id"
     ;;
+  logs)
+    # Force the completion watcher to outlive the successful launcher. Its
+    # log footer and finalizer must finish before the test removes the store.
+    if [ -f "$root/hold-watcher" ]; then
+      n=0
+      until [ -f "$root/draining" ]; do
+        n=$((n+1))
+        [ "$n" -lt 100 ] || exit 1
+        sleep 0.05
+      done
+      touch "$root/watcher-released"
+    fi
+    ;;
   inspect)
     test -f "$root/uuid" || exit 1
     case "$*" in
