@@ -1,5 +1,11 @@
 # start-command
 
+## 1.2.0
+
+### Minor Changes
+
+- 0d7748c: Verify ownership before adopting abandoned Docker exits in status and list. Add opt-in detached Docker setup with durable readiness, release, abort and status queries.
+
 ## 1.1.2
 
 ### Patch Changes
