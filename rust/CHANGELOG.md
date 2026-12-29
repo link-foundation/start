@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.3.0] - 2026-12-29
+
+Verify ownership before adopting abandoned Docker exits in status and list. Add opt-in detached Docker setup with durable readiness, release, abort and status queries.
+
+Update command-stream to 3.1.0 and verify detached Docker setup through completion during testing.
+
 ## [1.2.2] - 2026-12-27
 
 Manual patch release.
