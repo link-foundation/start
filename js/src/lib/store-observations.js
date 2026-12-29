@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { hasActiveLaunch } from './launch-owner.js';
 import { LockManager } from './store-lock.js';
 import { atomicWrite } from './atomic-write.js';
 import { pausedOptions, clearedPauseOptions } from './execution-pause.js';
@@ -15,6 +16,18 @@ function identity(r) {
     r.attempt?.number ?? null,
     r.options?.sessionName ?? null,
     r.options?.resumeCount ?? null,
+  ];
+}
+
+// Checked again by overlay when a writer holds executions.lock. A resume
+// or a new owner between the inspect and the fold invalidates the exit.
+function reservation(r) {
+  const { launchOwner, containerId } = r.options;
+  return [
+    r.attempt?.startedAt ?? null,
+    launchOwner?.hostname ?? null,
+    launchOwner?.pid ?? null,
+    containerId ?? null,
   ];
 }
 
@@ -43,6 +56,7 @@ function observation(stored, reported, stopped = false) {
   ) {
     const { exitCode, endTime, endTimeSource, observedAt } = reported;
     change.exit = {
+      ...(stopped ? { stopped: true } : { reservation: reservation(stored) }),
       exitCode,
       endTime,
       endTimeSource,
@@ -81,7 +95,15 @@ function apply(record, { key, removed, pause, exit }) {
     return;
   }
   const opts = record.options;
-  if (exit && opts.launchPending && record.status === 'executing') {
+  if (
+    exit &&
+    opts.launchPending &&
+    record.status === 'executing' &&
+    (exit.stopped ||
+      (!hasActiveLaunch(record) &&
+        JSON.stringify(reservation(record)) ===
+          JSON.stringify(exit.reservation)))
+  ) {
     record.status = 'executed';
     record.exitCode = exit.exitCode;
     record.endTime = exit.endTime;

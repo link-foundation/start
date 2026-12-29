@@ -51,6 +51,16 @@ fn pending(r: &ExecutionRecord) -> bool {
 fn exit(r: &ExecutionRecord) -> Value {
     json!({"exitCode":r.exit_code,"endTime":r.end_time,"endTimeSource":r.end_time_source,"observedAt":r.observed_at,"containerId":r.options.get("containerId")})
 }
+// The writer repeats this comparison under executions.lock on overlay.
+fn reservation(r: &ExecutionRecord) -> Value {
+    let owner = r.options.get("launchOwner");
+    json!([
+        r.attempt.as_ref().map(|a| &a.started_at),
+        owner.map(|v| &v["hostname"]),
+        owner.map(|v| &v["pid"]),
+        r.options.get("containerId")
+    ])
+}
 fn observation(stored: &ExecutionRecord, r: &ExecutionRecord) -> Option<Value> {
     let mut change = json!({"key":identity(stored)});
     if stored.status.is_terminal()
@@ -67,6 +77,7 @@ fn observation(stored: &ExecutionRecord, r: &ExecutionRecord) -> Option<Value> {
     }
     if pending(stored) && !pending(r) && r.status == ExecutionStatus::Executed {
         change["exit"] = exit(r);
+        change["exit"]["reservation"] = reservation(stored);
     }
     (change.as_object()?.len() > 1).then_some(change)
 }
@@ -76,7 +87,12 @@ fn apply(r: &mut ExecutionRecord, change: &Value) {
     }
     let text = |v: &Value| v.as_str().map(str::to_owned);
     let e = &change["exit"];
-    if e.is_object() && pending(r) && !r.status.is_terminal() {
+    if e.is_object()
+        && pending(r)
+        && !r.status.is_terminal()
+        && (e["stopped"] == true
+            || (!crate::launch_owner::has_active_launch(r) && e["reservation"] == reservation(r)))
+    {
         r.status = ExecutionStatus::Executed;
         r.exit_code = e["exitCode"].as_i64().and_then(|v| v.try_into().ok());
         r.end_time = text(&e["endTime"]);
@@ -141,10 +157,11 @@ impl ExecutionStore {
         stopped.end_time_source = Some("observed-at".into());
         stopped.observed_at = stopped.end_time.clone();
         if self.save_reserved(&stopped, None, true).is_err() {
-            if let Err(e) = self.publish(
-                vec![json!({"key":identity(&stopped),"exit":exit(&stopped)})],
-                "json",
-            ) {
+            let mut facts = exit(&stopped);
+            facts["stopped"] = json!(true);
+            if let Err(e) =
+                self.publish(vec![json!({"key":identity(&stopped),"exit":facts})], "json")
+            {
                 eprintln!("Could not journal stopped launch {}: {e}", r.uuid);
             }
         }

@@ -7,7 +7,6 @@
 
 use crate::docker_inspect_batch::with_docker_inspect_batch;
 use crate::execution_attempt::{read_attempt_activity, read_attempt_log_tail};
-use crate::execution_control::collect_process_ids;
 use crate::execution_store::{ExecutionRecord, ExecutionStatus, ExecutionStore};
 use crate::exit_reason::{
     attach_record_memory_exhaustion, describe_exit_code, is_quoted_exit_evidence,
@@ -16,9 +15,35 @@ use crate::exit_reason::{
 use crate::isolation::isolation_log::FATAL_MARKER_TAIL_BYTES;
 use crate::output_blocks::{escape_for_links_notation, format_value_for_links_notation};
 use crate::status_footer::read_footer_from_log;
-use crate::status_probe::resolve_detached_status;
+use crate::status_probe::{pending_docker, resolve_detached_status};
 use chrono::Utc;
 use serde_json::Value;
+
+fn collect_process_ids(record: &ExecutionRecord) -> Option<Value> {
+    if pending_docker(record) {
+        None
+    } else {
+        crate::execution_control::collect_process_ids(record)
+    }
+}
+
+// Inspect against the published CID even if the launcher died before saving it.
+// Retain the original reservation for the writer's comparison.
+fn enrich_stored(store: &ExecutionStore, record: &ExecutionRecord) -> ExecutionRecord {
+    if pending_docker(record)
+        && !record.options.contains_key("containerId")
+        && !crate::launch_owner::has_active_launch(record)
+    {
+        if let Some(id) = crate::docker_setup::reserved_id(store, record) {
+            let mut pinned = record.clone();
+            pinned
+                .options
+                .insert("containerId".into(), Value::String(id));
+            return enrich_detached_status(&pinned);
+        }
+    }
+    enrich_detached_status(record)
+}
 
 /// Read the terminal exit code from the anchored footer at the end of a log.
 ///
@@ -39,9 +64,12 @@ pub fn read_exit_code_from_log(log_path: &str) -> Option<i32> {
 /// `oomKilled` (issue #165).
 pub fn enrich_detached_status(record: &ExecutionRecord) -> ExecutionRecord {
     // `dockerState`/`paused`/`pausedAt` follow Docker, not the record (#263).
-    let mut enriched = crate::execution_pause::attach_pause_state(
-        crate::container_removal::attach_container_removal(resolve_detached_status(record)),
-    );
+    let mut enriched = resolve_detached_status(record);
+    if !pending_docker(&enriched) {
+        enriched = crate::execution_pause::attach_pause_state(
+            crate::container_removal::attach_container_removal(enriched),
+        );
+    }
     if let Some(state) = crate::cpu_penalty_monitor::read_state(record) {
         enriched.cpu_penalty = Some(state);
     }
@@ -780,7 +808,8 @@ pub fn list_executions_filtered(
     let all = store.get_all();
     // One docker inspect for every listed container (issue #243).
     let (records, current_times, process_ids) = with_docker_inspect_batch(&all, || {
-        let mut records: Vec<ExecutionRecord> = all.iter().map(enrich_detached_status).collect();
+        let mut records: Vec<ExecutionRecord> =
+            all.iter().map(|r| enrich_stored(store, r)).collect();
         store.queue_observations(&all, &records);
         if running_only {
             records.retain(|record| record.status == ExecutionStatus::Executing);
@@ -840,7 +869,7 @@ pub fn query_status(
     // Enrich detached execution status with live session check; its docker
     // probes are answered by one inspect (issue #243).
     let (enriched, process_ids) = with_docker_inspect_batch(std::slice::from_ref(&record), || {
-        let enriched = enrich_detached_status(&record);
+        let enriched = enrich_stored(store, &record);
         store.queue_observations(
             std::slice::from_ref(&record),
             std::slice::from_ref(&enriched),

@@ -519,6 +519,22 @@ fn run_with_isolation(
         ..Default::default()
     });
     apply_launch(&mut execution_record, launch);
+    let setup = if let Some(seconds) = wrapper_options.docker_setup_seconds {
+        match start_command::docker_setup::prepare(
+            execution_store.as_ref(),
+            &mut execution_record,
+            seconds,
+            launch.attempt_number,
+        ) {
+            Ok(prepared) => Some(prepared),
+            Err(e) => {
+                eprintln!("Cannot prepare Docker setup: {e}");
+                return 1;
+            }
+        }
+    } else {
+        None
+    };
     if let Some(ref store) = execution_store {
         start_command::launch_owner::mark_launch(&mut execution_record);
         match claim_launch(store, &execution_record, launch) {
@@ -603,6 +619,7 @@ fn run_with_isolation(
             execution_id: execution_store
                 .as_ref()
                 .map(|_| execution_record.uuid.clone()),
+            setup: setup.clone(),
             defer_completion_watcher: false,
             attempt_number: launch.attempt_number,
         };
@@ -620,6 +637,11 @@ fn run_with_isolation(
         }
     };
 
+    if let Some(setup) = setup {
+        if let Err(e) = setup.finish(result.success) {
+            eprintln!("Cannot save Docker setup result: {e}");
+        }
+    }
     // Get exit code
     let exit_code = result
         .exit_code
@@ -673,7 +695,14 @@ fn run_with_isolation(
                 use start_command::execution_control::CommandRunner;
                 let stop = start_command::execution_control::SystemCommandRunner.run(
                     &start_command::docker_command().to_string_lossy(),
-                    &["stop".into(), session_name.clone()],
+                    &[
+                        "stop".into(),
+                        if wrapper_options.docker_setup_seconds.is_some() {
+                            result.container_id.clone().unwrap_or_default()
+                        } else {
+                            session_name.clone()
+                        },
+                    ],
                 );
                 if stop.success {
                     execution_record.complete(-1);

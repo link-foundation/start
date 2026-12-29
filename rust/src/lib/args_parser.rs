@@ -72,6 +72,8 @@ pub fn generate_uuid() -> String {
 /// Wrapper options parsed from command line
 #[derive(Debug, Clone)]
 pub struct WrapperOptions {
+    pub docker_setup_seconds: Option<u64>,
+    pub setup_query: Option<(String, String)>,
     /// Isolation backend: screen, tmux, docker, ssh
     pub isolated: Option<String>,
     /// Run in attached mode
@@ -213,6 +215,8 @@ impl Default for WrapperOptions {
             mounts: Vec::new(),
             env: Vec::new(),
             docker_launch: Default::default(),
+            docker_setup_seconds: None,
+            setup_query: None,
             labels: Vec::new(),
             help: false,
             no_sanitize: false,
@@ -870,6 +874,23 @@ pub fn validate_options(options: &mut WrapperOptions) -> Result<(), String> {
     crate::snapshot_resume_options::validate(options)?;
     // Query/control option combinations (--status, --attach, --resume, ...)
     validate_query_options(options)?;
+    if options.docker_setup_seconds.is_some() {
+        if options.isolated.as_deref() != Some("docker")
+            || !options.detached
+            || crate::args_parser_queries::has_query_mode(options)
+            || options.on_kill_resume.is_some()
+            || options
+                .session_id
+                .as_deref()
+                .is_some_and(|id| id.contains(':'))
+            || options.always_cleanup_container
+            || options.auto_remove_docker_container
+            || options.keep_container_on_fail
+        {
+            return Err("--docker-setup requires a retained detached Docker launch without automatic resume".into());
+        }
+        options.keep_container = true;
+    }
     crate::launch_identity_options::validate(options)?;
     crate::formal_ai_cli::validate_options(options)?;
     crate::docker_resource_options::validate(options)?;

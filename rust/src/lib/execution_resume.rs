@@ -299,6 +299,7 @@ pub fn build_launch_options(record: &ExecutionRecord) -> IsolationOptions {
         // The relaunched session keeps writing to this record, so its watcher
         // is the one that must mark it terminal (issue #170.1).
         execution_id: Some(record.uuid.clone()),
+        setup: None,
         defer_completion_watcher: true,
         // START_ATTEMPT of the relaunched command (issue #230).
         attempt_number: crate::execution_attempt::next_attempt_number(record),

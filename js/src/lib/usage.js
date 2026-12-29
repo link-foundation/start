@@ -9,6 +9,11 @@ Options:
   --detached, -d        Run in detached mode (background)
   --session, -s <name>  Session name for isolation
   --session-id <uuid>   Session UUID for tracking (auto-generated if not provided)
+  --docker-setup <s>    Gate a detached Docker launch for setup (1–86400 seconds)
+  --setup-wait <uuid>   Wait for setup readiness, returning JSON
+  --setup-status <uuid> Read the current attempt and handle as JSON
+  --setup-release <handle>  Authorize the waiting command once
+  --setup-abort <handle>    Cancel preparation
   --session-name <uuid> Alias for --session-id
   --append-attempt      Run as the next attempt of the existing --session-id execution
   --continues <id>      Record that this execution continues an earlier one

@@ -101,6 +101,17 @@ pub fn resume_execution_with_resources<R: CommandRunner, H: ResumeHooks>(
         };
     };
 
+    if record.options.contains_key("dockerSetup") {
+        return ExecutionResumeResult {
+            success: false,
+            output: None,
+            error: Some(
+                "Docker setup is single-use. Launch with --append-attempt and a fresh session."
+                    .into(),
+            ),
+            exit_code: None,
+        };
+    }
     if crate::launch_owner::has_active_launch(&record) {
         return ExecutionResumeResult {
             success: false,

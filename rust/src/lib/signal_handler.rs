@@ -83,6 +83,11 @@ fn cleanup_execution_on_signal(signal: i32, exit_code: i32) {
     if let Ok(mut guard) = CURRENT_EXECUTION.lock() {
         if let Some((ref mut record, ref store)) = *guard {
             // Mark as completed with signal exit code
+            if crate::docker_setup::cancel(store, record) {
+                // Leave the pending reservation for the container's actual exit.
+                *guard = None;
+                return;
+            }
             record.complete(exit_code);
             if let Err(e) = store.save(record) {
                 // Log error to stderr (can't easily check config here)

@@ -10,6 +10,7 @@
  * a command to run.
  */
 
+import { setupQuery } from './docker-setup.js';
 import { queryStatus, listExecutions } from './status-formatter.js';
 import { ControlAction, controlExecution } from './execution-control.js';
 import { attachExecution } from './execution-attach.js';
@@ -176,6 +177,12 @@ function hasValue(value) {
  */
 function hasQueryMode(options) {
   return (
+    Boolean(
+      options.setupStatus ||
+      options.setupWait ||
+      options.setupRelease ||
+      options.setupAbort
+    ) ||
     hasValue(options.status) ||
     options.list === true ||
     hasValue(options.uploadLog) ||
@@ -202,6 +209,19 @@ async function dispatchQueryCommand(options, context = {}) {
   const store = context.store || null;
   const outputFormat = options.outputFormat;
 
+  if (
+    options.setupStatus ||
+    options.setupWait ||
+    options.setupRelease ||
+    options.setupAbort
+  ) {
+    try {
+      console.log(JSON.stringify(await setupQuery(store, options)));
+      return 0;
+    } catch (error) {
+      return reportResult({ success: false, error: error.message });
+    }
+  }
   if (hasValue(options.status)) {
     return handleStatusQuery(store, options.status, outputFormat);
   }

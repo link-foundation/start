@@ -1,0 +1,67 @@
+#!/bin/sh
+# A finite fake Docker daemon. Hold back run's stdout until the gate exits.
+set -eu
+root=$START_APP_FOLDER
+id=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+case $1 in
+  run)
+    while [ "$#" -gt 0 ]; do
+      case $1 in
+        --cidfile) cid=$2 ;;
+        --label)
+          case $2 in
+            start-command.uuid=*) uuid=${2#*=} ;;
+            start-command.session=*) session=${2#*=} ;;
+          esac ;;
+        --entrypoint) test "$2" = /bin/sh; shift 3; break ;;
+      esac
+      shift
+    done
+    test "$1" = -c
+    test "$3" = start-setup
+    test "$4" = /run/start-control
+    test "$5" = /run/start-events
+    gate=$2 seconds=$6
+    shift 6
+    dir=${cid%/*}
+    echo "$uuid" > "$root/uuid"
+    echo "$session" > "$root/session"
+    if [ -f "$root/early" ]; then
+      n=0
+      until [ -f "$dir/control/decision" ]; do
+        n=$((n+1))
+        [ "$n" -lt 100 ] || exit 1
+        sleep 0.1
+      done
+    fi
+    date -u +%Y-%m-%dT%H:%M:%S.%NZ > "$root/started"
+    echo "$id" > "$cid"
+    if [ -f "$root/fail" ]; then exit 1; fi
+    code=0
+    /bin/sh -c "$gate" start-setup "$dir/control" "$dir/events" "$seconds" "$@" || code=$?
+    echo "$code" > "$root/code"
+    if [ -f "$root/post" ]; then
+      n=0
+      until [ -f "$root/ack" ]; do
+        n=$((n+1))
+        [ "$n" -lt 100 ] || exit 1
+        sleep 0.1
+      done
+    fi
+    echo "$id"
+    ;;
+  inspect)
+    test -f "$root/uuid" || exit 1
+    case "$*" in
+      *start-command.uuid*)
+        test ! -f "$root/replaced" || id=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+        running=true status=running code=0
+        if [ -s "$root/code" ]; then running=false status=exited code=$(cat "$root/code"); fi
+        session=$(cat "$root/session")
+        printf '["%s","/%s","%s","%s",{"Running":%s,"Paused":false,"Status":"%s","ExitCode":%s,"StartedAt":"%s","FinishedAt":"%s"}]\n' "$id" "$session" "$(cat "$root/uuid")" "$session" "$running" "$status" "$code" "$(cat "$root/started")" "$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)" ;;
+      *) exit 1 ;;
+    esac ;;
+  wait) cat "$root/code" ;;
+  info|image|version|--version) exit 0 ;;
+  *) exit 1 ;;
+esac

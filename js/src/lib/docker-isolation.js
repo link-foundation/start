@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { setupArgs, setupContainerId, runSetupClient } from './docker-setup.js';
 import { buildRecoverySelectorArgs } from './execution-recovery.js';
 import { generateSessionName } from './args-parser.js';
 import { captureIsolationClient } from './command-stream.js';
@@ -181,9 +182,17 @@ async function runInDocker(command, options = {}) {
         recoveryArgs,
         commandHandoffPath(containerName)
       );
-      dockerArgs.push(options.image, ...cmdArgs);
+      const setup = options.setup
+        ? setupArgs(options.setup)
+        : { flags: [], prefix: [] };
+      dockerArgs.push(
+        ...setup.flags,
+        options.image,
+        ...setup.prefix,
+        ...cmdArgs
+      );
 
-      if (DEBUG) {
+      if (DEBUG && !options.setup) {
         console.log(`[DEBUG] Running: docker ${dockerArgs.join(' ')}`);
         console.log(`[DEBUG] shell: ${shellToUse}`);
         console.log(`[DEBUG] keepAlive: ${options.keepAlive || false}`);
@@ -193,16 +202,23 @@ async function runInDocker(command, options = {}) {
         console.log(`[DEBUG] docker cleanup policy: ${cleanupPolicy}`);
       }
 
-      const dockerResult = await captureIsolationClient('docker', dockerArgs, {
-        env: dockerEnv,
-        useCommandStream: options.useCommandStream,
-      });
+      const dockerResult = options.setup
+        ? await runSetupClient(dockerArgs, dockerEnv)
+        : await captureIsolationClient('docker', dockerArgs, {
+            env: dockerEnv,
+            useCommandStream: options.useCommandStream,
+          });
 
       launchEnvironment.cleanup();
       if (dockerResult.error) {
         throw dockerResult.error;
       }
       if (dockerResult.status !== 0) {
+        if (options.setup) {
+          throw new Error(
+            `Docker setup launch failed (exit ${dockerResult.status})`
+          );
+        }
         const dockerError =
           dockerResult.stderr.trim() ||
           dockerResult.stdout.trim() ||
@@ -216,17 +232,20 @@ async function runInDocker(command, options = {}) {
         throw new Error(dockerError);
       }
 
-      const containerId = dockerResult.stdout.trim();
+      const containerId = options.setup
+        ? setupContainerId(options.setup)
+        : dockerResult.stdout.trim();
+      const target = options.setup ? containerId : containerName;
 
       if (needsNetworkSetup) {
         try {
-          await connectAdditionalDockerNetworks(containerName, options);
-          await runDockerCommand(['start', containerName], {
+          await connectAdditionalDockerNetworks(target, options);
+          await runDockerCommand(['start', target], {
             useCommandStream: options.useCommandStream,
           });
         } catch (error) {
           if (!containerExistedBeforeLaunch) {
-            removeDockerContainer(containerName, options.logPath);
+            removeDockerContainer(target, options.logPath);
           }
           throw error;
         }
@@ -234,7 +253,7 @@ async function runInDocker(command, options = {}) {
 
       if (!options.deferCompletionWatcher) {
         startDetachedDockerCompletionWatcher(
-          containerName,
+          target,
           cleanupPolicy,
           options.logPath,
           options.executionId || null,
@@ -247,7 +266,9 @@ async function runInDocker(command, options = {}) {
         );
       }
 
-      let message = `Command started in detached docker container: ${containerName}`;
+      let message = options.setup
+        ? `Detached Docker setup launched: ${containerName}`
+        : `Command started in detached docker container: ${containerName}`;
       message += `\nContainer ID: ${containerId.substring(0, 12)}`;
       if (options.keepAlive) {
         message += `\nContainer will stay alive after command completes.`;

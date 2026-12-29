@@ -354,3 +354,18 @@ daemon restart, otherwise the cause stays unknown.
 
 See the [full guide](../README.md#docker-launch-limits-recovery-limits-and-cpu-penalty)
 and [requirements and verification](case-studies/issue-195/README.md).
+
+## Detached Docker setup
+
+The first releases targeted for this interface are **start-command 1.2.0** (Bun) and **Rust 1.3.0**. Earlier releases lack the setup queries. Check for `--docker-setup` in `start --help` before switching a caller. Without it, detached launches continue to run immediately.
+
+Use [the caller example](../examples/docker-setup.sh) with a local Docker daemon and a trusted Linux image. The option overrides the image entrypoint and needs `/bin/sh`, `/proc/uptime`, `date`, `mkdir` and fractional `sleep`. The daemon must be able to bind mount the execution store at its host path. Keep the store private on a filesystem supporting hard links. Use the same store and Docker context for every query. The gate reserves `/run/start-control` and `/run/start-events`. A privileged workload or anyone with write access to the store can alter evidence.
+
+1. Pick a unique UUID and launch `start --isolated docker --detached --docker-setup 90 --session-id UUID --session NAME --image alpine:3.23 --shell sh -- your-command` in the background. Save the UUID before launch. The setup budget is 1–86400 whole seconds from entrypoint readiness.
+2. Run `start --setup-wait UUID` independently. It returns a JSON snapshot when ready or when a decision or failure intervenes. The client polls for up to 60 seconds per invocation. A client wait timeout leaves the gate unchanged. Only prepare when `stage` is `ready-for-setup` and `verified` is true. Check the attempt and use the full `containerId` for all preparation. Keep file projection, resource checks and any secrets in the caller. Avoid putting credentials in command arguments or logs.
+3. Pass the opaque `handle` from that snapshot to `start --setup-release HANDLE` or `start --setup-abort HANDLE`. An earlier launching handle permits cancellation before creation. The first decision wins. Repeating it is safe. Conflicts, wrong attempts and replaced identities fail. After release use normal execution controls to stop the workload.
+4. Reconnect with `start --setup-status UUID` after a lost reply. A `decision` of `release` can precede `commandStarted`. The started receipt marks entry into the workload shell immediately before exec. It cannot guarantee successful exec or application progress. A missing or replaced container has `verified: false`. Never rerun a command just because the acknowledgement is missing.
+
+`timingsMs` gives monotonic milliseconds relative to readiness, including the release observation and workload handoff when reached. `launcherElapsedMs` measures host preparation through Docker's response and remains null while pending. `setupDeadlineUnixMs` is a whole-second wall clock estimate. The container enforces the deadline on its monotonic clock even if every client disappears. A disconnected caller can return before expiry. Cancellation, abort and expiry prevent an unreleased command from starting. The gate exits 125 on abort or expiry. Inspect `setupError` and `launcherError` independently. A user command returning 124 has `commandStarted: true` and `workloadExitCode: 124` once Docker confirms exit.
+
+Setup retains the container for inspection. Use `--status` or `--list` to reconcile an abandoned reservation after exit. Remove the container by ID after collecting evidence. Automatic removal and automatic recovery are incompatible with setup. The gate is single-use, including after a container restart. For a new attempt use `--append-attempt` with the same execution UUID, a fresh session name and a new setup budget.

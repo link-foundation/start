@@ -219,6 +219,18 @@ pub fn dispatch_query_command(
     store: Option<&ExecutionStore>,
     command: &str,
 ) -> Option<i32> {
+    if let Some((mode, arg)) = &options.setup_query {
+        return Some(match crate::docker_setup::query(store, mode, arg) {
+            Ok(state) => {
+                println!("{state}");
+                0
+            }
+            Err(e) => {
+                eprintln!("Error: {e}");
+                1
+            }
+        });
+    }
     let output_format = options.output_format.as_deref();
 
     if let Some(ref identifier) = options.status {

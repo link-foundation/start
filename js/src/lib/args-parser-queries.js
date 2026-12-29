@@ -57,6 +57,11 @@ function createQueryOptionDefaults() {
  * option they populate.
  */
 const IDENTIFIER_OPTIONS = {
+  '--setup-status': 'setupStatus',
+  '--setup-wait': 'setupWait',
+  '--setup-release': 'setupRelease',
+  '--setup-abort': 'setupAbort',
+  '--docker-setup': 'dockerSetupSeconds',
   '--status': 'status',
   '--upload-log': 'uploadLog',
   '--stop': 'stop',
@@ -266,6 +271,11 @@ function parseQueryOption(args, index, options) {
  */
 function activeQueryModes(options) {
   const modes = [];
+  for (const [name, key] of Object.entries(IDENTIFIER_OPTIONS)) {
+    if (name.startsWith('--setup-') && hasValue(options[key])) {
+      modes.push(name);
+    }
+  }
   if (hasValue(options.status)) {
     modes.push('--status');
   }
@@ -342,6 +352,29 @@ function validateQueryOptions(options) {
 
   const modes = activeQueryModes(options);
 
+  if (options.dockerSetupSeconds !== undefined) {
+    if (
+      !/^[1-9]\d*$/.test(options.dockerSetupSeconds) ||
+      Number(options.dockerSetupSeconds) > 86400
+    ) {
+      throw new Error('--docker-setup requires 1 to 86400 seconds');
+    }
+    if (
+      options.isolated !== 'docker' ||
+      !options.detached ||
+      modes.length ||
+      options.onKillResume ||
+      options.sessionId?.includes(':') ||
+      options.alwaysCleanupContainer ||
+      options.autoRemoveDockerContainer ||
+      options.keepContainerOnFail
+    ) {
+      throw new Error(
+        '--docker-setup requires a retained detached Docker launch without automatic resume'
+      );
+    }
+    options.keepContainer = true;
+  }
   if (modes.length > 1) {
     throw new Error(
       'Cannot combine --status, --list, --upload-log, --stop, --terminate, --pause, --unpause, --attach, --resume, --resume-all, --cleanup, --alias, or --rename in the same invocation'
