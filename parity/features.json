@@ -457,6 +457,7 @@
         "implementation": [
           "js/src/lib/isolation.js",
           "js/src/lib/docker-isolation.js",
+          "js/src/lib/docker-setup.js",
           "js/src/lib/command-builder.js",
           "js/src/lib/screen-isolation.js",
           "js/src/lib/shell-utils.js",
@@ -468,13 +469,15 @@
           "js/test/shared-golden.js",
           "js/test/regression-236.js",
           "js/test/echo-integration.js",
-          "js/test/regression-281.js"
+          "js/test/regression-281.js",
+          "js/test/regression-308.js"
         ]
       },
       "rust": {
         "implementation": [
           "rust/src/lib/isolation.rs",
           "rust/src/lib/isolation_docker.rs",
+          "rust/src/lib/docker_setup.rs",
           "rust/src/lib/isolation_cases.rs",
           "rust/src/lib/isolation_screen.rs",
           "rust/src/lib/isolation_shell.rs",
@@ -485,7 +488,8 @@
           "rust/tests/isolation_unit.rs",
           "rust/tests/shared_golden.rs",
           "rust/tests/regression_236.rs",
-          "rust/tests/regression_281.rs"
+          "rust/tests/regression_281.rs",
+          "rust/tests/regression_308.rs"
         ]
       },
       "manualRust": [
@@ -517,6 +521,15 @@
             "https://github.com/link-foundation/meta-language/issues/209",
             "https://github.com/link-foundation/meta-language/issues/211",
             "https://github.com/link-foundation/meta-language/issues/212"
+          ]
+        },
+        {
+          "path": "rust/src/lib/docker_setup.rs",
+          "reason": "Native filesystem adapter for atomic hard links and directory events. The JavaScript setup protocol also needs async polling and dynamic JSON records.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222",
+            "https://github.com/link-foundation/meta-language/issues/223",
+            "https://github.com/link-foundation/meta-language/issues/206"
           ]
         },
         {
@@ -646,6 +659,12 @@
           "source": "js/src/lib/interactive-terminal.js",
           "line": 38,
           "issue": "https://github.com/link-foundation/meta-language/issues/207"
+        },
+        {
+          "construct": "ES module imports of native Bun and node: adapters",
+          "source": "js/src/lib/docker-setup.js",
+          "line": 3,
+          "issue": "https://github.com/link-foundation/meta-language/issues/222"
         }
       ],
       "golden": {

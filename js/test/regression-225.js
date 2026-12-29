@@ -638,6 +638,16 @@ it('an observation queued before a concurrent claim cannot finish the new reserv
     queueObservations(store, [prior], [seen]);
     store.save(keptContainerRecord());
     expect(store.get(record.uuid).options.launchPending).toBe(true);
+    record.options.launchOwner.pid = prior.options.launchOwner.pid;
+    record.attempt = {
+      number: 2,
+      startedAt: '2026-10-19T00:00:12Z',
+      logOffset: 0,
+    };
+    store.save(record);
+    queueObservations(store, [prior], [seen]);
+    store.save(keptContainerRecord());
+    expect(store.get(record.uuid).options.launchPending).toBe(true);
   });
 });
 

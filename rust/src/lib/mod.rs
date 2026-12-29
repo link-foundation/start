@@ -60,6 +60,7 @@ pub mod docker_post_mortem;
 pub mod docker_recovery_options;
 pub mod docker_resource_limits;
 pub mod docker_resource_options;
+pub mod docker_setup;
 pub mod docker_snapshot_resume;
 pub mod docker_snapshot_safety;
 pub mod docker_stop_timeout;

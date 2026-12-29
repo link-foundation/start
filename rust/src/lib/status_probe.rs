@@ -203,6 +203,17 @@ pub(crate) fn read_docker_state(record: &ExecutionRecord) -> Option<DockerState>
     if pending_docker(record) {
         return abandoned_exit(record);
     }
+    if record.options.contains_key("dockerSetup") {
+        let (id, state) = inspect_owned_docker(record)?;
+        return Some(DockerState {
+            container_id: Some(id),
+            running: state["Running"].as_bool()?,
+            exit_code: state["ExitCode"].as_i64()?.try_into().ok(),
+            oom_killed: state["OOMKilled"].as_bool(),
+            started_at: normalize_docker_timestamp(state["StartedAt"].as_str()),
+            finished_at: normalize_docker_timestamp(state["FinishedAt"].as_str()),
+        });
+    }
     let state = inspect_docker_state(session_name)?;
     if let Some(attempt) = &record.attempt {
         let older = state

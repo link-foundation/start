@@ -41,6 +41,7 @@ pub struct IsolationResult {
 /// Options for isolation
 #[derive(Debug, Clone)]
 pub struct IsolationOptions {
+    pub setup: Option<crate::docker_setup::Setup>,
     /// Session name
     pub session: Option<String>,
     /// Docker image
@@ -146,6 +147,7 @@ impl Default for IsolationOptions {
             keep_container_on_fail: false,
             execution_id: None,
             defer_completion_watcher: false,
+            setup: None,
             attempt_number: 1,
             shell: "auto".to_string(),
             log_path: None,

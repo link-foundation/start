@@ -162,6 +162,9 @@ function readDockerState(record, probe = null) {
   if (opts.launchPending && isDetachedDockerRecord(record)) {
     return abandonedExit(record);
   }
+  if (opts.dockerSetup) {
+    return inspectOwnedDocker(record);
+  }
   const state = inspectDockerState(opts.sessionName, probe);
   if (
     record.attempt &&

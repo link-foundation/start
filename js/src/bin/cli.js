@@ -1,6 +1,11 @@
 #!/usr/bin/env bun
 
 import process from 'node:process';
+import {
+  prepareSetup,
+  finishSetupLaunch,
+  cancelSetup,
+} from '../lib/docker-setup.js';
 import os from 'node:os';
 import path from 'node:path';
 import { processCommand } from '../lib/substitution.js';
@@ -121,18 +126,13 @@ function getExecutionStore() {
   return executionStore;
 }
 
-/**
- * Cleanup handler for signals and process exit
- * Marks the current execution as completed with an appropriate exit code
- * @param {string} signal - The signal that triggered the cleanup (e.g., 'SIGINT', 'SIGTERM')
- * @param {number} exitCode - The exit code to use
- */
 function cleanupExecution(signal, exitCode) {
   if (currentExecutionRecord && executionStore) {
     // Signal-based exit codes:
     // SIGINT (Ctrl+C): 130 (128 + 2)
     // SIGTERM: 143 (128 + 15)
     // SIGHUP: 129 (128 + 1)
+    cancelSetup(executionStore, currentExecutionRecord);
     currentExecutionRecord.complete(exitCode);
     try {
       executionStore.save(currentExecutionRecord);
@@ -323,13 +323,6 @@ async function finishCommand(exitCode) {
   }
 })();
 
-/**
- * Run command in isolation mode
- * @param {object} options - Wrapper options
- * @param {string} cmd - Command to execute
- * @param {boolean} useCommandStream - Whether to use command-stream for isolation
- * @param {string} sessionId - Session UUID for tracking
- */
 async function runWithIsolation(
   options,
   cmd,
@@ -461,6 +454,15 @@ async function runWithIsolation(
     launchIdentity.applyLaunch(executionRecord, launch);
   }
 
+  if (options.dockerSetupSeconds) {
+    options.setup = prepareSetup(
+      store,
+      executionRecord,
+      Number(options.dockerSetupSeconds),
+      launch.attemptNumber
+    );
+  }
+
   // Print start block with session ID and isolation info
   // For docker isolation, defer command printing to allow virtual commands (like docker pull) to be shown first
   const deferCommand = environment === 'docker';
@@ -572,7 +574,7 @@ async function runWithIsolation(
     result = { success: false, message: 'No isolation configuration provided' };
   }
 
-  // Get exit code
+  finishSetupLaunch(options.setup, result.success);
   const exitCode =
     result.exitCode !== undefined ? result.exitCode : result.success ? 0 : 1;
   const endTime = getTimestamp();
@@ -676,10 +678,8 @@ async function runWithIsolation(
  * @param {string} sessionId - Session UUID for tracking
  */
 async function runDirect(cmd, sessionId) {
-  // Get the command name (first word of the actual command to execute)
   const commandName = getCommandName(cmd);
 
-  // Determine the shell based on the platform
   const isWindows = process.platform === 'win32';
   const shell = isWindows ? 'powershell.exe' : process.env.SHELL || '/bin/sh';
   const shellArgs = isWindows ? ['-Command', cmd] : ['-c', cmd];
@@ -691,7 +691,6 @@ async function runDirect(cmd, sessionId) {
   const startTime = getTimestamp();
   const startTimeMs = Date.now();
 
-  // Get runtime information
   const runtime = typeof Bun !== 'undefined' ? 'Bun' : 'Node.js';
   const runtimeVersion =
     typeof Bun !== 'undefined' ? Bun.version : process.version;
@@ -719,7 +718,6 @@ async function runDirect(cmd, sessionId) {
     currentExecutionRecord = executionRecord;
   }
 
-  // Log header
   logContent += `=== Start Command Log ===\n`;
   logContent += `Timestamp: ${startTime}\n`;
   logContent += `Session ID: ${sessionId}\n`;
@@ -834,10 +832,8 @@ async function runDirectWithCommandStream(
 
   const { $, raw } = await getCommandStream();
 
-  // Get the command name (first word of the actual command to execute)
   const commandName = getCommandName(cmd);
 
-  // Determine the shell based on the platform
   const isWindows = process.platform === 'win32';
   const shell = isWindows ? 'powershell.exe' : process.env.SHELL || '/bin/sh';
 
@@ -848,7 +844,6 @@ async function runDirectWithCommandStream(
   const startTime = getTimestamp();
   const startTimeMs = Date.now();
 
-  // Get runtime information
   const runtime = typeof Bun !== 'undefined' ? 'Bun' : 'Node.js';
   const runtimeVersion =
     typeof Bun !== 'undefined' ? Bun.version : process.version;
@@ -877,7 +872,6 @@ async function runDirectWithCommandStream(
     currentExecutionRecord = executionRecord;
   }
 
-  // Log header
   logContent += `=== Start Command Log ===\n`;
   logContent += `Timestamp: ${startTime}\n`;
   logContent += `Session ID: ${sessionId}\n`;

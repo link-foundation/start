@@ -42,7 +42,10 @@ function failLaunchedPersistence(store, record, runner, error) {
   try {
     stopped =
       record.options.isolated === 'docker'
-        ? runner(getDockerCommand(), ['stop', name])
+        ? runner(getDockerCommand(), [
+            'stop',
+            record.options.dockerSetup ? record.options.containerId : name,
+          ])
         : null;
   } catch {
     stopped = null;

@@ -110,7 +110,14 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
         let runtime_args = build_docker_runtime_args(&launch_options);
         args.extend(runtime_args.iter().map(String::as_str));
 
+        let (flags, prefix) = options
+            .setup
+            .as_ref()
+            .map(crate::docker_setup::Setup::args)
+            .unwrap_or_default();
+        args.extend(flags.iter().map(String::as_str));
         args.push(&image);
+        args.extend(prefix.iter().map(String::as_str));
         let main_args =
             isolation_shell::docker_shell_args(&effective_command, &shell_to_use, false);
         // A recovery command is selected by a marker that `docker cp` drops
@@ -134,7 +141,7 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
         );
         args.extend(cmd_args.iter().map(String::as_str));
 
-        if is_debug() {
+        if is_debug() && options.setup.is_none() {
             eprintln!("[DEBUG] Running: docker {:?}", args);
             eprintln!("[DEBUG] shell: {}", shell_to_use);
         }
@@ -148,13 +155,28 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
         drop(env_file);
         match output {
             Ok(output) if output.code == 0 => {
-                let container_id = output.stdout.trim().to_owned();
+                let container_id = if let Some(setup) = &options.setup {
+                    let Some(id) = setup.container_id() else {
+                        return IsolationResult {
+                            message: "Docker did not publish a container ID".into(),
+                            ..Default::default()
+                        };
+                    };
+                    id
+                } else {
+                    output.stdout.trim().to_owned()
+                };
+                let target = if options.setup.is_some() {
+                    &container_id
+                } else {
+                    &container_name
+                };
 
                 if needs_network_setup {
-                    let setup_result = connect_and_start(&container_name, options);
+                    let setup_result = connect_and_start(target, options);
                     if let Err(error) = setup_result {
                         if !container_existed_before_launch {
-                            remove_docker_container(&container_name, options.log_path.as_ref());
+                            remove_docker_container(target, options.log_path.as_ref());
                         }
                         return IsolationResult {
                             success: false,
@@ -167,7 +189,7 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
 
                 if !options.defer_completion_watcher {
                     let _ = start_detached_docker_completion_watcher_with(
-                        &container_name,
+                        target,
                         cleanup_policy,
                         options.log_path.as_ref(),
                         options.execution_id.as_deref(),
@@ -183,10 +205,11 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
                 if options.execution_id.is_none() {
                     crate::cpu_penalty_monitor::spawn_standalone(&container_name, options);
                 }
-                let mut message = format!(
-                    "Command started in detached docker container: {}",
-                    container_name
-                );
+                let mut message = if options.setup.is_some() {
+                    format!("Detached Docker setup launched: {container_name}")
+                } else {
+                    format!("Command started in detached docker container: {container_name}")
+                };
                 message.push_str(&format!(
                     "\nContainer ID: {}",
                     &container_id[..12.min(container_id.len())]
@@ -220,8 +243,13 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
                 }
             }
             Ok(output) => {
-                let stderr = output.stderr;
-                if !container_existed_before_launch
+                let stderr = if options.setup.is_some() {
+                    "Docker setup launch failed".to_string()
+                } else {
+                    output.stderr.to_string()
+                };
+                if options.setup.is_none()
+                    && !container_existed_before_launch
                     && crate::docker_cleanup::read_docker_container_status(&container_name)
                         .as_deref()
                         == Some("created")

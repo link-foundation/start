@@ -117,6 +117,10 @@
       }
     ]
   },
+  "docker-setup": {
+    "args": ["--isolated", "docker", "--detached", "--docker-setup"],
+    "ready": "ready-for-setup"
+  },
   "reservation-inspect": [
     "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "/status-removal-demo",

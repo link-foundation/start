@@ -160,6 +160,34 @@ pub fn parse_query_option(
 ) -> Result<usize, String> {
     let arg = &args[index];
 
+    let (flag, inline) = arg
+        .split_once('=')
+        .map_or((arg.as_str(), None), |(k, v)| (k, Some(v)));
+    if matches!(
+        flag,
+        "--docker-setup" | "--setup-wait" | "--setup-status" | "--setup-release" | "--setup-abort"
+    ) {
+        let value = inline
+            .or_else(|| args.get(index + 1).map(String::as_str))
+            .filter(|s| !s.is_empty() && !s.starts_with('-'))
+            .ok_or_else(|| format!("Option {flag} requires a value"))?;
+        if flag == "--docker-setup" {
+            options.docker_setup_seconds = Some(
+                value
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| (1..=86400).contains(n) && n.to_string() == value)
+                    .ok_or("--docker-setup requires 1 to 86400 seconds")?,
+            );
+        } else if options
+            .setup_query
+            .replace((flag.to_owned(), value.to_owned()))
+            .is_some()
+        {
+            return Err("Cannot combine Docker setup queries".into());
+        }
+        return Ok(if inline.is_some() { 1 } else { 2 });
+    }
     let cleanup_consumed = parse_cleanup_option(args, index, options)?;
     if cleanup_consumed > 0 {
         return Ok(cleanup_consumed);
@@ -226,6 +254,9 @@ pub fn parse_query_option(
 /// List the query/control modes selected by these options.
 pub fn active_query_modes(options: &WrapperOptions) -> Vec<&'static str> {
     let mut modes = Vec::new();
+    if options.setup_query.is_some() {
+        modes.push("Docker setup");
+    }
     if options.status.is_some() {
         modes.push("--status");
     }

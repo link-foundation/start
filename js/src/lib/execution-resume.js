@@ -486,6 +486,13 @@ async function resumeExecution(store, identifier, deps = {}) {
     };
   }
 
+  if (record.options?.dockerSetup) {
+    return {
+      success: false,
+      error:
+        'Docker setup is single-use. Launch with --append-attempt and a fresh session.',
+    };
+  }
   if (hasActiveLaunch(record)) {
     return {
       success: false,
