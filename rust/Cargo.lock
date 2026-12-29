@@ -496,19 +496,9 @@ dependencies = [
 
 [[package]]
 name = "links-notation"
-version = "0.33.0"
+version = "0.36.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "50b588962f481c94edf96029bc84f995d42acc50b928f21157c76395f07e3eb5"
-dependencies = [
- "links-notation-macro",
- "nom",
-]
-
-[[package]]
-name = "links-notation"
-version = "0.35.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7e07d9a091459c57e110e6b7f888ea9e0ad6361ab43ec798528b84c7725cc3f"
+checksum = "230ebf4334e9f7541982fe93c2877657112e20db6e5844b7761f00ecf6a93b34"
 dependencies = [
  "links-notation-macro",
  "nom",
@@ -527,12 +517,12 @@ dependencies = [
 
 [[package]]
 name = "lino-objects-codec"
-version = "1.1.4"
+version = "1.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9082cb9c07199b2beb771c75d696bf4842fa2e0964fa99f9064917899ff2d12b"
+checksum = "70513ac63aa77de8306f8e911e608ab51bd23f16445b2665c8faba41d84ecab1"
 dependencies = [
  "base64",
- "links-notation 0.33.0",
+ "links-notation",
 ]
 
 [[package]]
@@ -1032,7 +1022,7 @@ dependencies = [
  "command-stream",
  "dirs",
  "libc",
- "links-notation 0.35.1",
+ "links-notation",
  "lino-objects-codec",
  "regex",
  "sad-chrono",

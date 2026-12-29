@@ -28,8 +28,8 @@ regex = "1.13.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 uuid = { version = "1.30.0", features = ["v4"] }
-links-notation = "0.35.1"
-lino-objects-codec = "1.1.4"
+links-notation = "0.36.0"
+lino-objects-codec = "1.1.7"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
 tokio = { version = "1.55.1", features = ["fs", "io-std", "io-util", "macros", "net", "rt"] }

@@ -163,7 +163,7 @@ jobs:
       - uses: ./.github/actions/setup-bun # zizmor: ignore[self-repository] -- Same checkout until rhysd/actionlint#711.
 
       - name: Run secretlint
-        run: bunx --bun secretlint@15.4.0 --secretlintignore .gitignore "**/*"
+        run: bunx --bun secretlint@15.5.0 --secretlintignore .gitignore "**/*"
 
   # === PIPELINE STATUS ===
   pipeline-status:
