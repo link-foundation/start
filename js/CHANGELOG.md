@@ -1,5 +1,11 @@
 # start-command
 
+## 1.2.1
+
+### Patch Changes
+
+- 0520221: Update command-stream to 4.1.0 and verify detached Docker setup through completion during testing.
+
 ## 1.2.0
 
 ### Minor Changes
