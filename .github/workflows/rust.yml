@@ -351,6 +351,11 @@ jobs:
           RUST_BACKTRACE: ${{ runner.debug == '1' && '1' || '0' }}
         run: cargo test --locked --all-features --verbose
 
+      - name: Exercise Screen, tmux and Docker echo output (Linux)
+        if: runner.os == 'Linux'
+        working-directory: rust
+        run: cargo test --locked --all-features --test echo_integration -- --ignored --test-threads=1
+
       - name: Test the links database with clink
         if: runner.os == 'Linux'
         working-directory: rust

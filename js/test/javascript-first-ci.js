@@ -62,6 +62,16 @@ describe('JavaScript first CI gate', () => {
     }
   });
 
+  it('runs the isolated Rust echo tests on the provisioned Linux runner', () => {
+    const steps = workflows()['rust.yml'].jobs.test.steps;
+    const echo = steps.find((step) =>
+      step.run?.includes('--test echo_integration')
+    );
+    assert.equal(echo.if, "runner.os == 'Linux'");
+    assert.match(echo.run, /-- --ignored\b/);
+    assert.equal(echo['continue-on-error'], undefined);
+  });
+
   it('uses the push comparison base for both feature checks', () => {
     const files = workflows();
     for (const [name, job] of [
