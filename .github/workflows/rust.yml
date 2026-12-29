@@ -87,8 +87,11 @@ jobs:
     name: Detect Changes
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    if: github.event_name != 'workflow_dispatch'
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      compare-base: ${{ steps.changes.outputs.compare-base }}
       rs-changed: ${{ steps.changes.outputs.rs-changed }}
       toml-changed: ${{ steps.changes.outputs.toml-changed }}
       mjs-changed: ${{ steps.changes.outputs.mjs-changed }}
@@ -107,6 +110,7 @@ jobs:
       - name: Detect changes
         id: changes
         env:
+          ACTIONS_READ_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -436,7 +440,7 @@ jobs:
 
       - name: Verify per-feature evidence
         env:
-          PARITY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PARITY_BASE_SHA: ${{ needs.detect-changes.outputs.compare-base }}
         run: bun scripts/check-feature-parity.mjs
 
       - name: Check Rust/JS test count parity (secondary signal)
@@ -519,8 +523,8 @@ jobs:
             2>&1 | tee coverage/tarpaulin.log
 
       - name: Enforce coverage threshold
-        # Runs even when tests failed above, so the log is still explained.
-        if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
+        # Default success() protects against partial reports after failed tests.
+        # The upload below still preserves evidence on failure.
         working-directory: rust
         run: bun ../scripts/check-rust-coverage.mjs coverage/tarpaulin.log --threshold 80
 

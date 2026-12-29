@@ -40,6 +40,52 @@ function workflows() {
 }
 
 describe('JavaScript first CI gate', () => {
+  it('checks thresholds only after successful measurement and keeps failure evidence', () => {
+    const files = workflows();
+    for (const name of ['js.yml', 'rust.yml']) {
+      const steps = files[name].jobs.coverage.steps;
+      const measurement = steps.find((step) => step.id === 'coverage');
+      assert.match(measurement.run, /set -o pipefail/);
+      assert.equal(measurement['continue-on-error'], undefined);
+      const threshold = steps.find(
+        (step) => step.name === 'Enforce coverage threshold'
+      );
+      assert.equal(threshold.if, undefined); // Actions defaults to success().
+      const upload = steps.find((step) =>
+        step.uses?.startsWith('actions/upload-artifact@')
+      );
+      assert.match(
+        upload.if,
+        /!cancelled\(\) && steps.coverage.outcome != 'skipped'/
+      );
+      assert.equal(upload.with['if-no-files-found'], 'error');
+    }
+  });
+
+  it('uses the push comparison base for both feature checks', () => {
+    const files = workflows();
+    for (const [name, job] of [
+      ['js.yml', 'parity'],
+      ['rust.yml', 'test-parity'],
+    ]) {
+      const jobs = files[name].jobs;
+      const detect = jobs['detect-changes'];
+      assert.equal(detect.permissions.actions, 'read');
+      assert.match(
+        detect.outputs['compare-base'],
+        /steps.changes.outputs.compare-base/
+      );
+      assert.ok(jobs[job].needs.includes('detect-changes'));
+      const step = jobs[job].steps.find(
+        (item) => item.run === 'bun scripts/check-feature-parity.mjs'
+      );
+      assert.match(
+        step.env.PARITY_BASE_SHA,
+        /needs.detect-changes.outputs.compare-base/
+      );
+    }
+  });
+
   it('validates every current workflow using parsed YAML', () => {
     assert.deepEqual(checkJavaScriptFirst(workflows()), []);
   });

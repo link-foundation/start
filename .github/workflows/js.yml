@@ -93,8 +93,11 @@ jobs:
     name: Detect Changes
     runs-on: ubuntu-26.04
     timeout-minutes: 5
-    if: github.event_name != 'workflow_dispatch'
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      compare-base: ${{ steps.changes.outputs.compare-base }}
       js-changed: ${{ steps.changes.outputs.js-changed }}
       mjs-changed: ${{ steps.changes.outputs.mjs-changed }}
       package-changed: ${{ steps.changes.outputs.package-changed }}
@@ -113,6 +116,7 @@ jobs:
       - name: Detect changes
         id: changes
         env:
+          ACTIONS_READ_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
           GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
@@ -541,8 +545,8 @@ jobs:
           bun ../scripts/measure-js-coverage.mjs coverage/lcov.info 2>&1 | tee coverage.txt
 
       - name: Enforce coverage threshold
-        # Runs even when tests failed above, so the report is still evaluated.
-        if: ${{ !cancelled() && steps.coverage.outcome != 'skipped' }}
+        # Default success() protects against partial reports after failed tests.
+        # The upload below still preserves evidence on failure.
         working-directory: js
         run: bun ../scripts/check-js-coverage.mjs coverage/lcov.info --threshold 80
 
@@ -883,6 +887,7 @@ jobs:
   # A pull request verifies shared behavior and translation before Rust starts.
   parity:
     name: Behavioral Parity and Translation
+    needs: [detect-changes]
     runs-on: ubuntu-26.04
     timeout-minutes: 15
     concurrency:
@@ -898,7 +903,7 @@ jobs:
         run: bun scripts/check-javascript-first.mjs
       - name: Verify per-feature evidence and changes in both languages
         env:
-          PARITY_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PARITY_BASE_SHA: ${{ needs.detect-changes.outputs.compare-base }}
         run: bun scripts/check-feature-parity.mjs
       - name: Prepare pinned meta-language translation tooling
         run: bun scripts/setup-translation.mjs
