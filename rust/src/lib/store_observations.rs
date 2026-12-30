@@ -49,7 +49,7 @@ fn pending(r: &ExecutionRecord) -> bool {
     r.options.get("launchPending") == Some(&Value::Bool(true))
 }
 fn exit(r: &ExecutionRecord) -> Value {
-    json!({"exitCode":r.exit_code,"endTime":r.end_time,"endTimeSource":r.end_time_source,"observedAt":r.observed_at,"containerId":r.options.get("containerId")})
+    json!({"exitCode":r.exit_code,"endTime":r.end_time,"endTimeSource":r.end_time_source,"observedAt":r.observed_at,"containerId":r.options.get("containerId"),"containerStartedAt":r.container_started_at})
 }
 // The writer repeats this comparison under executions.lock on overlay.
 fn reservation(r: &ExecutionRecord) -> Value {
@@ -99,6 +99,9 @@ fn apply(r: &mut ExecutionRecord, change: &Value) {
         r.end_time_source = text(&e["endTimeSource"]);
         r.observed_at = text(&e["observedAt"]);
         r.options.insert("launchPending".into(), json!(false));
+        if let Some(started) = text(&e["containerStartedAt"]) {
+            r.container_started_at = Some(started);
+        }
         if e["containerId"].is_string() {
             r.options
                 .insert("containerId".into(), e["containerId"].clone());

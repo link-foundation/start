@@ -621,6 +621,7 @@ it('status and list reject active, incomplete, replaced and stale Docker observa
           expect(r.exitCode).toBeNull();
           expect(r.options.launchPending).toBe(true);
           expect(r.oomKilled).not.toBe(true);
+          expect(r.containerStartedAt).toBeUndefined();
         }
       }
     );
@@ -655,37 +656,36 @@ it('an observation queued before a concurrent claim cannot finish the new reserv
   });
 });
 
-it('Docker exit repairs a pending launch across store reopen (#300)', () => {
-  if (needsPosixShell()) {
-    return;
-  }
-  const record = reservation();
-  delete record.options.containerId;
-  const store = storeWith(record);
-  const expected = contracts['launch-exit'];
-  withFakeDocker(`echo '${JSON.stringify(owned)}'`, () => {
-    expect(
-      JSON.parse(listExecutions(store, 'json').output).executions[0].options
-        .containerId
-    ).toBe(owned[0]);
-    const result = statusJson(store, record.uuid);
-    for (const r of [
-      result,
+for (const query of ['status', 'list']) {
+  it(`--${query} preserves the verified Docker start across reopen and delayed launch save (#300, #313)`, () => {
+    if (needsPosixShell()) {
+      return;
+    }
+    const record = reservation();
+    delete record.options.containerId;
+    const store = storeWith(record);
+    const expected = contracts['launch-exit'];
+    const reopen = () =>
       new ExecutionStore({ appFolder: store.appFolder, useLinks: false }).get(
         record.uuid
-      ),
-    ]) {
-      expect({
-        status: r.status,
-        exitCode: r.exitCode,
-        launchPending: r.options.launchPending,
-      }).toEqual(expected);
-    }
-    record.options.launchPending = false;
-    store.save(record);
-    expect(store.get(record.uuid)).toMatchObject({
-      status: expected.status,
-      exitCode: expected.exitCode,
+      );
+    withFakeDocker(`echo '${JSON.stringify(owned)}'`, () => {
+      const result =
+        query === 'status'
+          ? statusJson(store, record.uuid)
+          : JSON.parse(listExecutions(store, 'json').output).executions[0];
+      const saved = reopen();
+      record.options.launchPending = false;
+      store.save(record);
+      for (const r of [result, saved, reopen()]) {
+        expect(r.options.containerId).toBe(owned[0]);
+        expect({
+          status: r.status,
+          exitCode: r.exitCode,
+          launchPending: r.options.launchPending,
+          containerStartedAt: r.containerStartedAt,
+        }).toEqual(expected);
+      }
     });
   });
-});
+}

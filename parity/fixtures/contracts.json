@@ -126,9 +126,9 @@
     "/status-removal-demo",
     "issue225-rust",
     "status-removal-demo",
-    { "Running": false, "ExitCode": 137, "OOMKilled": true, "StartedAt": "2026-10-19T00:00:00Z", "FinishedAt": "2026-10-19T00:00:10Z", "Status": "exited", "Paused": false }
+    { "Running": false, "ExitCode": 137, "OOMKilled": true, "StartedAt": "2026-10-19T00:00:02.123456789Z", "FinishedAt": "2026-10-19T00:00:10Z", "Status": "exited", "Paused": false }
   ],
-  "launch-exit": { "status": "executed", "exitCode": 137, "launchPending": false },
+  "launch-exit": { "status": "executed", "exitCode": 137, "launchPending": false, "containerStartedAt": "2026-10-19T00:00:02.123456789Z" },
   "isolation-output": {
     "diagnostics": [
       "[Isolation] Environment: screen, Mode: attached",
