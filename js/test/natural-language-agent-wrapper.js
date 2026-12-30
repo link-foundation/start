@@ -20,6 +20,26 @@ const WRAPPER = fileURLToPath(
   new URL('../src/bin/start-agent-bun', import.meta.url)
 );
 
+// The dispatcher execs the commander directly, which Windows cannot do for an
+// extensionless shebang script; wrap it in the platform shim the repo uses for
+// fake agents (natural-language-agent-commander.js) so the capture tests run
+// on every platform.
+const IS_WINDOWS = process.platform === 'win32';
+function wrapperShim(dir) {
+  const bin = path.join(
+    dir,
+    IS_WINDOWS ? 'start-agent-bun.cmd' : 'start-agent-bun'
+  );
+  fs.writeFileSync(
+    bin,
+    IS_WINDOWS
+      ? `@echo off\r\n"${process.execPath}" "${WRAPPER}" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${WRAPPER}" "$@"\n`,
+    { mode: 0o755 }
+  );
+  return bin;
+}
+
 const dirs = [];
 function tempDir() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nl wrap-'));
@@ -222,7 +242,7 @@ describe('wrapper thinking reaches the per-target log', () => {
         logDir,
         qwenBaseUrl: 'http://qwen.test/v1',
         timeoutMs: 5000,
-        agentCommander: WRAPPER,
+        agentCommander: wrapperShim(tmp),
       },
       cwd: tmp,
     });
@@ -246,7 +266,7 @@ describe('wrapper thinking reaches the per-target log', () => {
         logDir,
         qwenBaseUrl: 'http://qwen.test/v1',
         timeoutMs: 5000,
-        agentCommander: WRAPPER,
+        agentCommander: wrapperShim(tmp),
       },
       cwd: tmp,
     });

@@ -24,6 +24,7 @@
           "js/test/natural-language-config.js",
           "js/test/natural-language-mode.js",
           "js/test/natural-language-agent-commander.js",
+          "js/test/natural-language-agent-wrapper.js",
           "js/test/natural-language-mode-agents.js",
           "js/test/natural-language-mode-bounding.js",
           "js/test/regression-286.js",
