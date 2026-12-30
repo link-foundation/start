@@ -1,0 +1,5 @@
+---
+'start-command': patch
+---
+
+Forward the model's reasoning fields through the agent-commander bun wrapper receipt envelope so natural-language agent runs record thinking traces in the per-target log, keep request-side reasoning in the flattened prompt, and capture the Formal AI thinking_steps alongside reasoning_content, reasoning and thinking.

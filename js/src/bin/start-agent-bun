@@ -1,0 +1,205 @@
+#!/usr/bin/env bun
+// Bun wrapper for the installed agent-commander start-agent CLI.
+//
+// This file is the source of truth for the wrapper installed at
+// ~/.config/start-command/start-agent-bun, which resolveAgentCommander
+// prefers over the PATH CLI (the installed start-agent.mjs declares an
+// `env node` shebang and crashes under the local node install, but runs fine
+// under bun). Deploy: copy this file to ~/.config/start-command/
+// start-agent-bun and chmod +x it.
+//
+// Dispatch protocol (dispatchViaAgentCommander): an OpenAI-shaped request
+// ({ model, messages, tools? }) is handed to us as JSON on stdin together
+// with ["--model", target, "--json"], which we intentionally ignore. We
+// extract the conversation as a prompt, run start-agent under bun, and print
+// the result as a chat-completion envelope
+// ({ choices: [{ message: { role: 'assistant', content } }], ... }) so the
+// agent loop and logs parse it exactly like the direct-HTTP path.
+//
+// Reasoning is forwarded at both ends so the natural-language capture records
+// the model's thinking in the per-target log (natural-language-trace.js):
+// - request side: reasoning fields survive the flattening to prompt text,
+//   so handoff context keeps the thinking;
+// - response side: the fallback receipt envelope carries every reasoning
+//   field the CLI output reports (reasoning_content, reasoning, thinking and
+//   the Formal AI thinking_steps), instead of dropping them with role and
+//   content alone.
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+// The reasoning / thinking field names an OpenAI-compatible endpoint may
+// carry on a chat message. Mirrors THINKING_FIELDS in
+// js/src/lib/natural-language-trace.js: Qwen reports its thinking in
+// reasoning_content, some servers use reasoning or thinking, and the Formal
+// AI endpoint reports structured thinking in thinking_steps.
+const REASONING_FIELDS = [
+  'reasoning_content',
+  'reasoning',
+  'thinking',
+  'thinking_steps',
+];
+
+// The agent CLI to exec: the START_NL_START_AGENT override first (tests and
+// custom installs), then the installed agent-commander CLI.
+const START_AGENT =
+  process.env.START_NL_START_AGENT ??
+  path.join(
+    os.homedir(),
+    '.nvm/versions/node/v22.24.0/lib/node_modules/agent-commander/bin/start-agent.mjs'
+  );
+
+// Render one reasoning field value as text: strings stay as they are, arrays
+// of steps are joined line by line ({"step", "detail"} entries read as
+// "step: detail", {"text"} entries as their text).
+function reasoningText(value) {
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (!Array.isArray(value)) {
+    return '';
+  }
+  return value
+    .map((entry) => {
+      if (typeof entry === 'string') {
+        return entry;
+      }
+      if (entry !== null && typeof entry === 'object') {
+        if (typeof entry.text === 'string') {
+          return entry.text;
+        }
+        if (
+          typeof entry.step === 'string' &&
+          typeof entry.detail === 'string'
+        ) {
+          return `${entry.step}: ${entry.detail}`;
+        }
+        if (typeof entry.detail === 'string') {
+          return entry.detail;
+        }
+      }
+      return '';
+    })
+    .filter((entry) => entry !== '')
+    .join('\n');
+}
+
+// The reasoning text one message carries across every field, or ''.
+function reasoningOf(message) {
+  if (message === null || typeof message !== 'object') {
+    return '';
+  }
+  return REASONING_FIELDS.map((field) => reasoningText(message[field]))
+    .filter((text) => text !== '')
+    .join('\n');
+}
+
+let model = '';
+let prompt = '';
+try {
+  const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+  model = String(payload.model ?? '');
+  // Feed the whole conversation (system + history) so context is not lost.
+  // The reasoning fields survive the flattening: the thinking text rides
+  // along with the message it belongs to.
+  const parts = (payload.messages ?? [])
+    .filter((message) => message && typeof message.content === 'string')
+    .map((message) => {
+      const reasoning = reasoningOf(message);
+      return reasoning === ''
+        ? `${message.role}: ${message.content}`
+        : `${message.role}: ${message.content}\n${reasoning}`;
+    });
+  prompt = parts.join('\n\n');
+} catch {
+  prompt = '';
+}
+
+const promptFile = path.join(os.tmpdir(), `start-agent-bun-${process.pid}.txt`);
+fs.writeFileSync(promptFile, prompt);
+
+const args = [
+  START_AGENT,
+  '--tool',
+  'opencode',
+  '--working-directory',
+  process.cwd(),
+  '--prompt-file',
+  promptFile,
+];
+if (model) {
+  args.push('--model', model);
+}
+
+const result = spawnSync(process.execPath, args, {
+  encoding: 'utf8',
+  maxBuffer: 32 * 1024 * 1024,
+});
+try {
+  fs.unlinkSync(promptFile);
+} catch {
+  // best effort cleanup
+}
+
+if (result.status !== 0) {
+  process.stderr.write(result.stderr || `exit ${result.status}\n`);
+  process.exit(result.status ?? 1);
+}
+
+// Wrap the agent output in the chat-completion envelope the mode expects.
+// If the CLI ever emits a native completion JSON, pass it through unchanged
+// (its reasoning fields ride along). Otherwise rebuild the fallback receipt
+// envelope, forwarding every reasoning field the CLI output carries so the
+// model's thinking reaches the capture code and is recorded in the
+// per-target log.
+const text = (result.stdout ?? '').trim();
+let parsed = null;
+try {
+  parsed = JSON.parse(text);
+} catch {
+  // Plain text output: the receipt carries the text itself.
+}
+let envelope;
+if (parsed !== null && Array.isArray(parsed.choices)) {
+  envelope = parsed;
+} else {
+  const message = { role: 'assistant', content: text };
+  // The CLI may report reasoning at the top level or on a nested message.
+  const sources = [
+    parsed,
+    parsed?.message,
+    parsed?.choices?.[0]?.message,
+    parsed?.result,
+    parsed?.result?.message,
+  ];
+  for (const source of sources) {
+    if (
+      source === null ||
+      typeof source !== 'object' ||
+      Array.isArray(source)
+    ) {
+      continue;
+    }
+    for (const field of REASONING_FIELDS) {
+      if (message[field] === undefined && source[field] !== undefined) {
+        message[field] = source[field];
+      }
+    }
+  }
+  envelope = {
+    id: `start-agent-bun-${Date.now()}`,
+    object: 'chat.completion',
+    model: model || 'agent-commander',
+    choices: [
+      {
+        index: 0,
+        message,
+        finish_reason: 'stop',
+      },
+    ],
+  };
+}
+
+process.stdout.write(JSON.stringify(envelope));

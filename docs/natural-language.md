@@ -82,7 +82,13 @@ The launcher looks for `agentCommander`, the optional
 then the installed `agent-commander` package. In `auto` mode the PATH and
 package entries use the native OpenCode invocation and a private prompt
 file. Explicit paths and the optional wrapper default to a JSON request
-on stdin with `--model` and `--json`.
+on stdin with `--model` and `--json`. The wrapper's source of truth is
+`js/src/bin/start-agent-bun`: it forwards the model's reasoning fields
+(`reasoning_content`, `reasoning`, `thinking` and the Formal AI
+`thinking_steps`) through the receipt envelope so the per-target log
+records the thinking, keeps request-side reasoning in the flattened
+prompt, and execs the agent CLI named by `START_NL_START_AGENT` (the
+installed `agent-commander` CLI by default).
 Set `agentCommanderProtocol native` when pointing directly at the native
 executable. Completed native tool calls are recorded once. If the launcher
 is missing or cannot start, the configured HTTP endpoint can take over.

@@ -31,13 +31,16 @@ const TRACE_FAILURE_BYTE_LIMIT = 500;
  * Reasoning / thinking field names an OpenAI-compatible endpoint may carry on
  * a chat message. Qwen (reasoning models served behind OpenAI-compatible
  * endpoints) reports its thinking in `reasoning_content` and some servers use
- * `reasoning` or `thinking`; every one of them is captured so the thinking
- * trace is never lost from the log.
+ * `reasoning` or `thinking`; the Formal AI endpoint reports structured
+ * thinking in `thinking_steps` ({"step", "detail"} entries, the same shape
+ * js/src/lib/formal-ai-client.js reads for the dispatch handler). Every one of
+ * them is captured so the thinking trace is never lost from the log.
  */
 const THINKING_FIELDS = Object.freeze([
   'reasoning_content',
   'reasoning',
   'thinking',
+  'thinking_steps',
 ]);
 
 /**
@@ -58,8 +61,8 @@ function clampTraceText(text, limit) {
 /**
  * Extract the reasoning / thinking text an assistant message carries, from any
  * of the OpenAI-compatible field names (reasoning_content, reasoning,
- * thinking). Returns an empty string when the message carries none, so the
- * caller can decide whether to record a thinking trace at all.
+ * thinking, thinking_steps). Returns an empty string when the message carries
+ * none, so the caller can decide whether to record a thinking trace at all.
  * @param {object|null} message - An assistant chat message
  * @returns {string} The thinking text, or '' when the model sent none
  */
@@ -79,7 +82,13 @@ function reasoningTextOf(message) {
             ? entry
             : typeof entry?.text === 'string'
               ? entry.text
-              : ''
+              : entry &&
+                  typeof entry.step === 'string' &&
+                  typeof entry.detail === 'string'
+                ? `${entry.step}: ${entry.detail}`
+                : typeof entry?.detail === 'string'
+                  ? entry.detail
+                  : ''
         )
         .filter((entry) => entry !== '')
         .join('\n');
