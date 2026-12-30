@@ -517,9 +517,9 @@ dependencies = [
 
 [[package]]
 name = "lino-objects-codec"
-version = "1.1.7"
+version = "1.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70513ac63aa77de8306f8e911e608ab51bd23f16445b2665c8faba41d84ecab1"
+checksum = "d1a386e1963de4fe7ef1cc980264fc56a995ee9c0c84fdd71abc6f00e77cada6"
 dependencies = [
  "base64",
  "links-notation",
