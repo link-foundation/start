@@ -10,6 +10,7 @@ import {
   loadNaturalLanguageConfig,
 } from '../src/lib/natural-language-config.js';
 import {
+  SUMMARY_INSTRUCTION,
   boundaryPositions,
   buildRunRecord,
   createStreamLog,
@@ -597,4 +598,28 @@ it('releases owned recordings on an interrupted summary and keeps borrowed logs 
     transcript.close();
     cleanup(dir);
   }
+});
+
+describe('natural-language-summary SUMMARY_INSTRUCTION plain-text summary', () => {
+  it('forbids timeline spine bar characters and code fences in the summary', () => {
+    expect(SUMMARY_INSTRUCTION).toContain('plain text');
+    expect(SUMMARY_INSTRUCTION).toContain(
+      'no timeline spine bar characters (│)'
+    );
+    expect(SUMMARY_INSTRUCTION).toContain('no code fences');
+  });
+
+  it('keeps full reproduction and noise-summarizing, demands concise key detail', () => {
+    expect(SUMMARY_INSTRUCTION).toContain(
+      'the summary reproduces that content completely'
+    );
+    expect(SUMMARY_INSTRUCTION).toContain(
+      'Summarize away the executed commands and tool noise'
+    );
+    expect(SUMMARY_INSTRUCTION).toContain(
+      'the task, the outcome, the verdicts, the key findings'
+    );
+    expect(SUMMARY_INSTRUCTION).toContain('short and concise');
+    expect(SUMMARY_INSTRUCTION).toContain('Keep the result short');
+  });
 });

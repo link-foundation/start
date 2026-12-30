@@ -134,9 +134,14 @@ export function readBoundedTail(logPath, maxBytes) {
 
 // Experimental summarization chaining (config.summarize): formal-ai summarizes
 // the combined run record, then qwen produces the final summary. Plain chat
-// completions, no tools.
+// completions, no tools. The recorded summary must be short plain text: the
+// timeline spine bar characters (`│`) and code fences are forbidden in it —
+// bars belong only to operational output, and may appear in the summary input
+// (this prompt) — while every important detail (task, outcome, verdicts, key
+// findings) is stated as short and concise as possible. Fully-read content is
+// reproduced completely; executed commands and tool noise are summarized away.
 const SUMMARY_INSTRUCTION =
-  'Summarize the run record of this task. When the task expected a full reading of content, the summary reproduces that content completely. Summarize away the executed commands and tool noise. Keep the result short.';
+  'Summarize the run record of this task. When the task expected a full reading of content, the summary reproduces that content completely. Summarize away the executed commands and tool noise. State every important detail — the task, the outcome, the verdicts, the key findings — as short and concise as possible. The summary must be short plain text: no timeline spine bar characters (│) and no code fences. Keep the result short.';
 
 // Explicit boundary marker lines in the content passed to each summarizer:
 // the content given to the first summarizer (formal-ai) ends with
