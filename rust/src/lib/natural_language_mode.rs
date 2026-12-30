@@ -195,6 +195,10 @@ fn response_text(body: &str) -> String {
 pub(crate) struct NaturalLanguageSummary {
     pub task_dir: Option<PathBuf>,
     pub outcomes: Vec<(String, String)>,
+    /// Targets whose receipt did not complete (empty response), so a failed
+    /// run is never reported as fully confirmed. Mirrors the JavaScript
+    /// failure status line in js/src/lib/natural-language-summary.js.
+    pub failed: Vec<String>,
 }
 
 struct NaturalLanguageRun<'a> {
@@ -329,6 +333,7 @@ pub(crate) fn run_natural_language_mode(
         return Ok(NaturalLanguageSummary {
             task_dir: None,
             outcomes: Vec::new(),
+            failed: Vec::new(),
         });
     }
     let root = log_dir(config)?;
@@ -352,6 +357,7 @@ pub(crate) fn run_natural_language_mode(
         None
     };
     let mut outcomes = Vec::new();
+    let mut failed = Vec::new();
     for receipt in receipts {
         run.save_target_log(&receipt)?;
         if let Some((dir, name)) = &dataset {
@@ -364,6 +370,9 @@ pub(crate) fn run_natural_language_mode(
             }
             .save_target_log(&receipt)?;
         }
+        if receipt.response.trim().is_empty() {
+            failed.push(receipt.target.to_owned());
+        }
         outcomes.push((receipt.target.to_owned(), receipt.response));
     }
     if outcomes.len() != config.targets.len() {
@@ -372,5 +381,6 @@ pub(crate) fn run_natural_language_mode(
     Ok(NaturalLanguageSummary {
         task_dir: Some(task_dir),
         outcomes,
+        failed,
     })
 }
