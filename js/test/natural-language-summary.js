@@ -14,8 +14,10 @@ import {
   boundaryPositions,
   buildRunRecord,
   createStreamLog,
+  failureStatusLine,
   planSummaryParts,
   runSummarizationChain,
+  sanitizeSummaryText,
   splitIntoParts,
   summarizeContent,
 } from '../src/lib/natural-language-summary.js';
@@ -548,6 +550,119 @@ describe('natural-language-summary chain integration', () => {
     expect(record).toContain('summarization prompt sent to qwen:');
     cleanup(tmp);
   });
+
+  it('records and renders the failure status line exactly once on a failed run', async () => {
+    const tmp = tempDir();
+    const results = [
+      {
+        target: 'formal-ai',
+        ok: true,
+        logPath: '/tmp/formal.log',
+        text: 'small answer',
+        executed: [],
+      },
+      {
+        target: 'qwen',
+        ok: false,
+        logPath: '/tmp/qwen.log',
+        text: '',
+        error: 'boom',
+        executed: [],
+      },
+    ];
+    globalThis.fetch = async (url, init) => {
+      const payload = JSON.parse(init.body);
+      return summaryResponse(payload.messages.at(-1).content);
+    };
+    const notes = [];
+    await runSummarizationChain({
+      config: {
+        formalAiBaseUrl: 'http://formal.test/v1',
+        qwenBaseUrl: 'http://qwen.test/v1',
+        timeoutMs: 5000,
+      },
+      request: 'small task',
+      results,
+      rejected: [{ target: 'extra', failure: 'rejected receipt' }],
+      taskDir: tmp,
+      stamp: 'test',
+      renderer: createRenderers({}),
+      note: (line) => notes.push(line),
+    });
+    // The recorded summary deterministically carries the status line naming
+    // every target that did not complete, exactly once, so the failed run is
+    // never reported as fully confirmed.
+    const statusLine = 'Run failed: qwen, extra did not complete';
+    const record = fs.readFileSync(
+      path.join(tmp, 'test.run-record.txt'),
+      'utf8'
+    );
+    expect(record).toContain(`qwen summarization response:\n${statusLine}\n`);
+    expect(record.split('Run failed')).toHaveLength(2);
+    // The rendered summary leads with the same status line, exactly once.
+    expect(notes[0]).toBe(statusLine);
+    expect(notes.filter((line) => line.startsWith('Run failed'))).toHaveLength(
+      1
+    );
+    // The footer still closes the output.
+    expect(notes.at(-1)).toMatch(/^Full log: /);
+    cleanup(tmp);
+  });
+
+  it('sanitizes spine bars and code fences from the stored summary text', async () => {
+    const tmp = tempDir();
+    const results = [
+      {
+        target: 'formal-ai',
+        ok: true,
+        logPath: '/tmp/formal.log',
+        text: 'small answer',
+        executed: [],
+      },
+    ];
+    const dirty = '│ summary line\n```js\nconst x = 1;\n```\nplain detail';
+    globalThis.fetch = async () =>
+      jsonResponse({
+        choices: [
+          {
+            message: { role: 'assistant', content: dirty },
+            finish_reason: 'stop',
+          },
+        ],
+      });
+    const notes = [];
+    await runSummarizationChain({
+      config: {
+        formalAiBaseUrl: 'http://formal.test/v1',
+        qwenBaseUrl: 'http://qwen.test/v1',
+        timeoutMs: 5000,
+      },
+      request: 'small task',
+      results,
+      rejected: [],
+      taskDir: tmp,
+      stamp: 'test',
+      renderer: createRenderers({}),
+      note: (line) => notes.push(line),
+    });
+    // The deterministic sanitizer strips bars and fences before the summary is
+    // stored: the recorded response section holds only plain text.
+    const record = fs.readFileSync(
+      path.join(tmp, 'test.run-record.txt'),
+      'utf8'
+    );
+    const section = record.split('qwen summarization response:\n')[1];
+    expect(section.includes('│')).toBe(false);
+    expect(section.includes('```')).toBe(false);
+    expect(section).toContain('plain detail');
+    // And before it is rendered: no rendered line carries a bar or a fence.
+    expect(notes.some((line) => line.includes('plain detail'))).toBe(true);
+    for (const line of notes) {
+      expect(line.includes('│')).toBe(false);
+      expect(line.includes('```')).toBe(false);
+    }
+    cleanup(tmp);
+  });
 });
 
 it('releases owned recordings on an interrupted summary and keeps borrowed logs usable', async () => {
@@ -621,5 +736,81 @@ describe('natural-language-summary SUMMARY_INSTRUCTION plain-text summary', () =
     );
     expect(SUMMARY_INSTRUCTION).toContain('short and concise');
     expect(SUMMARY_INSTRUCTION).toContain('Keep the result short');
+  });
+});
+
+describe('natural-language-summary sanitizeSummaryText plain-text enforcement', () => {
+  it('strips timeline spine bar characters and code fence markers', () => {
+    const text = '│ plain line\n```js\nconst x = 1;\n```\n│ another line\n';
+    const clean = sanitizeSummaryText(text);
+    expect(clean.includes('│')).toBe(false);
+    expect(clean.includes('```')).toBe(false);
+    // Only the fence marker lines are stripped; the fenced content remains as
+    // plain text.
+    expect(clean).toContain('plain line');
+    expect(clean).toContain('const x = 1;');
+    expect(clean).toContain('another line');
+  });
+
+  it('leaves clean plain text unchanged and trims the edges', () => {
+    expect(sanitizeSummaryText('plain summary text')).toBe(
+      'plain summary text'
+    );
+    expect(sanitizeSummaryText('\n  plain text  \n')).toBe('plain text');
+  });
+
+  it('is deterministic and tolerates empty input', () => {
+    expect(sanitizeSummaryText('')).toBe('');
+    expect(sanitizeSummaryText(null)).toBe('');
+    const text = '│ a\n```\nb\n```\n│ c\n';
+    expect(sanitizeSummaryText(text)).toBe(sanitizeSummaryText(text));
+  });
+});
+
+describe('natural-language-summary failureStatusLine deterministic status', () => {
+  it('is empty when every target completed ok', () => {
+    expect(failureStatusLine([{ target: 'formal-ai', ok: true }], [])).toBe('');
+    expect(failureStatusLine([], [])).toBe('');
+  });
+
+  it('names the target when an agent verdict is failed', () => {
+    const line = failureStatusLine(
+      [
+        { target: 'formal-ai', ok: true },
+        { target: 'qwen', ok: false },
+      ],
+      []
+    );
+    expect(line).toBe('Run failed: qwen did not complete');
+  });
+
+  it('names the target when an agent receipt is not ok (rejected)', () => {
+    expect(failureStatusLine([], [{ target: 'qwen', failure: 'boom' }])).toBe(
+      'Run failed: qwen did not complete'
+    );
+  });
+
+  it('names every target that did not complete, exactly once', () => {
+    const line = failureStatusLine(
+      [
+        { target: 'formal-ai', ok: false },
+        { target: 'qwen', ok: true },
+      ],
+      [{ target: 'formal-ai', failure: 'rejected receipt' }]
+    );
+    expect(line).toBe('Run failed: formal-ai did not complete');
+    expect(line.split('formal-ai')).toHaveLength(2);
+  });
+
+  it('lists multiple failed targets in one short line', () => {
+    const line = failureStatusLine(
+      [
+        { target: 'formal-ai', ok: false },
+        { target: 'qwen', ok: false },
+      ],
+      []
+    );
+    expect(line).toBe('Run failed: formal-ai, qwen did not complete');
+    expect(line.split('\n')).toHaveLength(1);
   });
 });
