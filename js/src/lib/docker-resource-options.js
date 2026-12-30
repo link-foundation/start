@@ -1,5 +1,5 @@
 /** Launch and recovery resource specifications, resolved against the daemon. */
-import { getDockerCommand } from './docker-cleanup.js';
+import { probeDockerInfo } from './docker-utils.js';
 import { normalizeResourceLimits } from './docker-resource-limits.js';
 
 const FIELDS = {
@@ -84,15 +84,11 @@ function validate(options) {
 }
 
 function readDaemonCapacity(runner) {
-  const result = runner(getDockerCommand(), ['info', '--format', '{{json .}}']);
-  if (!result?.success) {
-    throw new Error('Cannot read resource capacity from Docker daemon');
+  const result = probeDockerInfo({ runner, capacity: true });
+  if (!result.available) {
+    throw Object.assign(new Error(result.message), { readiness: result });
   }
-  const info = JSON.parse(result.stdout);
-  if (!(info.MemTotal > 0) || !(info.NCPU > 0)) {
-    throw new Error('Docker daemon did not report MemTotal/NCPU');
-  }
-  return { memory: info.MemTotal, cpus: info.NCPU };
+  return { memory: result.memory, cpus: result.cpus };
 }
 
 function resolveResourceOptions(options, runner, random = Math.random) {

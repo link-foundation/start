@@ -1,6 +1,5 @@
 //! Resolve launch/resume resource specs using Docker daemon capacity, never local RAM.
 use crate::args_parser::WrapperOptions;
-use crate::docker_cleanup::docker_command;
 use crate::execution_control::CommandRunner;
 use serde_json::{json, Value};
 
@@ -119,14 +118,7 @@ pub fn resolve<R: CommandRunner + ?Sized>(
         }
     }
     let capacity = if parsed.iter().any(|(_, s)| s.2) {
-        let info = runner.run(
-            &docker_command().to_string_lossy(),
-            &["info".into(), "--format".into(), "{{json .}}".into()],
-        );
-        if !info.success {
-            return Err("Cannot read resource capacity from Docker daemon".into());
-        }
-        serde_json::from_str::<Value>(&info.stdout).map_err(|e| e.to_string())?
+        crate::isolation::probe_docker_info(runner, true).map_err(|e| e.to_string())?
     } else {
         Value::Null
     };

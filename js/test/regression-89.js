@@ -27,8 +27,7 @@ import {
   createVirtualCommandResult,
   createFinishBlock,
 } from '../src/lib/output-blocks.js';
-import fs from 'node:fs';
-import path from 'node:path';
+import { runInDocker } from '../src/lib/isolation.js';
 
 describe('Virtual docker pull output before Docker error (issue #89)', () => {
   // Capture console output for testing
@@ -159,89 +158,23 @@ describe('Virtual docker pull output before Docker error (issue #89)', () => {
   });
 });
 
-describe('runInDocker virtual pull output contract (issue #89)', () => {
-  // Test that the runInDocker function in isolation.js shows the virtual docker pull
-  // command before error messages when Docker is not available.
-  //
-  // We verify this by reading the source to confirm the fix is present.
-
-  it('runInDocker should output docker pull command but NOT ✗/│ markers before returning (issue #89)', () => {
-    // Read the Docker runner source to verify the fix is present.
-
-    const isolationSrc = fs.readFileSync(
-      path.join(import.meta.dirname, '../src/lib/docker-isolation.js'),
-      'utf8'
-    );
-
-    // The fix handles both "not installed" and "not running" in a combined block (dockerNotAvailableError).
-    // Verify both error messages are present in the source.
-    assert.ok(
-      isolationSrc.includes('Docker is not installed. Install Docker'),
-      'Source must contain the "not installed" error message'
-    );
-    assert.ok(
-      isolationSrc.includes('Docker is installed but not running'),
-      'Source must contain the "not running" error message'
-    );
-
-    // Verify that the docker pull output code is present (fix for issue #89)
-    assert.ok(
-      isolationSrc.includes('docker pull ${options.image}'),
-      'Source must contain docker pull with image variable (fix for issue #89)'
-    );
-
-    // Verify the dockerNotAvailableError combined approach is used
-    assert.ok(
-      isolationSrc.includes('dockerNotAvailableError'),
-      'Source must use combined dockerNotAvailableError variable for both error cases'
-    );
-
-    // The docker pull output console.log must appear before the return statement
-    const dockerPullConsoleIdx = isolationSrc.indexOf(
-      'outputBlocks.createVirtualCommandBlock'
-    );
-    const returnDockerErrorIdx = isolationSrc.indexOf(
-      'message: dockerNotAvailableError'
-    );
-    assert.ok(
-      dockerPullConsoleIdx !== -1,
-      'Source must call outputBlocks.createVirtualCommandBlock for docker pull command'
-    );
-    assert.ok(
-      returnDockerErrorIdx !== -1,
-      'Source must have message: dockerNotAvailableError in return'
-    );
-    assert.ok(
-      dockerPullConsoleIdx < returnDockerErrorIdx,
-      'docker pull console.log must appear before the error return in source'
-    );
-
-    // Issue #89 key fix: The ✗ and │ markers should NOT be printed by runInDocker
-    // They come from createFinishBlock() AFTER the error message is displayed.
-    // Verify that createVirtualCommandResult is NOT called in the dockerNotAvailableError block.
-    const dockerNotAvailableBlockStart = isolationSrc.indexOf(
-      'if (dockerNotAvailableError) {'
-    );
-    const dockerNotAvailableBlockEnd = isolationSrc.indexOf(
-      'message: dockerNotAvailableError',
-      dockerNotAvailableBlockStart
-    );
-    const dockerNotAvailableBlock = isolationSrc.slice(
-      dockerNotAvailableBlockStart,
-      dockerNotAvailableBlockEnd + 100
-    );
-
-    // The block should NOT contain createVirtualCommandResult (which outputs ✗)
-    assert.ok(
-      !dockerNotAvailableBlock.includes('createVirtualCommandResult'),
-      'dockerNotAvailableError block must NOT call createVirtualCommandResult (issue #89 fix)'
-    );
-
-    // The block should have a comment explaining why ✗/│ are not printed here
-    assert.ok(
-      dockerNotAvailableBlock.includes('createFinishBlock') ||
-        dockerNotAvailableBlock.includes('AFTER the error message'),
-      'Source should document that ✗/│ come from createFinishBlock AFTER error'
-    );
-  });
+it('prints only the virtual pull before returning a Docker readiness error (#89)', async () => {
+  const lines = [];
+  const original = console.log;
+  const docker = process.env.START_DOCKER_BIN;
+  try {
+    console.log = (...args) => lines.push(args.join(' '));
+    process.env.START_DOCKER_BIN = 'missing-docker-issue-89';
+    const result = await runInDocker('true', { image: 'alpine' });
+    assert.strictEqual(result.success, false);
+    assert.strictEqual(result.readiness.executionMayHaveStarted, false);
+    assert.deepStrictEqual(lines, ['$ docker pull alpine', '']);
+  } finally {
+    console.log = original;
+    if (docker === undefined) {
+      delete process.env.START_DOCKER_BIN;
+    } else {
+      process.env.START_DOCKER_BIN = docker;
+    }
+  }
 });

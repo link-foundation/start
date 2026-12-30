@@ -300,10 +300,13 @@ async function finishCommand(exitCode) {
   }
 
   if (wrapperOptions.isolated === 'docker') {
-    Object.assign(
-      wrapperOptions,
-      resolveResourceOptions(wrapperOptions, runCommand)
-    );
+    try {
+      const limits = resolveResourceOptions(wrapperOptions, runCommand);
+      Object.assign(wrapperOptions, limits);
+    } catch (error) {
+      console.error(`Error: ${error.message}`);
+      return finishCommand(1);
+    }
   }
   if (hasIsolation(wrapperOptions) || wrapperOptions.user) {
     await runWithIsolation(
