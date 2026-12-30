@@ -1,5 +1,11 @@
 # start-command
 
+## 1.2.2
+
+### Patch Changes
+
+- f4465fc: Preserve the verified Docker start time when status or list recovers an abandoned launch. Verify surviving completion watchers and report unconfirmed watcher starts in `--resume-all`.
+
 ## 1.2.1
 
 ### Patch Changes
