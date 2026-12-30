@@ -7,11 +7,10 @@
 //! `executing` forever. `--resume-all` repairs that state:
 //!
 //! - reattached: a live docker container gets a fresh completion watcher.
-//! - running: a live screen/tmux session needs nothing (its logging is
-//!   in-session), it is only reported.
+//! - running: the Docker watcher survived, or the session logs in place.
 //! - reconciled: the session is gone, so the record is finalized from the same
 //!   evidence `--status` uses (docker exit code, log footer).
-//! - unknown: the backend cannot be probed locally (ssh), left untouched.
+//! - unknown: liveness, identity or watcher startup was unconfirmed.
 //!
 //! Commands are never silently restarted here: resuming actual work is an
 //! explicit, per-session decision made with `--resume`.
@@ -22,7 +21,7 @@ use crate::execution_control::{CommandRunner, SystemCommandRunner};
 use crate::execution_resume::{ResumeHooks, SystemResumeHooks};
 use crate::execution_store::{ExecutionRecord, ExecutionStore};
 use crate::output_blocks::escape_for_links_notation;
-use crate::session_probe::{probe_session, SessionProbe, SessionState};
+use crate::session_probe::{probe_session_with_id, SessionProbe, SessionState};
 
 /// Outcomes reported for each execution that was still marked running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,7 +224,12 @@ pub fn resume_all_executions_with<R: CommandRunner, H: ResumeHooks>(
     let mut entries: Vec<ResumeAllEntry> = Vec::new();
 
     for record in store.get_executing() {
-        let probe = probe_session(&record, runner);
+        let expected_id = record
+            .options
+            .get("containerId")
+            .and_then(|v| v.as_str())
+            .filter(|id| !id.is_empty());
+        let probe = probe_session_with_id(&record, runner, expected_id);
         if crate::launch_owner::has_active_launch(&record) {
             entries.push(describe_record(
                 &record,
@@ -254,17 +258,15 @@ pub fn resume_all_executions_with<R: CommandRunner, H: ResumeHooks>(
         }
 
         if probe.alive && probe.backend.as_deref() == Some("docker") {
-            hooks.start_watcher(&session_name, &record);
-            entries.push(describe_record(
-                &record,
-                &probe,
-                ResumeAllAction::Reattached,
-                format!(
-                    "Re-attached completion watcher to running container: {}",
-                    session_name
-                ),
-                None,
-            ));
+            let (action, message) = match hooks.ensure_watcher(&session_name, &record) {
+                Ok(true) => (ResumeAllAction::Reattached,
+                    format!("Re-attached completion watcher to running container: {session_name}")),
+                Ok(false) => (ResumeAllAction::Running,
+                    format!("Verified existing completion watcher for running container: {session_name}")),
+                Err(error) => (ResumeAllAction::Unknown,
+                    format!("Could not confirm completion watcher startup for running container: {session_name} ({error})")),
+            };
+            entries.push(describe_record(&record, &probe, action, message, None));
             continue;
         }
 
@@ -285,7 +287,12 @@ pub fn resume_all_executions_with<R: CommandRunner, H: ResumeHooks>(
                 &probe,
                 ResumeAllAction::Unknown,
                 format!(
-                    "Session liveness cannot be probed locally: {}",
+                    "{}: {}",
+                    if probe.backend.as_deref() == Some("docker") {
+                        "Could not verify Docker container identity and liveness"
+                    } else {
+                        "Session liveness cannot be probed locally"
+                    },
                     if session_name.is_empty() {
                         record.uuid.clone()
                     } else {

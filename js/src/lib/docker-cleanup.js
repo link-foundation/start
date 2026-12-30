@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import path from 'node:path';
+import { ensureDockerWatcher } from './docker-watcher.js';
 import {
   hasInteractiveTerminal,
   spawnInteractiveTerminal,
@@ -531,9 +532,9 @@ function buildDetachedDockerCompletionScript(
  * @param {string} policy - One of DOCKER_CONTAINER_CLEANUP_POLICY
  * @param {string|null} logPath - Log file to append to, or null
  * @param {string|null} [executionId] - Execution UUID to finalize, or null
- * @param {{since?: string, recoverOnKill?: boolean}} [watcherOptions] - See
+ * @param {{since?: string, recoverOnKill?: boolean, containerId?: string, ownerAttempt?: number, attemptNumber?: number}} [watcherOptions] - See
  *   `buildDetachedDockerCompletionScript`
- * @returns {void}
+ * @returns {boolean|"running"} Spawn receipt or an existing verified watcher
  */
 function startDetachedDockerCompletionWatcher(
   containerName,
@@ -548,30 +549,42 @@ function startDetachedDockerCompletionWatcher(
       startedAt: readDockerContainerState(containerName)?.startedAt,
     };
   }
-  const watcher = spawn(
-    'sh',
-    [
-      '-c',
-      buildDetachedDockerCompletionScript(
-        containerName,
-        policy,
-        logPath,
-        executionId,
-        watcherOptions
-      ),
-    ],
-    {
-      detached: true,
-      stdio: 'ignore',
+  return ensureDockerWatcher(
+    executionId,
+    watcherOptions.ownerAttempt ?? watcherOptions.attemptNumber ?? 1,
+    watcherOptions.containerId || containerName,
+    logPath,
+    (marker) => {
+      const watcher = spawn(
+        'sh',
+        [
+          '-c',
+          buildDetachedDockerCompletionScript(
+            containerName,
+            policy,
+            logPath,
+            executionId,
+            watcherOptions
+          ),
+          marker,
+        ],
+        {
+          detached: true,
+          stdio: 'ignore',
+        }
+      );
+      watcher.on('error', (error) => {
+        if (
+          process.env.START_DEBUG === '1' ||
+          process.env.START_DEBUG === 'true'
+        ) {
+          console.error(`[DEBUG] completion watcher failed: ${error.message}`);
+        }
+      });
+      watcher.unref();
+      return watcher.pid;
     }
   );
-  watcher.on('error', (error) => {
-    if (process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true') {
-      console.error(`[DEBUG] completion watcher failed: ${error.message}`);
-    }
-  });
-  watcher.unref();
-  return Boolean(watcher.pid);
 }
 
 function spawnAttachedDocker(dockerArgs, logPath, env) {

@@ -869,7 +869,8 @@
       "id": "docker-cleanup",
       "javascript": {
         "implementation": [
-          "js/src/lib/docker-cleanup.js"
+          "js/src/lib/docker-cleanup.js",
+          "js/src/lib/docker-watcher.js"
         ],
         "tests": [
           "js/test/docker-autoremove.js",
@@ -877,19 +878,22 @@
           "js/test/regression-230.js",
           "js/test/regression-265.js",
           "js/test/regression-281.js",
-          "js/test/shared-golden.js"
+          "js/test/shared-golden.js",
+          "js/test/regression-314.js"
         ]
       },
       "rust": {
         "implementation": [
           "rust/src/lib/docker_cleanup.rs",
-          "rust/src/lib/docker_cleanup_cases.rs"
+          "rust/src/lib/docker_cleanup_cases.rs",
+          "rust/src/lib/docker_watcher.rs"
         ],
         "tests": [
           "rust/tests/cleanup.rs",
           "rust/tests/regression_230.rs",
           "rust/tests/regression_265.rs",
-          "rust/tests/shared_golden.rs"
+          "rust/tests/shared_golden.rs",
+          "rust/tests/regression_314.rs"
         ]
       },
       "manualRust": [
@@ -913,6 +917,13 @@
             "https://github.com/link-foundation/meta-language/issues/207",
             "https://github.com/link-foundation/meta-language/issues/208",
             "https://github.com/link-foundation/meta-language/issues/209"
+          ]
+        },
+        {
+          "path": "rust/src/lib/docker_watcher.rs",
+          "reason": "Native process inspection, shell spawning, SHA-256, PID file locking and atomic filesystem writes.",
+          "blockers": [
+            "https://github.com/link-foundation/meta-language/issues/222"
           ]
         }
       ],
@@ -946,6 +957,12 @@
           "source": "js/src/lib/docker-cleanup.js",
           "line": 148,
           "issue": "https://github.com/link-foundation/meta-language/issues/209"
+        },
+        {
+          "construct": "Native process and filesystem adapters",
+          "source": "js/src/lib/docker-watcher.js",
+          "line": 2,
+          "issue": "https://github.com/link-foundation/meta-language/issues/222"
         }
       ]
     },
@@ -1762,7 +1779,8 @@
           "js/test/docker-snapshot-safety.js",
           "js/test/regression-224.js",
           "js/test/regression-265.js",
-          "js/test/regression-281.js"
+          "js/test/regression-281.js",
+          "js/test/regression-314.js"
         ]
       },
       "rust": {
@@ -1781,7 +1799,8 @@
           "rust/tests/regression_193.rs",
           "rust/tests/regression_224.rs",
           "rust/tests/regression_224_resume.rs",
-          "rust/tests/regression_265.rs"
+          "rust/tests/regression_265.rs",
+          "rust/tests/regression_314.rs"
         ]
       },
       "manualRust": [

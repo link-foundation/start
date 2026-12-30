@@ -267,6 +267,12 @@ container as running the status stays `executing`, and once it stops the reporte
 when the container is gone and neither a stored exit code nor a log footer can be
 recovered.
 
+If a local launcher dies before saving its detached Docker launch, either
+`--status` or `--list` can recover a verified exit. The returned and stored
+`containerStartedAt` comes from Docker's `State.StartedAt`. Compare it with
+the reservation's `startTime` to measure startup delay. Mismatched UUID or
+session labels leave the pending record unchanged.
+
 When a detached Docker container stops, the completion watcher writes the
 terminal state back into the store, so `--status` reports a finished execution
 instead of one that stays `executing` forever. The watcher waits until docker
@@ -820,16 +826,24 @@ A resume keeps the original execution UUID, so `--status`, `--list` and
 session name is remembered in `sessionNameHistory` and still resolves to the
 same record.
 
-`--resume-all` repairs state after the supervisor host restarts, which kills the
-detached completion watcher while the container keeps running. Each execution
-still marked running is reported with one of four actions:
+`--resume-all` checks each execution still marked running after a supervisor
+restart. A Docker completion watcher can survive the supervisor and continue
+writing the log. Both CLIs check the PID saved under `watchers/` in the
+application folder against a shell argument identifying the execution UUID,
+attempt number, container ID (session name for older records without an ID)
+and log path. A standalone `docker logs` client cannot establish ownership.
+Watchers started by older releases lack this marker.
 
 | Action       | Meaning                                                                     |
 | ------------ | --------------------------------------------------------------------------- |
-| `reattached` | A live Docker container got a fresh completion watcher.                     |
-| `running`    | A live screen/tmux session needs nothing; its logging is in-session.        |
-| `reconciled` | The session is gone, so the record was finalized from its exit code/footer. |
-| `unknown`    | The backend cannot be probed locally (ssh); the record is left untouched.   |
+| `reattached` | A new completion watcher process started for a running Docker container.     |
+| `running`    | A watcher survived, a launch is reserved, or screen/tmux logs in session.    |
+| `paused`     | The container remains frozen. No watcher was started.                        |
+| `reconciled` | The session ended and its record was finalized from the exit code or footer. |
+| `unknown`    | Liveness, container identity, watcher startup or exit was unconfirmed.       |
+
+Read each execution's `message` for details. A spawn receipt confirms process
+creation. Log delivery and the final exit footer still depend on Docker.
 
 `--resume-all` never silently restarts work: continuing a command is always an
 explicit, per-session decision made with `--resume`. Use `--list --running` as

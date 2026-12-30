@@ -322,6 +322,7 @@ describe('issue #176: snapshot resume keeps the resource limits', () => {
     expect(result.output).toContain('--pids-limit=64');
     // A snapshot container has no recovery selector.
     expect(watchers[0][4]).toEqual({
+      containerId: 'cid',
       recoverOnKill: false,
       since: saved[0].attempt.startedAt,
       attemptNumber: saved[0].attempt.number,
@@ -562,7 +563,12 @@ describe('issue #176: resuming a killed session', () => {
         getDockerContainerCleanupPolicy(record.options),
         logPath,
         record.uuid,
-        { since: '2026-10-01T10:05:01.000Z', recoverOnKill: true },
+        {
+          since: '2026-10-01T10:05:01.000Z',
+          recoverOnKill: true,
+          ownerAttempt: 2,
+          containerId: record.options.containerId,
+        },
       ],
     ]);
   });

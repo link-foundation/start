@@ -100,6 +100,15 @@ fn record_option<'a>(record: &'a ExecutionRecord, key: &str) -> Option<&'a str> 
 
 /// Probe the isolation session behind an execution record.
 pub fn probe_session<R: CommandRunner>(record: &ExecutionRecord, runner: &R) -> SessionProbe {
+    probe_session_with_id(record, runner, None)
+}
+
+/// Check liveness and identity in one snapshot before attaching a writer.
+pub(crate) fn probe_session_with_id<R: CommandRunner>(
+    record: &ExecutionRecord,
+    runner: &R,
+    expected_id: Option<&str>,
+) -> SessionProbe {
     let backend = record_option(record, "isolated").map(str::to_string);
     let session_name = record_option(record, "sessionName").map(str::to_string);
 
@@ -121,7 +130,12 @@ pub fn probe_session<R: CommandRunner>(record: &ExecutionRecord, runner: &R) -> 
                 &[
                     "inspect".to_string(),
                     "-f".to_string(),
-                    "{{.State.Status}}".to_string(),
+                    if expected_id.is_some() {
+                        "{{.State.Status}} {{.Id}}"
+                    } else {
+                        "{{.State.Status}}"
+                    }
+                    .to_string(),
                     session_name,
                 ],
             );
@@ -129,8 +143,14 @@ pub fn probe_session<R: CommandRunner>(record: &ExecutionRecord, runner: &R) -> 
                 probe.state = SessionState::Missing;
                 return probe;
             }
-            let status = result.stdout.trim().to_string();
-            probe.container_status = (!status.is_empty()).then_some(status);
+            let mut status = result.stdout.trim();
+            if let Some(id) = expected_id {
+                let Some(verified) = status.strip_suffix(&format!(" {id}")) else {
+                    return probe;
+                };
+                status = verified;
+            }
+            probe.container_status = (!status.is_empty()).then(|| status.to_owned());
             probe.state = map_docker_status_to_state(probe.container_status.as_deref());
         }
         "screen" => {

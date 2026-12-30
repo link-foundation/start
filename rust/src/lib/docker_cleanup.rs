@@ -691,13 +691,18 @@ pub fn build_detached_docker_completion_script_with(
     parts.join("; ")
 }
 
+#[path = "docker_watcher.rs"]
+mod docker_watcher;
+
 pub(crate) fn start_detached_docker_completion_watcher_with(
     container_name: &str,
     policy: DockerContainerCleanupPolicy,
     log_path: Option<&PathBuf>,
     execution_id: Option<&str>,
     watcher: &DockerWatcherOptions,
-) -> Result<(), String> {
+    container_id: Option<&str>,
+    owner_attempt: u64,
+) -> Result<bool, String> {
     let mut watcher = watcher.clone();
     if let Some((ms, grace)) = watcher.deadline {
         let elapsed = read_docker_container_state(container_name)
@@ -718,14 +723,16 @@ pub(crate) fn start_detached_docker_completion_watcher_with(
         execution_id,
         &watcher,
     );
-    Command::new("sh")
-        .args(["-c", &script])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map(crate::execution_deadline::reap_detached)
-        .map_err(|error| error.to_string())
+    docker_watcher::ensure_watcher(
+        &script,
+        execution_id,
+        owner_attempt,
+        container_id
+            .filter(|id| !id.is_empty())
+            .unwrap_or(container_name),
+        log_path.map(PathBuf::as_path),
+    )
+    .map_err(|error| error.to_string())
 }
 
 pub(crate) enum AttachedDockerChild {

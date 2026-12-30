@@ -389,12 +389,44 @@ describe('resumeAllExecutions', () => {
       { getExecuting: () => [record], save: () => {} },
       {
         probe: () => probeWith(SessionState.RUNNING, 'running'),
-        startWatcher: (name) => watchers.push(name),
+        startWatcher: (name) => {
+          watchers.push(name);
+          return true;
+        },
       }
     );
     assert.strictEqual(result.success, true);
     assert.deepStrictEqual(watchers, ['box']);
     assert.match(result.output, /reattached/);
+  });
+
+  test('reports unconfirmed Docker watchers and continues the batch (#314)', () => {
+    const records = ['failed', 'missing', 'threw', 'ok'].map((uuid) =>
+      makeRecord({}, { uuid })
+    );
+    const result = resumeAllExecutions(
+      { getExecuting: () => records },
+      {
+        outputFormat: 'json',
+        probe: () => probeWith(SessionState.RUNNING, 'running'),
+        startWatcher: (_name, _policy, _log, uuid) => {
+          if (uuid === 'threw') {
+            throw new Error('spawn sh EACCES');
+          }
+          return uuid === 'missing' ? undefined : uuid === 'ok';
+        },
+      }
+    );
+    const { executions } = JSON.parse(result.output);
+    assert.deepStrictEqual(
+      executions.map((r) => r.action),
+      ['unknown', 'unknown', 'unknown', 'reattached']
+    );
+    for (const r of executions.slice(0, 3)) {
+      assert.match(r.message, /watcher/i);
+      assert.strictEqual(r.state, 'running');
+    }
+    assert.match(executions[2].message, /EACCES/);
   });
 
   test('reconciles executions whose session is gone', async () => {

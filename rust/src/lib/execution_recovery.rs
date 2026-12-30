@@ -797,6 +797,8 @@ pub fn start_system_watcher(
         log_path.as_ref(),
         Some(record.uuid.as_str()),
         watcher,
+        record.options.get("containerId").and_then(|v| v.as_str()),
+        crate::execution_attempt::current_attempt_number(record),
     );
 }
 
