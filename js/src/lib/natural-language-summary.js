@@ -16,8 +16,13 @@
  * The full CLI output of the run is captured to a log file beside the logs
  * and is the summarization source. The run record published beside the logs
  * captures the task prompt, the summarization prompts sent to formal-ai and
- * qwen, and the qwen summarization response text. The final summary prints
- * as plain text by default: no markdown formatting and no timeline spine
+ * qwen, and the qwen summarization response text. The final recorded summary
+ * carries a deterministic plain-text failure status line when any agent
+ * verdict is failed or any agent receipt is not ok, naming the targets that
+ * did not complete exactly once, and a deterministic sanitizer strips
+ * timeline spine bar characters and code fence markers from the summary text
+ * before it is stored and rendered. The final summary prints as plain text by
+ * default: no markdown formatting and no timeline spine
  * prefix, so each summary line is two symbols shorter than the
  * spine-prefixed rendering; `summaryFormat` ('markdown') and `summarySpine`
  * configure that. The command's own final output is exactly one line: the
@@ -134,9 +139,16 @@ export function readBoundedTail(logPath, maxBytes) {
 
 // Experimental summarization chaining (config.summarize): formal-ai summarizes
 // the combined run record, then qwen produces the final summary. Plain chat
-// completions, no tools.
+// completions, no tools. The recorded summary must be short plain text: the
+// timeline spine bar characters (`│`) and code fences are forbidden in it —
+// bars belong only to operational output, and may appear in the summary input
+// (this prompt) — while every important detail (task, outcome, verdicts, key
+// findings) is stated as short and concise as possible. sanitizeSummaryText
+// enforces the rule deterministically on the recorded text before it is stored
+// and rendered. Fully-read content is reproduced completely; executed commands
+// and tool noise are summarized away.
 const SUMMARY_INSTRUCTION =
-  'Summarize the run record of this task. When the task expected a full reading of content, the summary reproduces that content completely. Summarize away the executed commands and tool noise. Keep the result short.';
+  'Summarize the run record of this task. When the task expected a full reading of content, the summary reproduces that content completely. Summarize away the executed commands and tool noise. State every important detail — the task, the outcome, the verdicts, the key findings — as short and concise as possible. The summary must be short plain text: no timeline spine bar characters (│) and no code fences. Keep the result short.';
 
 // Explicit boundary marker lines in the content passed to each summarizer:
 // the content given to the first summarizer (formal-ai) ends with
@@ -459,6 +471,50 @@ function promptSectionsOf(prompts = {}) {
   return parts;
 }
 
+/**
+ * Deterministic plain-text sanitizer for the final summary: strips the
+ * timeline spine bar characters (`│`) and code fence marker lines from the
+ * summary text. Applied before the summary is stored in the run record and
+ * before it is rendered, so the plain-text rule is enforced on the recorded
+ * text itself, not only requested by the prompt or applied at display time.
+ * @param {string} text - The summary text
+ * @returns {string} The sanitized plain-text summary
+ */
+function sanitizeSummaryText(text) {
+  return String(text ?? '')
+    .replace(/^\s*```.*$/gm, '')
+    .replace(/│/g, '')
+    .trim();
+}
+
+/**
+ * Deterministic failure status line for the final recorded summary: when any
+ * agent verdict is failed or any agent receipt is not ok (a rejected target),
+ * the summary states that the run failed and names every target that did not
+ * complete. The line is added exactly once, so a failed run is never reported
+ * as fully confirmed. Returns '' when every target completed ok.
+ * @param {Array<object>} results - Per-target run results ({target, ok, ...})
+ * @param {Array<object>} rejected - Rejected target receipts ({target, ...})
+ * @returns {string} The status line, or '' when the run completed
+ */
+function failureStatusLine(results, rejected) {
+  const failed = [];
+  for (const result of results ?? []) {
+    if (!result.ok && !failed.includes(result.target)) {
+      failed.push(result.target);
+    }
+  }
+  for (const entry of rejected ?? []) {
+    if (!failed.includes(entry.target)) {
+      failed.push(entry.target);
+    }
+  }
+  if (failed.length === 0) {
+    return '';
+  }
+  return `Run failed: ${failed.join(', ')} did not complete`;
+}
+
 // Strip markdown formatting from summary text so the default summary prints
 // as plain text: code fences are dropped, heading markers, emphasis markers,
 // inline code backticks, links and list bullets render as their bare text.
@@ -724,28 +780,42 @@ async function runSummarizationChain({
         first = false;
       }
     };
+    // The final recorded summary: the deterministic failure status line (when
+    // any agent verdict is failed or any agent receipt is not ok) plus the
+    // sanitized summary text. The status line states that the run failed and
+    // names the targets that did not complete, exactly once, so a failed run
+    // is never reported as fully confirmed; the sanitizer strips timeline
+    // spine bars and code fence markers before the text is stored and
+    // rendered, enforcing the plain-text rule on the recorded text itself.
+    const statusLine = failureStatusLine(results, rejected);
+    const summaryBody = sanitizeSummaryText(
+      qwenSummary.ok ? qwenSummary.text : formalSummary.text
+    );
+    const recordedSummary = [statusLine, summaryBody]
+      .filter((line) => line !== '')
+      .join('\n');
     const recordPrompts = {
       request,
       formalAiPrompt: formalPrompt(formalSource),
       formalAiSystemPrompt: formalSystemPrompt,
       qwenPrompt: qwenPrompt(qwenContext),
       qwenSystemPrompt,
-      qwenSummaryText: qwenSummary.text,
+      qwenSummaryText: recordedSummary,
     };
     writeSections(runRecordSections(results, rejected));
     writeSections(promptSectionsOf(recordPrompts));
-    // CLI: the final summary, then an empty line separator followed by exactly
-    // one line added by the command itself: `Full log:` followed by the exact
-    // folder where this run's recording lies. When a prDir dataset is configured
-    // the recording is accumulated there (datasetTaskDir), so the footer points
-    // at the dataset task folder that gets committed and pushed; otherwise it
-    // points at the local per-command task folder. The footer carries no timeline
-    // spine prefix: it reads exactly `Full log: <path>`. The summary is plain
-    // text by default: no markdown formatting and no timeline spine prefix
-    // (summaryFormat / summarySpine configure that).
-    const finalSummary = qwenSummary.ok ? qwenSummary.text : formalSummary.text;
-    if (finalSummary.trim() !== '') {
-      for (const line of renderSummaryLines(finalSummary, config)) {
+    // CLI: the final recorded summary (status line plus sanitized summary
+    // text), then an empty line separator followed by exactly one line added
+    // by the command itself: `Full log:` followed by the exact folder where
+    // this run's recording lies. When a prDir dataset is configured the
+    // recording is accumulated there (datasetTaskDir), so the footer points at
+    // the dataset task folder that gets committed and pushed; otherwise it
+    // points at the local per-command task folder. The footer carries no
+    // timeline spine prefix: it reads exactly `Full log: <path>`. The summary
+    // is plain text by default: no markdown formatting and no timeline spine
+    // prefix (summaryFormat / summarySpine configure that).
+    if (recordedSummary !== '') {
+      for (const line of renderSummaryLines(recordedSummary, config)) {
         note(line);
       }
     }
@@ -775,11 +845,13 @@ export {
   askForSummary,
   boundaryPositions,
   buildRunRecord,
+  failureStatusLine,
   planSummaryParts,
   promptSectionsOf,
   renderSummaryLines,
   runRecordSections,
   runSummarizationChain,
+  sanitizeSummaryText,
   splitIntoParts,
   stripMarkdown,
   summaryInputBudgetFor,

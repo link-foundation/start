@@ -97,6 +97,17 @@ pub(crate) fn run_natural_language_task(config: &NaturalLanguageConfig, request:
                     println!("[natural-language] {target}: {response}");
                 }
             }
+            // Deterministic failure status line: when any target receipt did
+            // not complete, the run states that it failed and names every
+            // target that did not complete, exactly once, so a failed run is
+            // never reported as fully confirmed. Mirrors the JavaScript
+            // failure status line in js/src/lib/natural-language-summary.js.
+            if !summary.failed.is_empty() {
+                println!(
+                    "[natural-language] Run failed: {} did not complete",
+                    summary.failed.join(", ")
+                );
+            }
             report_summary(&summary);
             if summary.outcomes.is_empty() {
                 1
