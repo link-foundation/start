@@ -129,8 +129,17 @@ const args = [
   '--prompt-file',
   promptFile,
 ];
-if (model) {
-  args.push('--model', model);
+// Configured target names map to references opencode can resolve.
+// agent-commander already maps formal-ai to formalai/formal-ai, but a bare
+// qwen reference is left unmapped and rejected as invalid, so the wrapper
+// maps it to the local strata provider that serves the configured qwen
+// endpoint (http://127.0.0.1:9932/v1).
+const TARGET_MODEL_MAP = {
+  qwen: 'strata/qwen',
+};
+const modelRef = TARGET_MODEL_MAP[model] ?? model;
+if (modelRef) {
+  args.push('--model', modelRef);
 }
 
 const result = spawnSync(process.execPath, args, {

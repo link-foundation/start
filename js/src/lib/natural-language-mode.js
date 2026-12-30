@@ -7,8 +7,12 @@
  * configured. The mode is the single source of console rendering: it streams
  * every session, the summary block and the final authority answer. With
  * `config.summarize` (experimental) streaming and the summary block are
- * silenced and a two-step summarization chain (formal-ai, then qwen; plain chat
- * completions, no tools) prints only its final summary plus the log locations.
+ * silenced and a two-step summarization chain (formal-ai, then qwen; no
+ * tools) prints only its final summary plus the log locations. Each
+ * summarization request is dispatched through agent-commander by default,
+ * like the agentic path; the direct chat-completions post stays available
+ * as the `summaryTransport: 'http'` opt-in and the fallback, never the
+ * default.
  *
  * Agent targets receive the task with the agentic tool set advertised; each
  * planned call is executed here (shell, file read, file write) and fed back
@@ -678,6 +682,11 @@ async function runNaturalLanguageMode(options) {
         cliOutputPath: cliOutputLog.path,
         renderer,
         note,
+        // The same resolved commander the agentic path uses dispatches the
+        // summarization requests by default; direct HTTP stays available as
+        // the `summaryTransport: 'http'` opt-in and the fallback.
+        agentCommander,
+        signal: options.signal,
       });
     } else {
       // Console rendering: the summary block closes the timeline. Rendering only.

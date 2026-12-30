@@ -45,6 +45,43 @@ In plain collection mode, a missing URL, HTTP failure or timeout produces an
 error receipt. Exit zero means the collection completed. Inspect each receipt
 to check provider success. Failure to save a required recording fails the run.
 
+## Using `s` with the local targets
+
+The `s` command sends one request to the configured collection: Formal AI
+runs first as the agent, then Qwen corrects. Quote the task text so your own
+shell leaves it intact. With the local endpoints from the table above,
+
+```bash
+$ s 'Inspect the working tree before changing a file.'
+$ START_NL_TARGETS=formal-ai s 'Draft the release notes.'
+$ START_NL_TARGETS=qwen s 'Check the summary receipts.'
+```
+
+For the JSON fallback, save `~/.config/start-command/natural-language.json`:
+
+```json
+{
+  "enabled": true,
+  "targets": ["formal-ai", "qwen"],
+  "formalAiBaseUrl": "http://127.0.0.1:8080/api/openai/v1",
+  "qwenBaseUrl": "http://127.0.0.1:9932/v1",
+  "executionMode": "sequential",
+  "timeoutMs": 86400000,
+  "summarize": true,
+  "summaryTransport": "agent-commander"
+}
+```
+
+`targets` selects the collection in order. `summaryTransport` routes the
+summarization chain: the default `agent-commander` dispatches both
+summarizer steps through the start-agent CLI, the same route as the agentic
+path. Direct HTTP is opt-in only — set `summaryTransport` to `http` (or
+`START_NL_SUMMARY_TRANSPORT=http`) to post directly to the configured
+endpoints. HTTP is never the default; it also takes over automatically when
+agent-commander is unavailable or cannot launch. See
+[the pi coding agent setup](pi-coding-agent.md) for an alternative agent CLI
+that emits thinking events natively.
+
 ## Enable tools in the JavaScript CLI
 
 Plain targets have no client-side tools. To enable them for one target, add
@@ -88,12 +125,21 @@ on stdin with `--model` and `--json`. The wrapper's source of truth is
 `thinking_steps`) through the receipt envelope so the per-target log
 records the thinking, keeps request-side reasoning in the flattened
 prompt, and execs the agent CLI named by `START_NL_START_AGENT` (the
-installed `agent-commander` CLI by default).
+installed `agent-commander` CLI by default). The wrapper maps the bare
+`qwen` target to `strata/qwen`, the local provider serving the configured
+qwen endpoint, because agent-commander maps `formal-ai` to
+`formalai/formal-ai` but leaves a bare `qwen` reference unmapped. An
+example of the provider configuration lives at
+[examples/opencode.json](examples/opencode.json); for an agent CLI that
+emits thinking events natively instead of dropping reasoning from JSON
+output, see [the pi coding agent setup](pi-coding-agent.md).
 Set `agentCommanderProtocol native` when pointing directly at the native
-executable. Completed native tool calls are recorded once. If the launcher
-is missing or cannot start, the configured HTTP endpoint can take over.
-After a dispatch starts, a failure is recorded without retrying the work
-through another transport.
+executable. Completed native tool calls are recorded once. The
+summarization chain dispatches through agent-commander by default as well,
+so the same setting routes both the agentic path and both summarizer steps.
+If the launcher is missing or cannot start, the configured HTTP endpoint can
+take over. After a dispatch starts, a failure is recorded without retrying
+the work through another transport.
 
 The following keys also accept environment overrides using `START_NL_` plus
 the uppercase name with underscores, for example `START_NL_AGENT_CLEANUP=0`.
@@ -109,6 +155,7 @@ the uppercase name with underscores, for example `START_NL_AGENT_CLEANUP=0`.
 | `handoffTrace` | False. Pass a compact trace between sequential agent targets |
 | `timelineStyle`, `embedJson` | `single` and false. Choose `nested` or enable embedded JSON for more detail |
 | `summarize` | False. Enable a Formal AI and Qwen summary chain over a bounded transcript tail or run record. Keep the complete transcript on disk |
+| `summaryTransport` | `agent-commander`. The summary chain dispatches through agent-commander by default; `http` posts directly to the configured endpoints and is never the default |
 | `summaryInputBudget`, `summaryParts` | 12000 and 2. Larger inputs split recursively with up to 64 pieces per step. A reduction that cannot shrink stops with a diagnostic |
 | `summaryFormat`, `summarySpine` | `plain` and false. Select `markdown` or enable timeline markers |
 

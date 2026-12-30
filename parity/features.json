@@ -34,6 +34,7 @@
           "js/test/natural-language-trace.js",
           "js/test/natural-language-store.js",
           "js/test/natural-language-summary.js",
+          "js/test/natural-language-summary-transport.js",
           "js/test/natural-language-replay.js"
         ]
       },

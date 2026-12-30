@@ -104,6 +104,16 @@ const DEFAULT_AGENT_CONTEXT_BUDGET = 240000;
 // `summaryParts` config key or START_NL_SUMMARY_PARTS.
 const DEFAULT_SUMMARY_PARTS = 2;
 
+// Transport for the summarization chain: 'agent-commander' (the default)
+// routes every summarization request through the start-agent CLI, which owns
+// the connection to the configured models, exactly like the agentic path.
+// 'http' posts directly to the target's chat completions endpoint. Direct
+// HTTP is never the default: it stays available as this explicit opt-in
+// (`summaryTransport` / START_NL_SUMMARY_TRANSPORT) and as the automatic
+// fallback when agent-commander is unavailable or cannot launch.
+const SUMMARY_TRANSPORTS = Object.freeze(['agent-commander', 'http']);
+const DEFAULT_SUMMARY_TRANSPORT = 'agent-commander';
+
 // How the console timeline is drawn. 'single' (default) is the current
 // one-layer timeline built on the output-blocks.js helpers; 'nested' restores
 // the git-log-graph style renderer: a bar spine with branch connectors, the
@@ -349,6 +359,19 @@ function parseSummaryFormat(value, fallback) {
 }
 
 /**
+ * Interpret a summary transport, falling back when it is absent or unknown.
+ * @param {unknown} value - Raw value (string)
+ * @param {string} fallback - Transport used when `value` is absent/unknown
+ * @returns {string} 'agent-commander' or 'http'
+ */
+function parseSummaryTransport(value, fallback) {
+  const normalized = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  return SUMMARY_TRANSPORTS.includes(normalized) ? normalized : fallback;
+}
+
+/**
  * Normalize the `agentSystemPrompts` declaration: formalAi and qwen each
  * paired with an object of `executing` and `summarizing` prompt strings.
  * Non-string prompts fall back to the empty default; a target whose
@@ -471,7 +494,7 @@ function commanderProtocol(value, fallback = 'auto') {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, maxRounds: number|null, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, maxRounds: number|null, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, summaryTransport: string, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(env);
@@ -562,6 +585,13 @@ function loadNaturalLanguageConfig(env = process.env) {
     summaryParts: parsePositiveInt(
       env.START_NL_SUMMARY_PARTS,
       parsePositiveInt(fileConfig.summaryParts, DEFAULT_SUMMARY_PARTS)
+    ),
+    summaryTransport: parseSummaryTransport(
+      env.START_NL_SUMMARY_TRANSPORT,
+      parseSummaryTransport(
+        fileConfig.summaryTransport,
+        DEFAULT_SUMMARY_TRANSPORT
+      )
     ),
     timelineStyle: parseTimelineStyle(
       env.START_NL_TIMELINE_STYLE,
@@ -757,6 +787,8 @@ export {
   DEFAULT_SUMMARY_SPINE,
   DEFAULT_SUMMARY_INPUT_BUDGET,
   DEFAULT_SUMMARY_PARTS,
+  SUMMARY_TRANSPORTS,
+  DEFAULT_SUMMARY_TRANSPORT,
   DEFAULT_AGENT_CONTEXT_BUDGET,
   DEFAULT_AGENT_SYSTEM_PROMPTS,
   TIMELINE_STYLES,
