@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.3.3] - 2026-12-30
+
+Record a deterministic plain-text failure status line when a natural-language run has targets whose receipts did not complete, naming every target that did not complete exactly once, mirroring the JavaScript summary behavior.
+
 ## [1.3.2] - 2026-12-30
 
 Manual patch release.
