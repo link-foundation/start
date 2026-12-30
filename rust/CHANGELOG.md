@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.3.2] - 2026-12-30
+
+Manual patch release.
+
 ## [1.3.1] - 2026-12-30
 
 Persist the verified Docker start time when status or list recovers an abandoned launch. Verify surviving completion watchers and report failed watcher starts in `--resume-all`.
