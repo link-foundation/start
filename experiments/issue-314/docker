@@ -1,0 +1,31 @@
+#!/bin/sh
+# Keep a real completion shell and a distinct logs client alive for the probe.
+set -eu
+cd "$START_APP_FOLDER"
+case "$1" in
+  run) printf '%064d\n' 1 ;;
+  logs)
+    echo "$$" >> followers
+    n=0
+    until [ -f finish ]; do
+      n=$((n+1))
+      [ "$n" -lt 300 ] || exit 1
+      sleep 0.05
+    done
+    ;;
+  inspect)
+    [ -f state ] || exit 1
+    case "$3" in
+      '{{.State.Status}} {{.Id}}')
+        id=1
+        [ ! -f replaced ] || id=2
+        printf '%s %064d\n' "$(cat state)" "$id" ;;
+      '{{.State.Running}} '*)
+        echo 'false 137 false 2026-10-19T00:00:02Z 2026-10-19T00:00:10Z exited false' ;;
+      '{{.State.Running}}') echo false ;;
+      *ExitCode*) echo '137 false 2026-10-19T00:00:02Z 2026-10-19T00:00:10Z' ;;
+      *) exit 1 ;;
+    esac ;;
+  info|image|version|--version|wait) exit 0 ;;
+  *) exit 1 ;;
+esac

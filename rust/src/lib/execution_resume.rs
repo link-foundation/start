@@ -101,6 +101,11 @@ pub trait ResumeHooks {
         Ok(())
     }
 
+    /// True for a new attachment, false for a verified surviving watcher.
+    fn ensure_watcher(&self, session_name: &str, record: &ExecutionRecord) -> Result<bool, String> {
+        self.attach_watcher(session_name, record).map(|()| true)
+    }
+
     /// Launch the command again through its isolation backend.
     fn relaunch(&self, backend: &str, command: &str, options: &IsolationOptions)
         -> IsolationResult;
@@ -119,6 +124,10 @@ impl ResumeHooks for SystemResumeHooks {
     }
 
     fn attach_watcher(&self, session_name: &str, record: &ExecutionRecord) -> Result<(), String> {
+        self.ensure_watcher(session_name, record).map(|_| ())
+    }
+
+    fn ensure_watcher(&self, session_name: &str, record: &ExecutionRecord) -> Result<bool, String> {
         let log_path = (!record.log_path.is_empty()).then(|| PathBuf::from(&record.log_path));
         start_detached_docker_completion_watcher_with(
             session_name,
@@ -136,6 +145,8 @@ impl ResumeHooks for SystemResumeHooks {
                 recover_on_kill: keeps_kill_recovery(session_name, record),
                 deadline: crate::execution_deadline::record_deadline(record),
             },
+            record_option(record, "containerId"),
+            crate::execution_attempt::current_attempt_number(record),
         )
     }
 

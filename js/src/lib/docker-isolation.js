@@ -258,6 +258,7 @@ async function runInDocker(command, options = {}) {
           options.logPath,
           options.executionId || null,
           {
+            containerId,
             recoverOnKill: Boolean(options.onKillResume),
             cpuOptions: options,
             timeoutMs: options.timeoutMs,

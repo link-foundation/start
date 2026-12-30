@@ -86,6 +86,14 @@ impl ResumeHooks for RecordingHooks {
         self.watchers.borrow_mut().push(session_name.to_string());
     }
 
+    fn attach_watcher(&self, session_name: &str, record: &ExecutionRecord) -> Result<(), String> {
+        if session_name == "failed" {
+            return Err("spawn sh EACCES".into());
+        }
+        self.start_watcher(session_name, record);
+        Ok(())
+    }
+
     fn relaunch(
         &self,
         _backend: &str,
@@ -258,4 +266,27 @@ fn formats_the_report_as_json() {
     assert_eq!(parsed["count"], json!(1));
     assert_eq!(parsed["executions"][0]["action"], json!("reattached"));
     assert_eq!(parsed["executions"][0]["backend"], json!("docker"));
+}
+
+#[test]
+fn watcher_failure_does_not_report_success_or_stop_the_batch() {
+    let (_temp, store) =
+        store_with(&[make_record("docker", "failed"), make_record("docker", "ok")]);
+    let result = resume_all_executions_with(
+        Some(&store),
+        Some("json"),
+        &ProbeRunner::docker(Some("running")),
+        &RecordingHooks::default(),
+    );
+    let report: serde_json::Value = serde_json::from_str(&result.output.unwrap()).unwrap();
+    let entries = report["executions"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    for entry in entries {
+        if entry["sessionName"] == "failed" {
+            assert_eq!(entry["action"], "unknown");
+            assert!(entry["message"].as_str().unwrap().contains("EACCES"));
+        } else {
+            assert_eq!(entry["action"], "reattached");
+        }
+    }
 }

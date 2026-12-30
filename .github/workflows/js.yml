@@ -488,8 +488,8 @@ jobs:
         run: |
           sudo apt-get install -y openssh-server
           sudo systemctl start ssh
-          ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -N "" -C "ci-test-key"
-          cat ~/.ssh/id_ed25519.pub >> ~/.ssh/authorized_keys
+          ssh-keygen -t ecdsa -b 384 -f ~/.ssh/id_ecdsa -N "" -C "ci-test-key"
+          cat ~/.ssh/id_ecdsa.pub >> ~/.ssh/authorized_keys
           chmod 600 ~/.ssh/authorized_keys
           mkdir -p ~/.ssh
           cat >> ~/.ssh/config << 'EOF'

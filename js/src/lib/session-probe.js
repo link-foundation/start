@@ -74,9 +74,10 @@ function parseScreenSessionState(output, sessionName) {
  * Probe the isolation session behind an execution record.
  * @param {object} record - Execution record
  * @param {function} runner - Command runner (injectable for tests)
+ * @param {?string} expectedId - Verify the stored container before reattaching
  * @returns {{backend: ?string, sessionName: ?string, state: string, alive: boolean, containerStatus: ?string}}
  */
-function probeSession(record, runner = runCommand) {
+function probeSession(record, runner = runCommand, expectedId = null) {
   const opts = (record && record.options) || {};
   const backend = opts.isolated || null;
   const sessionName = opts.sessionName || null;
@@ -96,14 +97,19 @@ function probeSession(record, runner = runCommand) {
     const result = runner(getDockerCommand(), [
       'inspect',
       '-f',
-      '{{.State.Status}}',
+      expectedId ? '{{.State.Status}} {{.Id}}' : '{{.State.Status}}',
       sessionName,
     ]);
     if (!result.success) {
       probe.state = SessionState.MISSING;
       return probe;
     }
-    probe.containerStatus = String(result.stdout || '').trim() || null;
+    const status = String(result.stdout || '').trim();
+    if (expectedId && !status.endsWith(` ${expectedId}`)) {
+      return probe;
+    }
+    probe.containerStatus =
+      (expectedId ? status.split(' ')[0] : status) || null;
     probe.state = mapDockerStatusToState(probe.containerStatus);
   } else if (backend === 'screen') {
     const result = runner('screen', ['-ls']);
