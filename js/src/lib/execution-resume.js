@@ -838,6 +838,7 @@ async function resumeExecution(store, identifier, deps = {}) {
         updated.logPath || null,
         updated.uuid || null,
         {
+          containerId: updated.options.containerId,
           since: attempt.startedAt,
           ...(opts.timeoutMs
             ? { timeoutMs: opts.timeoutMs, stopTimeout: opts.stopTimeout }

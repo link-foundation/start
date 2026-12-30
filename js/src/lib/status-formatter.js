@@ -225,6 +225,9 @@ function readExitCodeFromLog(logPath) {
  * @returns {void}
  */
 function applyEndTime(enriched, dockerState, footerFinishedAt) {
+  if (dockerState?.startedAt) {
+    enriched.containerStartedAt = dockerState.startedAt;
+  }
   if (enriched.endTime) {
     return;
   }

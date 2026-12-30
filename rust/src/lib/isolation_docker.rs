@@ -199,6 +199,8 @@ pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResu
                             attempt_number: None,
                             deadline: options.timeout_ms.map(|ms| (ms, options.stop_timeout)),
                         },
+                        Some(&container_id),
+                        1,
                     );
                 }
 

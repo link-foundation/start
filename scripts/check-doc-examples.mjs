@@ -715,7 +715,12 @@ async function verifyExecutionControls(implementation, context) {
     assert.equal(inspect('{{.Config.StopTimeout}}'), stopTimeout);
     assert.equal(status().status, 'executing');
     assert.equal(status().options.stopTimeout, Number(stopTimeout));
-    report(commands.resumeAll, /^ {4}action reattached$/m);
+    // Explicit resume already started this attempt's completion watcher.
+    for (let pass = 0; pass < 2; pass++) {
+      const resumed = run(commands.resumeAll);
+      assert.match(resumed, /^ {4}action running$/m);
+      assert.match(resumed, /Verified existing completion watcher/);
+    }
 
     const followed = await withAttachedTerminal(
       cliCommand,

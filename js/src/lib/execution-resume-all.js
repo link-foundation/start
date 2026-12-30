@@ -8,11 +8,10 @@
  * `executing` forever. `--resume-all` repairs that state:
  *
  * - reattached: a live docker container gets a fresh completion watcher.
- * - running:    a live screen/tmux session needs nothing (its logging is
- *               in-session), it is only reported.
+ * - running:    the Docker watcher survived, or the session logs in place.
  * - reconciled: the session is gone, so the record is finalized from the same
  *               evidence `--status` uses (docker exit code, log footer).
- * - unknown:    the backend cannot be probed locally (ssh), left untouched.
+ * - unknown:    liveness, identity or watcher startup was unconfirmed.
  *
  * Commands are never silently restarted here: resuming actual work is an
  * explicit, per-session decision made with `--resume`.
@@ -26,6 +25,7 @@ import { escapeForLinksNotation } from './output-blocks.js';
 import { runCommand } from './execution-control.js';
 import { SessionState, probeSession } from './session-probe.js';
 import { enrichDetachedStatus } from './status-formatter.js';
+import { currentAttemptNumber } from './execution-attempt.js';
 import { hasActiveLaunch } from './launch-owner.js';
 
 /**
@@ -110,7 +110,9 @@ function resumeAllExecutions(store, deps = {}) {
   }
 
   const runner = deps.runner || runCommand;
-  const probeFn = deps.probe || ((record) => probeSession(record, runner));
+  const probeFn =
+    deps.probe ||
+    ((record) => probeSession(record, runner, record.options?.containerId));
   const startWatcher =
     deps.startWatcher || startDetachedDockerCompletionWatcher;
   const reconcile = deps.reconcile || enrichDetachedStatus;
@@ -153,39 +155,47 @@ function resumeAllExecutions(store, deps = {}) {
     }
 
     if (probe.alive && probe.backend === 'docker') {
-      startWatcher(
-        sessionName,
-        getDockerContainerCleanupPolicy(record.options || {}),
-        record.logPath || null,
-        record.uuid || null,
-        {
-          ...(record.options?.timeoutMs
-            ? {
-                timeoutMs: record.options.timeoutMs,
-                stopTimeout: record.options.stopTimeout,
-              }
-            : {}),
-          ...(record.attempt
-            ? {
-                since: record.attempt.startedAt,
-                attemptNumber: record.attempt.number,
-                recoverOnKill:
-                  Boolean(record.options?.onKillResume) &&
-                  ['docker-start', 'automatic-recovery', 'relaunch'].includes(
-                    record.attempt.mode
-                  ),
-              }
-            : {}),
+      let action = ResumeAllAction.UNKNOWN;
+      let message = `Could not confirm completion watcher startup for running container: ${sessionName}`;
+      try {
+        const receipt = startWatcher(
+          sessionName,
+          getDockerContainerCleanupPolicy(record.options || {}),
+          record.logPath || null,
+          record.uuid || null,
+          {
+            containerId: record.options?.containerId,
+            ownerAttempt: currentAttemptNumber(record),
+            ...(record.options?.timeoutMs
+              ? {
+                  timeoutMs: record.options.timeoutMs,
+                  stopTimeout: record.options.stopTimeout,
+                }
+              : {}),
+            ...(record.attempt
+              ? {
+                  since: record.attempt.startedAt,
+                  attemptNumber: record.attempt.number,
+                  recoverOnKill:
+                    Boolean(record.options?.onKillResume) &&
+                    ['docker-start', 'automatic-recovery', 'relaunch'].includes(
+                      record.attempt.mode
+                    ),
+                }
+              : {}),
+          }
+        );
+        if (receipt === 'running') {
+          action = ResumeAllAction.RUNNING;
+          message = `Verified existing completion watcher for running container: ${sessionName}`;
+        } else if (receipt === true) {
+          action = ResumeAllAction.REATTACHED;
+          message = `Re-attached completion watcher to running container: ${sessionName}`;
         }
-      );
-      executions.push(
-        describeRecord(
-          record,
-          probe,
-          ResumeAllAction.REATTACHED,
-          `Re-attached completion watcher to running container: ${sessionName}`
-        )
-      );
+      } catch (error) {
+        message += ` (${error.message})`;
+      }
+      executions.push(describeRecord(record, probe, action, message));
       continue;
     }
 
@@ -207,7 +217,9 @@ function resumeAllExecutions(store, deps = {}) {
           record,
           probe,
           ResumeAllAction.UNKNOWN,
-          `Session liveness cannot be probed locally: ${sessionName || record.uuid}`
+          probe.backend === 'docker'
+            ? `Could not verify Docker container identity and liveness: ${sessionName || record.uuid}`
+            : `Session liveness cannot be probed locally: ${sessionName || record.uuid}`
         )
       );
       continue;

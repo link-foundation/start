@@ -61,6 +61,7 @@ import { restoreBaseCpu, clampCpuToDaemon } from './resume-resources.js';
 import * as evidence from './exit-evidence.js';
 import {
   readAttemptLogTail,
+  currentAttemptNumber,
   nextAttemptNumber,
   appendLifecycle,
   archiveAttempt,
@@ -556,6 +557,8 @@ function recoverKilledExecution(params = {}) {
       record.uuid,
       {
         since,
+        ownerAttempt: currentAttemptNumber(record),
+        containerId: record.options.containerId,
         recoverOnKill: true,
         ...(opts.timeoutMs
           ? { timeoutMs: opts.timeoutMs, stopTimeout: opts.stopTimeout }

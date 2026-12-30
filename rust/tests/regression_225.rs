@@ -320,6 +320,7 @@ mod with_fake_docker {
                         assert_eq!(r["status"], "executing", "{mismatch}");
                         assert!(r["exitCode"].is_null());
                         assert_eq!(r["options"]["launchPending"], true);
+                        assert!(r["containerStartedAt"].is_null());
                     }
                 },
             );
@@ -330,32 +331,49 @@ mod with_fake_docker {
     fn pending_exit_survives_reopen_without_taking_the_database_lock() {
         let fixtures: Value =
             serde_json::from_str(include_str!("../../parity/fixtures/contracts.json")).unwrap();
-        let temp = TempDir::new().unwrap();
-        let mut record = abandoned();
-        record.options.remove("containerId");
-        let store = store_with(&temp, &record);
-        let mut lock =
-            start_command::execution_store::LockManager::new(temp.path().join("executions.lock"));
-        assert!(lock.acquire(1000));
-        with_docker(
-            &format!("echo '{}'", fixtures["reservation-inspect"]),
-            || {
-                let result = status_json(&store, &record.uuid);
-                let saved = test_store(temp.path()).get(&record.uuid).unwrap().to_json();
-                for r in [result, saved] {
-                    assert_eq!(
-                        serde_json::json!({"status":r["status"],"exitCode":r["exitCode"],"launchPending":r["options"]["launchPending"]}),
-                        fixtures["launch-exit"]
-                    );
-                }
-            },
-        );
-        lock.release();
-        record
-            .options
-            .insert("launchPending".into(), Value::Bool(false));
-        store.save(&record).unwrap();
-        assert_eq!(store.get(&record.uuid).unwrap().exit_code, Some(137));
+        for list in [false, true] {
+            let temp = TempDir::new().unwrap();
+            let mut record = abandoned();
+            record.options.remove("containerId");
+            let store = store_with(&temp, &record);
+            let mut lock = start_command::execution_store::LockManager::new(
+                temp.path().join("executions.lock"),
+            );
+            assert!(lock.acquire(1000));
+            with_docker(
+                &format!("echo '{}'", fixtures["reservation-inspect"]),
+                || {
+                    let result = if list {
+                        let output = list_executions(Some(&store), Some("json")).output.unwrap();
+                        serde_json::from_str::<Value>(&output).unwrap()["executions"][0].clone()
+                    } else {
+                        status_json(&store, &record.uuid)
+                    };
+                    let saved = test_store(temp.path()).get(&record.uuid).unwrap().to_json();
+                    for r in [result, saved] {
+                        assert_eq!(
+                            r["options"]["containerId"],
+                            fixtures["reservation-inspect"][0]
+                        );
+                        assert_eq!(
+                            serde_json::json!({"status":r["status"],"exitCode":r["exitCode"],"launchPending":r["options"]["launchPending"],"containerStartedAt":r["containerStartedAt"]}),
+                            fixtures["launch-exit"]
+                        );
+                    }
+                },
+            );
+            lock.release();
+            record
+                .options
+                .insert("launchPending".into(), Value::Bool(false));
+            store.save(&record).unwrap();
+            let folded = test_store(temp.path()).get(&record.uuid).unwrap();
+            assert_eq!(folded.exit_code, Some(137));
+            assert_eq!(
+                folded.container_started_at.as_deref(),
+                fixtures["launch-exit"]["containerStartedAt"].as_str()
+            );
+        }
     }
 
     #[test]

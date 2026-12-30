@@ -62,6 +62,7 @@ function observation(stored, reported, stopped = false) {
       endTimeSource,
       observedAt,
       containerId: reported.options.containerId,
+      containerStartedAt: reported.containerStartedAt,
     };
   }
   return change.removed || change.pause || change.exit ? change : null;
@@ -110,6 +111,9 @@ function apply(record, { key, removed, pause, exit }) {
     record.endTimeSource = exit.endTimeSource;
     record.observedAt = exit.observedAt ?? undefined;
     opts.launchPending = false;
+    if (exit.containerStartedAt) {
+      record.containerStartedAt = exit.containerStartedAt;
+    }
     if (exit.containerId) {
       opts.containerId = exit.containerId;
     }
