@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.3.5] - 2026-12-31
+
+Manual patch release.
+
 ## [1.3.4] - 2026-12-31
 
 Distinguish Docker access denial, connection failure, timeout, and unknown readiness errors. Report when execution did not start, omit private endpoints, and retry only transient read probes once.
