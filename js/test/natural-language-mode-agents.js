@@ -16,11 +16,74 @@ import {
   toolCallResponse,
 } from './natural-language-mode-helpers.js';
 
+// A fake start-agent CLI on the stdin protocol: each invocation appends its
+// stdin payload to the capture file and answers with a settled stop round, so
+// the dispatch loop's per-pattern models and messages are observable.
+function writeFakeCommander(dir, name = 'start-agent') {
+  const impl = path.join(dir, `${name}.mjs`);
+  fs.writeFileSync(
+    impl,
+    [
+      "import fs from 'node:fs';",
+      'const payload = fs.readFileSync(0, "utf8");',
+      'if (process.env.NL_CAPTURE)',
+      '  fs.appendFileSync(process.env.NL_CAPTURE, payload + "\\n");',
+      "console.log(JSON.stringify({choices:[{message:{content:'done'}}]}));",
+    ].join('\n'),
+    'utf8'
+  );
+  const bin = path.join(
+    dir,
+    process.platform === 'win32' ? `${name}.cmd` : name
+  );
+  fs.writeFileSync(
+    bin,
+    process.platform === 'win32'
+      ? `@echo off\r\n"${process.execPath}" "${impl}" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${impl}" "$@"\n`,
+    { mode: 0o755 }
+  );
+  return bin;
+}
+
+// A fake pi model definitions file for the START_NL_PI_MODELS override: each
+// provider declares one model with the given context window and output reserve.
+function writePiModels(dir, providers) {
+  const file = path.join(dir, 'pi-models.json');
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      providers: Object.fromEntries(
+        Object.entries(providers).map(
+          ([name, { contextWindow, maxTokens }]) => [
+            name,
+            { models: [{ contextWindow, maxTokens }] },
+          ]
+        )
+      ),
+    }),
+    'utf8'
+  );
+  return file;
+}
+
 describe('natural-language-mode agent target integration', () => {
   const realFetch = globalThis.fetch;
+  const realPiModels = process.env.START_NL_PI_MODELS;
+  const realCapture = process.env.NL_CAPTURE;
 
   afterEach(() => {
     globalThis.fetch = realFetch;
+    if (realPiModels === undefined) {
+      delete process.env.START_NL_PI_MODELS;
+    } else {
+      process.env.START_NL_PI_MODELS = realPiModels;
+    }
+    if (realCapture === undefined) {
+      delete process.env.NL_CAPTURE;
+    } else {
+      process.env.NL_CAPTURE = realCapture;
+    }
   });
 
   // A single-tool-call round: the shared helper with empty assistant content.
@@ -256,6 +319,122 @@ describe('natural-language-mode agent target integration', () => {
     expect(summary.failures).toBe(0);
     expect(summary.results).toHaveLength(1);
     expect(summary.results[0].ok).toBe(false);
+    cleanup(logDir);
+  });
+
+  it('dispatches every declared pi pattern separately with its own run, log and trace', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const capture = path.join(tmp, 'capture.jsonl');
+    const bin = writeFakeCommander(tmp);
+    process.env.NL_CAPTURE = capture;
+    process.env.START_NL_PI_MODELS = writePiModels(tmp, {
+      alpha: { contextWindow: 200000, maxTokens: 2000 },
+      beta: { contextWindow: 200000, maxTokens: 2000 },
+    });
+    const config = {
+      ...agentConfig(logDir, ['pi']),
+      handoffTrace: true,
+      agentCommander: { available: true, bin },
+      agentModels: { pi: ['alpha/model-a:high', 'beta/model-b:high'] },
+    };
+    const notes = [];
+    const summary = await runNaturalLanguageMode({
+      request: 'do the thing',
+      config,
+      cwd: tmp,
+      note: (m) => notes.push(m),
+    });
+    // Every declared pattern dispatches once, in declaration order.
+    expect(summary.results).toHaveLength(2);
+    expect(summary.results.map((r) => r.model)).toEqual([
+      'alpha/model-a:high',
+      'beta/model-b:high',
+    ]);
+    expect(summary.results.every((r) => r.target === 'pi' && r.ok)).toBe(true);
+    // Each dispatch ran through the commander with its own model pattern.
+    const payloads = fs
+      .readFileSync(capture, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(payloads).toHaveLength(2);
+    expect(payloads.map((p) => p.model)).toEqual([
+      'alpha/model-a:high',
+      'beta/model-b:high',
+    ]);
+    // The first dispatch carries no trace; the second receives the first's
+    // trace handoff as a system message before the task message.
+    expect(payloads[0].messages[0]).toEqual({
+      role: 'user',
+      content: 'do the thing',
+    });
+    expect(payloads[1].messages[0].role).toBe('system');
+    expect(payloads[1].messages[0].content).toContain('Final answer: done');
+    expect(payloads[1].messages.at(-1)).toEqual({
+      role: 'user',
+      content: 'do the thing',
+    });
+    // Each dispatch gets its own numbered log; the recordings never collide.
+    const [first, second] = summary.results;
+    expect(first.logPath).not.toBe(second.logPath);
+    expect(path.basename(first.logPath)).toMatch(/-1\.log$/);
+    expect(path.basename(second.logPath)).toMatch(/-2\.log$/);
+    expect(fs.readFileSync(first.logPath, 'utf8')).toContain(
+      'Agentic execution transcript'
+    );
+    expect(fs.readFileSync(second.logPath, 'utf8')).toContain(
+      'Agentic execution transcript'
+    );
+    // Two session blocks: exactly one handoff separator between them.
+    expect(notes.filter((line) => line.startsWith('├'))).toHaveLength(1);
+    cleanup(tmp);
+    cleanup(logDir);
+  });
+
+  it('resolves the context budget per dispatched pattern', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const capture = path.join(tmp, 'capture.jsonl');
+    const bin = writeFakeCommander(tmp);
+    process.env.NL_CAPTURE = capture;
+    // The tiny provider (window 20, output reserve 15) leaves a ceiling of 5
+    // characters; the big provider (window 100000) leaves a generous one.
+    process.env.START_NL_PI_MODELS = writePiModels(tmp, {
+      tiny: { contextWindow: 20, maxTokens: 15 },
+      big: { contextWindow: 100000, maxTokens: 1000 },
+    });
+    const config = {
+      ...agentConfig(logDir, ['pi']),
+      agentCommander: { available: true, bin },
+      agentModels: { pi: ['tiny/small:high', 'big/large:high'] },
+    };
+    const summary = await runNaturalLanguageMode({
+      request: 'do the thing',
+      config,
+      cwd: tmp,
+    });
+    // The tiny pattern's ceiling rejects the request before any dispatch...
+    expect(summary.results).toHaveLength(2);
+    expect(summary.results[0].model).toBe('tiny/small:high');
+    expect(summary.results[0].ok).toBe(false);
+    expect(summary.results[0].error).toBe(
+      'required messages exceed the context budget'
+    );
+    expect(summary.results[0].stopReason).toBe('context-budget');
+    // ...while the big pattern's ceiling admits it and the run settles.
+    expect(summary.results[1].model).toBe('big/large:high');
+    expect(summary.results[1].ok).toBe(true);
+    expect(summary.results[1].settled).toBe(true);
+    // Only the admitted pattern reached the commander.
+    const payloads = fs
+      .readFileSync(capture, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line));
+    expect(payloads).toHaveLength(1);
+    expect(payloads[0].model).toBe('big/large:high');
+    cleanup(tmp);
     cleanup(logDir);
   });
 });

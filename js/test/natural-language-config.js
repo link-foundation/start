@@ -24,6 +24,7 @@ import {
   agentSystemPromptFor,
   agentToolFor,
   agentModelFor,
+  agentModelsFor,
   parseAgentModels,
   configFilePath,
   targetEnvFor,
@@ -632,10 +633,17 @@ describe('natural-language-config agentModels and agent tools', () => {
       },
       'formal-ai': 'strata/qwen',
     });
-    // A provider map dispatches its first declared pattern.
+    // A provider map dispatches its first declared pattern through
+    // agentModelFor, and every declared pattern through agentModelsFor.
     expect(agentModelFor('pi', cfg)).toBe('formal-ai/formal-ai:high');
+    expect(agentModelsFor('pi', cfg)).toEqual([
+      'formal-ai/formal-ai:high',
+      'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
+    ]);
     expect(agentModelFor('formal-ai', cfg)).toBe('strata/qwen');
+    expect(agentModelsFor('formal-ai', cfg)).toEqual(['strata/qwen']);
     expect(agentModelFor('qwen', cfg)).toBeNull();
+    expect(agentModelsFor('qwen', cfg)).toEqual([]);
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
@@ -662,6 +670,67 @@ describe('natural-language-config agentModels and agent tools', () => {
     expect(agentModelFor('pi', { agentModels: [] })).toBeNull();
     expect(agentModelFor('pi', { agentModels: { pi: '' } })).toBeNull();
     expect(agentModelFor('pi', { agentModels: { pi: [] } })).toBeNull();
+  });
+
+  it('agentModelsFor yields a single pattern as a one-element array', () => {
+    expect(
+      agentModelsFor('formal-ai', {
+        agentModels: { 'formal-ai': 'strata/qwen' },
+      })
+    ).toEqual(['strata/qwen']);
+    expect(
+      agentModelsFor('pi', { agentModels: { pi: 'qwen/qwen4:high' } })
+    ).toEqual(['qwen/qwen4:high']);
+  });
+
+  it('agentModelsFor yields the filtered entries of an array declaration', () => {
+    expect(
+      agentModelsFor('pi', {
+        agentModels: {
+          pi: [
+            'formal-ai/formal-ai:high',
+            '',
+            42,
+            null,
+            'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
+          ],
+        },
+      })
+    ).toEqual([
+      'formal-ai/formal-ai:high',
+      'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
+    ]);
+    expect(agentModelsFor('pi', { agentModels: { pi: [] } })).toEqual([]);
+    expect(agentModelsFor('pi', { agentModels: { pi: ['', 7] } })).toEqual([]);
+  });
+
+  it('agentModelsFor yields map values in declaration order', () => {
+    expect(
+      agentModelsFor('pi', {
+        agentModels: {
+          pi: {
+            formalAi: 'formal-ai/formal-ai:high',
+            qwen: 'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
+          },
+        },
+      })
+    ).toEqual([
+      'formal-ai/formal-ai:high',
+      'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
+    ]);
+    // Non-string and empty entries are filtered out of the map values.
+    expect(
+      agentModelsFor('pi', { agentModels: { pi: { a: '', b: 5, c: 'ok' } } })
+    ).toEqual(['ok']);
+  });
+
+  it('agentModelsFor yields nothing for an undeclared or malformed target', () => {
+    expect(agentModelsFor('pi', {})).toEqual([]);
+    expect(agentModelsFor('pi', { agentModels: null })).toEqual([]);
+    expect(agentModelsFor('pi', { agentModels: [] })).toEqual([]);
+    expect(agentModelsFor('pi', { agentModels: { pi: '' } })).toEqual([]);
+    expect(agentModelsFor('pi', { agentModels: { pi: 42 } })).toEqual([]);
+    expect(agentModelsFor('other', { agentModels: { pi: 'x' } })).toEqual([]);
   });
 });
 

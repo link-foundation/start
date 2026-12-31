@@ -198,8 +198,9 @@ const DEFAULT_AGENT_SYSTEM_PROMPTS = Object.freeze({
 //     pi: { 'formal-ai': 'formal-ai/formal-ai:high', qwen: 'qwen/<model>:high' },
 //   }
 // An entry is either a single pattern string or a map of provider name to
-// pattern; with a map the first declared pattern is dispatched (declaration
-// order is the preference) and the rest document the alternatives. Config-file
+// pattern (an array of patterns is tolerated as a list); agentModelsFor yields
+// every declared pattern in declaration order, and each pattern is dispatched
+// separately with its own session block, trace handoff and budget. Config-file
 // only (like targetEnv); the default is empty, so targets without an entry
 // dispatch with their target name as the model, exactly as before.
 const DEFAULT_AGENT_MODELS = Object.freeze({});
@@ -837,9 +838,9 @@ function parseAgentModels(value) {
 /**
  * The model pattern one target dispatches with, or null when it declares none
  * (the target name is used as the model, as before). A string entry is the
- * pattern; a provider map contributes its first declared pattern (declaration
- * order is the preference), so both providers' thinking-enabled patterns can
- * be declared while one is dispatched.
+ * pattern; a provider map contributes its first declared pattern. The dispatch
+ * loop uses agentModelsFor to dispatch every declared pattern separately; this
+ * stays the first-pattern accessor.
  * @param {string} target - Target name
  * @param {object} config - Natural-language configuration
  * @returns {string|null} The model pattern, or null
@@ -865,6 +866,45 @@ function agentModelFor(target, config) {
     }
   }
   return null;
+}
+
+/**
+ * Every model pattern one target dispatches with, in declaration order: a
+ * string entry yields a single-element array, an array entry yields its
+ * filtered entries (the non-empty strings), and a provider map yields its
+ * values in declaration order. A target that declares no patterns (or a
+ * malformed declaration) yields the empty array, so the dispatch loop runs the
+ * target once with the target name as the model, exactly as before. Each
+ * pattern the loop receives is dispatched separately: its own run, session
+ * block, trace handoff and budget.
+ * @param {string} target - Target name
+ * @param {object} config - Natural-language configuration
+ * @returns {string[]} The model patterns (possibly empty)
+ */
+function agentModelsFor(target, config) {
+  const declared = config?.agentModels;
+  if (
+    declared === undefined ||
+    declared === null ||
+    typeof declared !== 'object'
+  ) {
+    return [];
+  }
+  const entry = declared[target];
+  if (typeof entry === 'string') {
+    return entry === '' ? [] : [entry];
+  }
+  if (Array.isArray(entry)) {
+    return entry.filter(
+      (pattern) => typeof pattern === 'string' && pattern !== ''
+    );
+  }
+  if (entry !== null && typeof entry === 'object') {
+    return Object.values(entry).filter(
+      (pattern) => typeof pattern === 'string' && pattern !== ''
+    );
+  }
+  return [];
 }
 
 /**
@@ -942,6 +982,7 @@ export {
   agentSystemPromptFor,
   agentToolFor,
   agentModelFor,
+  agentModelsFor,
   loadNaturalLanguageConfig,
   slugifyRequest,
   slugTruncated,
