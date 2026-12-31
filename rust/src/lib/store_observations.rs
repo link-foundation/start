@@ -18,6 +18,11 @@ pub(super) fn identity(r: &ExecutionRecord) -> Value {
         r.options.get("resumeCount")
     ])
 }
+impl ExecutionRecord {
+    pub(crate) fn same_attempt(&self, other: &Self) -> bool {
+        identity(self) == identity(other)
+    }
+}
 // An exit observed while the launcher waits must survive the final save.
 pub(super) fn merge_launch(current: &ExecutionRecord, record: &ExecutionRecord) -> ExecutionRecord {
     if record.options.get("launchPending") != Some(&Value::Bool(false))
@@ -25,7 +30,16 @@ pub(super) fn merge_launch(current: &ExecutionRecord, record: &ExecutionRecord) 
         || !current.status.is_terminal()
         || identity(current) != identity(record)
     {
-        return record.clone();
+        let mut merged = record.clone();
+        if let Some(at) = current.options.get("stopRequestedAt") {
+            if identity(current) == identity(record) {
+                merged
+                    .options
+                    .entry("stopRequestedAt".to_string())
+                    .or_insert_with(|| at.clone());
+            }
+        }
+        return merged;
     }
     let mut merged = current.clone();
     for (key, value) in &record.options {
@@ -86,6 +100,15 @@ fn apply(r: &mut ExecutionRecord, change: &Value) {
         return;
     }
     let text = |v: &Value| v.as_str().map(str::to_owned);
+    let stop = &change["stop"];
+    if stop.is_object() && json!(r.options.get("stopRequestedAt")) == stop["previous"] {
+        if stop["at"].is_null() {
+            r.options.remove("stopRequestedAt");
+        } else {
+            r.options
+                .insert("stopRequestedAt".into(), stop["at"].clone());
+        }
+    }
     let e = &change["exit"];
     if e.is_object()
         && pending(r)
@@ -120,7 +143,7 @@ fn apply(r: &mut ExecutionRecord, change: &Value) {
             r.options = if paused {
                 paused_options(&r.options, None, None, at)
             } else {
-                cleared_pause_options(&r.options, "reconcile", at)
+                cleared_pause_options(&r.options, p["endedBy"].as_str().unwrap_or("reconcile"), at)
             };
         }
     }
@@ -132,19 +155,73 @@ fn read(file: &PathBuf) -> Option<Vec<Value>> {
 
 impl ExecutionStore {
     fn publish(&self, changes: Vec<Value>, suffix: &str) -> std::io::Result<()> {
+        let batch = format!(
+            "{}-{}",
+            chrono::Utc::now().timestamp_millis(),
+            uuid::Uuid::new_v4()
+        );
+        self.publish_batch(changes, suffix, &batch)
+    }
+
+    fn publish_batch(&self, changes: Vec<Value>, suffix: &str, batch: &str) -> std::io::Result<()> {
         if changes.is_empty() {
             return Ok(());
         }
         let dir = self.app_folder.join("observations");
         fs::create_dir_all(&dir)?;
-        let file = dir.join(format!(
-            "{}-{}.{}",
-            chrono::Utc::now().timestamp_millis(),
-            uuid::Uuid::new_v4(),
-            suffix
-        ));
+        let file = dir.join(format!("{batch}.{suffix}"));
         crate::atomic_write::atomic_write(&file, &serde_json::to_vec(&changes)?)
     }
+    // The undo sorts after the intent even within one clock tick. Compare
+    // markers on replay so a late rejection cannot undo a later stop.
+    pub(crate) fn request_stop(
+        &self,
+        record: &ExecutionRecord,
+    ) -> Result<impl FnOnce() + '_, String> {
+        let key = identity(record);
+        let previous = json!(record.options.get("stopRequestedAt"));
+        let mut now = chrono::Utc::now();
+        if let Some(last) = previous
+            .as_str()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        {
+            if last.timestamp_millis() >= now.timestamp_millis() {
+                now = last.with_timezone(&chrono::Utc) + chrono::Duration::milliseconds(1);
+            }
+        }
+        let at = json!(now.to_rfc3339());
+        let batch = format!("{}-{}", now.timestamp_millis(), uuid::Uuid::new_v4());
+        let change = json!({"key":key, "stop":{"previous":previous, "at":at}});
+        self.publish_batch(vec![change], "json", &batch)
+            .map_err(|e| e.to_string())?;
+        self.log(&format!("Queued stop intent for {}", record.uuid));
+        let uuid = record.uuid.clone();
+        let owns_intent = move |key: &Value, at: &Value| {
+            self.get(&uuid).is_some_and(|r| {
+                identity(&r) == *key && r.options.get("stopRequestedAt") == Some(at)
+            })
+        };
+        if !owns_intent(&key, &at) {
+            return Err("Execution or stop intent changed before dispatch".into());
+        }
+        Ok(move || {
+            if !owns_intent(&key, &at) {
+                return;
+            }
+            let undo = json!({"key":key, "stop":{"previous":at, "at":previous}});
+            if let Err(e) = self.publish_batch(vec![undo], "undo.json", &batch) {
+                self.log(&format!("Could not restore stop intent: {e}"));
+            }
+        })
+    }
+
+    pub(crate) fn queue_pause_end(&self, record: &ExecutionRecord, action: &str) {
+        let pause = json!({"paused":false, "previous":pause_time(record), "at":chrono::Utc::now().to_rfc3339(), "endedBy":action});
+        if let Err(e) = self.publish(vec![json!({"key":identity(record), "pause":pause})], "json") {
+            self.log(&format!("Could not record end of pause: {e}"));
+        }
+    }
+
     pub fn queue_observations(&self, stored: &[ExecutionRecord], reported: &[ExecutionRecord]) {
         let changes = stored
             .iter()

@@ -145,6 +145,7 @@
         ],
         "tests": [
           "js/test/cli.js",
+          "js/test/regression-321.js",
           "js/test/command-stream-log.js",
           "js/test/version.js",
           "js/test/regression-201.js",
@@ -166,6 +167,7 @@
         ],
         "tests": [
           "rust/tests/integration.rs",
+          "rust/tests/regression_321.rs",
           "rust/tests/regression_253.rs",
           "rust/tests/signal_handler.rs",
           "rust/tests/regression_201.rs",
@@ -1189,6 +1191,7 @@
         ],
         "tests": [
           "js/test/execution-store.js",
+          "js/test/regression-321.js",
           "js/test/regression-225.js",
           "js/test/regression-193.js",
           "js/test/regression-263.js",
@@ -1212,6 +1215,7 @@
         ],
         "tests": [
           "rust/tests/execution_store.rs",
+          "rust/tests/regression_321.rs",
           "rust/tests/regression_225.rs",
           "rust/tests/regression_193.rs",
           "rust/tests/regression_263_status.rs",
@@ -1588,6 +1592,7 @@
         ],
         "tests": [
           "js/test/execution-control.js",
+          "js/test/regression-321.js",
           "js/test/execution-attach.js",
           "js/test/regression-263.js",
           "js/test/regression-265.js",
@@ -1605,6 +1610,7 @@
         ],
         "tests": [
           "rust/tests/execution_control.rs",
+          "rust/tests/regression_321.rs",
           "rust/tests/regression_263.rs",
           "rust/tests/regression_263_status.rs",
           "rust/tests/regression_265.rs"
@@ -2009,6 +2015,7 @@
           "js/src/lib/recovery-delay.js"
         ],
         "tests": [
+          "js/test/regression-321.js",
           "js/test/regression-181.js",
           "js/test/regression-209.js",
           "js/test/regression-191.js"
@@ -2021,6 +2028,7 @@
           "rust/src/lib/recovery_delay.rs"
         ],
         "tests": [
+          "rust/tests/regression_321.rs",
           "rust/tests/regression_181.rs",
           "rust/tests/regression_209.rs",
           "rust/tests/regression_191.rs"

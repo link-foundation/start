@@ -562,10 +562,10 @@ impl ExecutionStore {
                 .and_then(|i| records.get(i))
                 .ok_or("Execution disappeared before launch reservation")?;
             if crate::launch_owner::has_active_launch(current)
-                || current.attempt.as_ref().map(|a| a.number)
-                    != previous.attempt.as_ref().map(|a| a.number)
+                || !current.same_attempt(previous)
+                || current.options.get("stopRequestedAt") != previous.options.get("stopRequestedAt")
             {
-                return Err("A different resume already reserved this execution".into());
+                return Err("Execution or stop intent changed before launch reservation".into());
             }
         }
 

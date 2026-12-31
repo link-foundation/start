@@ -35,6 +35,7 @@ import {
   retire,
   mirror,
   sameAttempt,
+  canReserveLaunch,
   mergeLaunch,
 } from './store-observations.js';
 import { atomicWrite } from './atomic-write.js';
@@ -514,14 +515,10 @@ class ExecutionStore {
       ) {
         return false;
       }
-      if (previous) {
-        if (
-          !current ||
-          hasActiveLaunch(current) ||
-          (current.attempt?.number || 0) !== (previous.attempt?.number || 0)
-        ) {
-          throw new Error('A different resume already reserved this execution');
-        }
+      if (previous && !canReserveLaunch(current, previous)) {
+        throw new Error(
+          'Execution or stop intent changed before launch reservation'
+        );
       }
 
       if (existingIndex >= 0) {

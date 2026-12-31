@@ -740,18 +740,41 @@ fn tracks_stop_intent(record: &ExecutionRecord) -> bool {
         || record.options.get("paused").and_then(Value::as_bool) == Some(true)
 }
 
-/// Save the stop timestamp before sending a signal and return the previous marker.
-fn mark_stop_requested(store: &ExecutionStore, record: &mut ExecutionRecord) -> Option<Value> {
-    if !tracks_stop_intent(record) {
-        return None;
+// The signal may have arrived even if Docker's reply did not.
+fn lost_reply(result: &CommandRunOutput) -> bool {
+    let detail = format!(
+        "{} {}",
+        result.stderr,
+        result.error.as_deref().unwrap_or_default()
+    )
+    .to_lowercase();
+    if [
+        "no such file or directory",
+        "permission denied",
+        "not found",
+    ]
+    .iter()
+    .any(|s| detail.contains(s))
+    {
+        return false;
     }
-    let previous = record.options.insert(
-        "stopRequestedAt".to_string(),
-        json!(chrono::Utc::now().to_rfc3339()),
-    );
-    // Best effort: without the marker the session may be recovered once more.
-    let _ = store.save(record);
-    previous
+    matches!(result.status, None | Some(124 | 137 | 143))
+        || [
+            "timed out",
+            "timeout",
+            "deadline exceeded",
+            "econnreset",
+            "connection reset",
+            "connection closed",
+            "broken pipe",
+            "eof",
+            "socket hang up",
+            "lost reply",
+            "reply lost",
+            "context cancel",
+        ]
+        .iter()
+        .any(|s| detail.contains(s))
 }
 
 /// Whether a failed docker control command hit a container that has already
@@ -769,28 +792,6 @@ fn is_pending_recovery_stop(record: &ExecutionRecord, result: &CommandRunOutput)
         result.error.as_deref().unwrap_or_default()
     );
     detail.to_lowercase().contains("is not running")
-}
-
-fn restore_stop_requested(
-    store: &ExecutionStore,
-    record: &ExecutionRecord,
-    previous: Option<Value>,
-) {
-    if !tracks_stop_intent(record) {
-        return;
-    }
-    let Some(mut current) = store.get(&record.uuid) else {
-        return;
-    };
-    if current.options.get("stopRequestedAt") != record.options.get("stopRequestedAt") {
-        return;
-    }
-    match previous {
-        Some(value) => current.options.insert("stopRequestedAt".to_string(), value),
-        None => current.options.remove("stopRequestedAt"),
-    };
-    // Best effort, see mark_stop_requested.
-    let _ = store.save(&current);
 }
 
 pub fn control_execution_with_runner<R: CommandRunner>(
@@ -823,7 +824,7 @@ pub fn control_execution_with_runner_and_options<R: CommandRunner>(
         };
     };
 
-    let Some(mut record) = store.get(identifier) else {
+    let Some(record) = store.get(identifier) else {
         return ExecutionControlResult {
             success: false,
             output: None,
@@ -848,7 +849,20 @@ pub fn control_execution_with_runner_and_options<R: CommandRunner>(
     // A deliberate stop must not be mistaken for a kill that launch-time
     // recovery should undo (issue #176): `docker stop` escalates to SIGKILL,
     // which exits 137 just like the OOM killer.
-    let previous_stop_requested_at = mark_stop_requested(store, &mut record);
+    let rollback = if tracks_stop_intent(&record) {
+        match store.request_stop(&record) {
+            Ok(undo) => Some(undo),
+            Err(error) => {
+                return ExecutionControlResult {
+                    success: false,
+                    output: None,
+                    error: Some(format!("Cannot persist stop intent: {error}")),
+                }
+            }
+        }
+    } else {
+        None
+    };
     let result = runner.run(&control.command, &control.args);
     if !result.success && is_pending_recovery_stop(&record, &result) {
         // The container already exited and its watcher is waiting out
@@ -882,7 +896,9 @@ pub fn control_execution_with_runner_and_options<R: CommandRunner>(
         };
     }
     if !result.success {
-        restore_stop_requested(store, &record, previous_stop_requested_at);
+        if let Some(undo) = rollback.filter(|_| !lost_reply(&result)) {
+            undo();
+        }
         let backend = record
             .options
             .get("isolated")

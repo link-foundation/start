@@ -4,6 +4,7 @@
  * links it would not create), and the failures were only logged. These tests
  * pin the query shape and, where clink is installed, run it for real.
  */
+import { controlExecution } from '../src/lib/execution-control.js';
 import { describe, it, expect } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -93,6 +94,37 @@ describe('ExecutionStore links database with clink (#253)', () => {
   if (!clink && process.env.START_REQUIRE_CLINK === '1') {
     throw new Error('The database integration step requires a working clink');
   }
+
+  it.skipIf(!clink)(
+    'refreshes a journaled stop from the authoritative store on verification (#321)',
+    () => {
+      withStore({}, (store) => {
+        const record = new ExecutionRecord({
+          command: 'true',
+          options: {
+            isolated: 'docker',
+            isolationMode: 'detached',
+            sessionName: 'box',
+          },
+        });
+        store.save(record);
+        const result = controlExecution(store, 'box', 'stop', () => ({
+          success: true,
+          stdout: '',
+        }));
+        expect(result.success).toBe(true);
+        const linked = () =>
+          store
+            .readLinkedRecords(record.uuid)
+            .properties.get(record.uuid)
+            .get('options');
+        expect(linked()).not.toContain('stopRequestedAt');
+        expect(store.verifyConsistency().errors).toEqual([]);
+        expect(linked()).toContain('stopRequestedAt');
+      });
+    },
+    60000
+  );
 
   it.skipIf(!clink)(
     'detects changed properties with the same UUID (#42)',
