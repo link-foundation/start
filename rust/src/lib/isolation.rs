@@ -20,6 +20,8 @@ use isolation_shell::run_isolation_client;
 /// Result of an isolation run
 #[derive(Debug, Default, Clone)]
 pub struct IsolationResult {
+    /// Sanitized pre-launch failure, distinct from the command's own deadline.
+    pub readiness: Option<DockerReadinessFailure>,
     pub diagnostics: Option<crate::attached_diagnostics::DiagnosticFacts>,
     /// Whether the run succeeded
     pub success: bool,
@@ -893,7 +895,8 @@ pub fn docker_pull_image(image: &str, log_path: Option<&PathBuf>) -> (bool, Stri
 
 #[path = "isolation_docker.rs"]
 mod isolation_docker;
-pub use self::isolation_docker::run_in_docker;
+pub(crate) use self::isolation_docker::probe_docker_info;
+pub use self::isolation_docker::{run_in_docker, DockerProbeFailure, DockerReadinessFailure};
 
 /// Run command in the specified isolation backend
 pub fn run_isolated(backend: &str, command: &str, options: &IsolationOptions) -> IsolationResult {

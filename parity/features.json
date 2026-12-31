@@ -470,7 +470,8 @@
           "js/test/regression-236.js",
           "js/test/echo-integration.js",
           "js/test/regression-281.js",
-          "js/test/regression-308.js"
+          "js/test/regression-308.js",
+          "js/test/regression-318.js"
         ]
       },
       "rust": {
@@ -490,7 +491,8 @@
           "rust/tests/regression_236.rs",
           "rust/tests/echo_integration.rs",
           "rust/tests/regression_281.rs",
-          "rust/tests/regression_308.rs"
+          "rust/tests/regression_308.rs",
+          "rust/tests/regression_318.rs"
         ]
       },
       "manualRust": [
@@ -695,6 +697,7 @@
           "js/test/regression-236.js",
           "js/test/regression-244.js",
           "js/test/regression-265.js",
+          "js/test/regression-318.js",
           "js/test/shared-golden.js"
         ]
       },
@@ -714,6 +717,7 @@
           "rust/tests/regression_236.rs",
           "rust/tests/regression_244.rs",
           "rust/tests/regression_265.rs",
+          "rust/tests/regression_318.rs",
           "rust/tests/shared_golden.rs"
         ]
       },

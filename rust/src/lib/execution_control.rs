@@ -127,7 +127,12 @@ impl CommandRunner for SystemCommandRunner {
                 Ok(None) if started.elapsed() >= timeout => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    break Err(format!("timed out after {}s", timeout.as_secs_f64()));
+                    // Descendants may still hold the pipes. Do not let joining
+                    // their readers extend the deadline after reaping the client.
+                    return CommandRunOutput {
+                        error: Some(format!("timed out after {}s", timeout.as_secs_f64())),
+                        ..Default::default()
+                    };
                 }
                 Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
                 Err(err) => {

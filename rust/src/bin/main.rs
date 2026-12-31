@@ -648,6 +648,9 @@ fn run_with_isolation(
         .unwrap_or(if result.success { 0 } else { 1 });
     let end_time = get_timestamp();
 
+    if let Some(readiness) = &result.readiness {
+        eprintln!("Error: {readiness}");
+    }
     if mode == "detached" && result.success {
         append_log_file(&log_file_path, &format!("{}\n", result.message));
     } else {

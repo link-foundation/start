@@ -966,6 +966,15 @@ $ --isolated ssh --endpoint user@remote.server -- ls -la
 $ -i tmux -s my-session -d bun start
 ```
 
+Before a Docker launch, `start` checks readiness with `docker info`. Each
+probe has five seconds. A connection failure or timeout gets one retry.
+Access denial, a missing client, and unrecognized errors stop immediately.
+If the check fails, the CLI says that execution did not start and reports
+`access-denied`, `connection-failed`, `timeout`, `not-installed`, or `unknown`.
+The diagnostic omits private endpoints. Use `START_DEBUG=1` to see the failed
+probe attempts or run `docker info` locally to inspect the full Docker error.
+The readiness check never retries a pull, container creation, or launch.
+
 Both editions accept flat Links Notation groups for isolation stacks of any
 length supported by the host. Use `_` to leave an image, endpoint, or session
 name unset at a specific level. A bare `--image` applies to every Docker level,

@@ -7,15 +7,156 @@ use crate::docker_cleanup::{
     spawn_attached_docker, start_detached_docker_completion_watcher_with, DockerWatcherOptions,
 };
 use crate::docker_network_lifecycle::{connect_and_start, create_and_connect};
+use crate::execution_control::{CommandRunOutput, CommandRunner, SystemCommandRunner};
+use std::time::Duration;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DockerProbeFailure {
+    NotInstalled,
+    AccessDenied,
+    ConnectionFailed,
+    Timeout,
+    Unknown,
+}
+
+#[derive(Debug, Clone)]
+pub struct DockerReadinessFailure {
+    pub reason: DockerProbeFailure,
+    pub attempts: u8,
+    pub execution_may_have_started: bool,
+}
+
+impl DockerProbeFailure {
+    fn diagnostic(self) -> (&'static str, &'static str) {
+        match self {
+            Self::NotInstalled => ("not-installed", "Docker is not installed. Install Docker from https://docs.docker.com/get-docker/"),
+            Self::AccessDenied => ("access-denied", "Docker access denied. Check your permissions for the selected Docker context and socket."),
+            Self::ConnectionFailed => ("connection-failed", "Cannot connect to Docker. Check the selected context and whether Docker Desktop or the daemon is running, then try again."),
+            Self::Timeout => ("timeout", "Docker readiness check timed out. Check daemon responsiveness and connectivity."),
+            Self::Unknown => ("unknown", "Docker readiness check failed. Check the Docker context and run docker info locally for details."),
+        }
+    }
+
+    fn classify(output: &CommandRunOutput, docker: &str) -> Self {
+        if let Some(error) = &output.error {
+            return if error.starts_with("timed out after ") {
+                Self::Timeout
+            } else if error.to_ascii_lowercase().contains("permission denied") {
+                Self::AccessDenied
+            } else if !is_command_available(docker) {
+                Self::NotInstalled
+            } else {
+                Self::Unknown
+            };
+        }
+        // A signal is not evidence that Docker is unreachable.
+        if output.status.is_none() {
+            return Self::Unknown;
+        }
+        let detail = output.stderr.to_ascii_lowercase();
+        let contains = |patterns: &[&str]| patterns.iter().any(|s| detail.contains(s));
+        if contains(&[
+            "permission denied",
+            "access denied",
+            "access is denied",
+            "operation not permitted",
+            "unauthorized",
+            "forbidden",
+        ]) {
+            Self::AccessDenied
+        } else if contains(&[
+            "deadline exceeded",
+            "timed out",
+            "i/o timeout",
+            "client.timeout exceeded",
+            "tls handshake timeout",
+        ]) {
+            Self::Timeout
+        } else if contains(&[
+            "cannot connect to the docker daemon",
+            "cannot connect to docker daemon",
+            "failed to connect to the docker api",
+            "failed to connect to docker api",
+            "failed to connect to the docker daemon",
+            "failed to connect to docker daemon",
+            "connection refused",
+            "connection reset",
+            "actively refused",
+        ]) || detail
+            .lines()
+            .any(|line| line.contains("dial unix ") && line.contains("no such file or directory"))
+        {
+            Self::ConnectionFailed
+        } else {
+            Self::Unknown
+        }
+    }
+}
+
+impl std::fmt::Display for DockerReadinessFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (reason, message) = self.reason.diagnostic();
+        write!(f, "Docker [{reason}]. Execution did not start. {message}")
+    }
+}
+
+// Only info may be retried. Never retain private diagnostics or arbitrary daemon fields.
+pub(crate) fn probe_docker_info<R: CommandRunner + ?Sized>(
+    runner: &R,
+    capacity: bool,
+) -> Result<serde_json::Value, DockerReadinessFailure> {
+    use DockerProbeFailure::*;
+    let docker = crate::docker_cleanup::docker_command();
+    let docker = docker.to_string_lossy();
+    let mut args = vec!["info".into()];
+    if capacity {
+        args.extend(["--format".into(), "{{json .}}".into()]);
+    }
+    let mut attempts = 0;
+    loop {
+        attempts += 1;
+        let output = runner.run_with_timeout(&docker, &args, Duration::from_secs(5));
+        let reason = if output.success {
+            if !capacity {
+                return Ok(serde_json::Value::Null);
+            }
+            if let Ok(info) = serde_json::from_str::<serde_json::Value>(&output.stdout) {
+                if ["MemTotal", "NCPU"]
+                    .iter()
+                    .all(|key| info[*key].as_f64().is_some_and(|n| n > 0.0))
+                {
+                    return Ok(
+                        serde_json::json!({"MemTotal": info["MemTotal"], "NCPU": info["NCPU"]}),
+                    );
+                }
+            }
+            Unknown
+        } else {
+            DockerProbeFailure::classify(&output, &docker)
+        };
+        if is_debug() {
+            eprintln!(
+                "[DEBUG] docker info attempt {attempts}: {}",
+                reason.diagnostic().0
+            );
+        }
+        if attempts == 1 && matches!(reason, ConnectionFailed | Timeout) {
+            continue;
+        }
+        return Err(DockerReadinessFailure {
+            reason,
+            attempts,
+            execution_may_have_started: false,
+        });
+    }
+}
 
 /// Run command in Docker container
 pub fn run_in_docker(command: &str, options: &IsolationOptions) -> IsolationResult {
-    if !is_command_available("docker") {
+    if let Err(readiness) = probe_docker_info(&SystemCommandRunner, false) {
         return IsolationResult {
-            success: false,
-            message:
-                "docker is not installed. Install Docker from https://docs.docker.com/get-docker/"
-                    .to_string(),
+            message: readiness.to_string(),
+            readiness: Some(readiness),
             ..Default::default()
         };
     }

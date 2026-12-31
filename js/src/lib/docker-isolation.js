@@ -36,13 +36,12 @@ import {
   spawnAttachedDocker,
 } from './docker-cleanup.js';
 import {
-  isCommandAvailable,
   hasTTY,
   detectShellInEnvironment,
   getShellInteractiveFlag,
 } from './isolation.js';
 import {
-  isDockerAvailable,
+  probeDockerInfo,
   dockerImageExists,
   dockerPullImage,
 } from './docker-utils.js';
@@ -66,13 +65,8 @@ const DEBUG =
  * @returns {Promise<{success: boolean, containerName: string, message: string}>}
  */
 async function runInDocker(command, options = {}) {
-  const dockerNotAvailableError = !isCommandAvailable('docker')
-    ? 'Docker is not installed. Install Docker from https://docs.docker.com/get-docker/'
-    : !isDockerAvailable()
-      ? 'Docker is installed but not running. Please start Docker Desktop or the Docker daemon, then try again.'
-      : null;
-
-  if (dockerNotAvailableError) {
+  const readiness = probeDockerInfo();
+  if (!readiness.available) {
     if (options.image) {
       const pullCmd = `docker pull ${options.image}`;
       console.log(outputBlocks.createVirtualCommandBlock(pullCmd));
@@ -82,7 +76,8 @@ async function runInDocker(command, options = {}) {
     return Promise.resolve({
       success: false,
       containerName: null,
-      message: dockerNotAvailableError,
+      readiness,
+      message: readiness.message,
     });
   }
 
@@ -102,6 +97,7 @@ async function runInDocker(command, options = {}) {
         success: false,
         containerName: null,
         message: error.message,
+        readiness: error.readiness,
       });
     }
   }

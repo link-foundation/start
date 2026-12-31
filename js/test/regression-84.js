@@ -28,6 +28,7 @@ import assert from 'node:assert';
 import { isInteractiveShellCommand } from '../src/lib/isolation.js';
 import {
   isDockerAvailable,
+  probeDockerInfo,
   isDockerInstalled,
 } from '../src/lib/docker-utils.js';
 import path from 'node:path';
@@ -207,14 +208,16 @@ describe('Docker daemon availability check (issue #84)', () => {
     );
   });
 
-  it('runInDocker error message for non-running daemon should be actionable', () => {
-    // Mirrors the message in runInDocker when isDockerAvailable() returns false.
-    const message =
-      'Docker is installed but not running. Please start Docker Desktop or the Docker daemon, then try again.';
-    assert.ok(
-      message.includes('not running'),
-      'Message must indicate Docker is not running'
-    );
+  it('gives actionable advice without assuming why Docker is unreachable', () => {
+    const { message } = probeDockerInfo({
+      runner: () => ({
+        success: false,
+        status: 1,
+        stderr: 'Cannot connect to the Docker daemon',
+      }),
+    });
+    assert.ok(message.includes('Cannot connect'));
+    assert.ok(!message.includes('not running'));
     assert.ok(
       message.includes('Docker Desktop'),
       'Message must mention Docker Desktop (common on macOS/Windows)'
@@ -243,9 +246,12 @@ describe('Docker not installed check (issue #84)', () => {
   });
 
   it('runInDocker error message for missing docker binary should be actionable', () => {
-    // Mirrors the message in runInDocker when isDockerInstalled() returns false.
-    const message =
-      'Docker is not installed. Install Docker from https://docs.docker.com/get-docker/';
+    const { message } = probeDockerInfo({
+      runner: () => ({
+        success: false,
+        errorCode: 'ENOENT',
+      }),
+    });
     assert.ok(
       message.toLowerCase().includes('not installed'),
       'Message must indicate Docker is not installed'

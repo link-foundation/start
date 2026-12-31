@@ -10,6 +10,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execSync, spawnSync } from 'node:child_process';
+import { runCommand } from './execution-control.js';
+import { getDockerCommand } from './docker-cleanup.js';
 import {
   shellQuote,
   appendLogFile,
@@ -293,17 +295,123 @@ function isDockerInstalled() {
   }
 }
 
-/**
- * Check if Docker is available (command exists and daemon is running)
- * @returns {boolean} True if Docker is available
- */
-function isDockerAvailable() {
-  try {
-    execSync('docker info', { stdio: ['pipe', 'pipe', 'pipe'], timeout: 5000 });
-    return true;
-  } catch {
-    return false;
+/** @typedef {'not-installed'|'access-denied'|'connection-failed'|'timeout'|'unknown'} DockerProbeFailure */
+
+const probeMessages = {
+  'not-installed':
+    'Docker is not installed. Install Docker from https://docs.docker.com/get-docker/',
+  'access-denied':
+    'Docker access denied. Check your permissions for the selected Docker context and socket.',
+  'connection-failed':
+    'Cannot connect to Docker. Check the selected context and whether Docker Desktop or the daemon is running, then try again.',
+  timeout:
+    'Docker readiness check timed out. Check daemon responsiveness and connectivity.',
+  unknown:
+    'Docker readiness check failed. Check the Docker context and run docker info locally for details.',
+};
+
+/** @returns {DockerProbeFailure} */
+function classifyDockerFailure(result) {
+  if (result.errorCode === 'ENOENT') {
+    return 'not-installed';
   }
+  if (result.errorCode === 'ETIMEDOUT') {
+    return 'timeout';
+  }
+  if (['EACCES', 'EPERM'].includes(result.errorCode)) {
+    return 'access-denied';
+  }
+  // A signal or other spawn failure is not evidence about the daemon.
+  if (result.status === null || result.signal || result.error) {
+    return 'unknown';
+  }
+  const detail = result.stderr || '';
+  if (
+    /permission denied|access (?:is )?denied|operation not permitted|unauthorized|forbidden/i.test(
+      detail
+    )
+  ) {
+    return 'access-denied';
+  }
+  if (
+    /deadline exceeded|timed out|i\/o timeout|client\.timeout exceeded|tls handshake timeout/i.test(
+      detail
+    )
+  ) {
+    return 'timeout';
+  }
+  if (
+    /cannot connect to (?:the )?docker daemon|failed to connect to (?:the )?docker (?:api|daemon)|connection (?:refused|reset)|actively refused|dial unix [^\n]*no such file or directory/i.test(
+      detail
+    )
+  ) {
+    return 'connection-failed';
+  }
+  return 'unknown';
+}
+
+// Keep retry ownership here. Only the read-only info request can be replayed.
+// No diagnostic from Docker (including the endpoint) crosses this boundary.
+function probeDockerInfo({
+  runner = runCommand,
+  capacity = false,
+  timeout = 5000,
+} = {}) {
+  const args = capacity ? ['info', '--format', '{{json .}}'] : ['info'];
+  for (let attempts = 1; ; attempts++) {
+    let result;
+    try {
+      result = runner(getDockerCommand(), args, {
+        timeout,
+        killSignal: 'SIGKILL',
+      });
+    } catch (error) {
+      result = { errorCode: error?.code, status: null };
+    }
+    if (result?.success) {
+      if (!capacity) {
+        return { available: true, attempts };
+      }
+      let info;
+      try {
+        info = JSON.parse(result.stdout);
+      } catch {
+        // Parser errors can include fragments of the private response.
+      }
+      if (
+        Number.isFinite(info?.MemTotal) &&
+        info.MemTotal > 0 &&
+        Number.isFinite(info.NCPU) &&
+        info.NCPU > 0
+      ) {
+        return {
+          available: true,
+          attempts,
+          memory: info.MemTotal,
+          cpus: info.NCPU,
+        };
+      }
+    }
+    const reason =
+      !result || result.success ? 'unknown' : classifyDockerFailure(result);
+    if (process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true') {
+      console.error(`[DEBUG] docker info attempt ${attempts}: ${reason}`);
+    }
+    if (attempts === 1 && ['connection-failed', 'timeout'].includes(reason)) {
+      continue;
+    }
+    return {
+      available: false,
+      reason,
+      attempts,
+      executionMayHaveStarted: false,
+      message: `Docker [${reason}]. Execution did not start. ${probeMessages[reason]}`,
+    };
+  }
+}
+
+function isDockerAvailable() {
+  return probeDockerInfo().available;
 }
 
 /**
@@ -346,6 +454,7 @@ export {
   dockerImageExists,
   dockerPullImage,
   isDockerInstalled,
+  probeDockerInfo,
   isDockerAvailable,
   canRunLinuxDockerImages,
 };

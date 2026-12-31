@@ -24,6 +24,7 @@ function runCommand(command, args, extra = {}) {
   const options = {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
+    ...(extra.killSignal ? { killSignal: extra.killSignal } : {}),
     ...(extra.timeout ? { timeout: extra.timeout } : {}),
   };
   const result = spawnSync(
@@ -37,6 +38,7 @@ function runCommand(command, args, extra = {}) {
     stdout: result.stdout || '',
     stderr: result.stderr || '',
     status: result.status,
+    errorCode: result.error?.code,
     error: result.error ? result.error.message : null,
   };
 }
