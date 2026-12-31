@@ -145,6 +145,7 @@
         ],
         "tests": [
           "js/test/cli.js",
+          "js/test/regression-321.js",
           "js/test/command-stream-log.js",
           "js/test/version.js",
           "js/test/regression-201.js",
@@ -166,6 +167,7 @@
         ],
         "tests": [
           "rust/tests/integration.rs",
+          "rust/tests/regression_321.rs",
           "rust/tests/regression_253.rs",
           "rust/tests/signal_handler.rs",
           "rust/tests/regression_201.rs",

@@ -96,7 +96,7 @@ impl Config {
     }
 
     /// Create an execution store based on config
-    fn create_execution_store(&self) -> Option<ExecutionStore> {
+    fn create_execution_store(&self, use_links: Option<bool>) -> Option<ExecutionStore> {
         if self.disable_tracking {
             return None;
         }
@@ -104,7 +104,7 @@ impl Config {
         let options = ExecutionStoreOptions {
             verbose: self.verbose,
             app_folder: self.app_folder.as_ref().map(PathBuf::from),
-            ..ExecutionStoreOptions::default()
+            use_links,
         };
 
         Some(ExecutionStore::with_options(options))
@@ -207,7 +207,9 @@ fn main() {
     let parsed_command = parsed.command.clone();
 
     // Options that address an existing execution never start a new one.
-    let query_store = config.create_execution_store();
+    // Journal-only controls do not need to probe clink before dispatch.
+    let stopping = wrapper_options.stop.is_some() || wrapper_options.terminate.is_some();
+    let query_store = config.create_execution_store(stopping.then_some(false));
     if let Some(exit_code) =
         dispatch_query_command(&wrapper_options, query_store.as_ref(), &parsed_command)
     {
@@ -221,7 +223,7 @@ fn main() {
         .clone()
         .unwrap_or_else(generate_uuid);
     // An explicit --session-id must not overwrite a tracked execution (#229).
-    let launch_store = config.create_execution_store();
+    let launch_store = config.create_execution_store(None);
     let backend = wrapper_options.isolated.as_deref().unwrap_or("direct");
     let mut launch = match prepare_launch(
         launch_store.as_ref(),
@@ -273,7 +275,7 @@ fn main() {
     // A --use-formal-ai request bypasses shell execution and substitutions.
     if wrapper_options.use_formal_ai {
         let cwd = env::current_dir().unwrap_or_default();
-        let store = config.create_execution_store();
+        let store = config.create_execution_store(None);
         let get_env = |name: &str| env::var(name).ok();
         let exit_code = run_formal_ai_cli(&CliOptions {
             request: &request_text(&parsed.raw_command),
@@ -834,7 +836,7 @@ fn run_direct(
     let mut log_content = String::new();
 
     // Create execution tracking record with provided session ID
-    let execution_store = config.create_execution_store();
+    let execution_store = config.create_execution_store(None);
     let mut execution_record = ExecutionRecord::with_options(ExecutionRecordOptions {
         uuid: Some(session_id.to_string()),
         command: command.to_string(),

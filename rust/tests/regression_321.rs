@@ -104,3 +104,23 @@ fn stop_does_not_rewrite_history_or_wait_for_links() {
         }
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn cli_skips_clink_and_keeps_intent_after_sigterm() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(dir.path(), false);
+    store.save(&fixture().0).unwrap();
+    let output = std::process::Command::new("/bin/sh")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../experiments/issue-321/control.sh"
+        ))
+        .arg(dir.path())
+        .arg(env!("CARGO_BIN_EXE_start"))
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "docker stop box\n");
+    assert!(output.status.success(), "{output:?}");
+    assert!(store.get("box").unwrap().options["stopRequestedAt"].is_string());
+}

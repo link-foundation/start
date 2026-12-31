@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { afterEach, expect, it } from 'bun:test';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -176,3 +177,26 @@ it('does not signal when intent cannot be persisted', () => {
   expect(result.error).toContain('Cannot persist stop intent');
   expect(calls).toEqual([]);
 });
+
+it.skipIf(process.platform === 'win32')(
+  'dispatches the CLI stop without probing clink and keeps intent after SIGTERM',
+  () => {
+    fixture();
+    const result = spawnSync(
+      '/bin/sh',
+      [
+        path.resolve(
+          import.meta.dirname,
+          '../../experiments/issue-321/control.sh'
+        ),
+        appFolder,
+        process.execPath,
+        path.resolve(import.meta.dirname, '../src/bin/cli.js'),
+      ],
+      { encoding: 'utf8' }
+    );
+    expect(result.stdout).toBe('docker stop box\n');
+    expect(result.status, result.stderr).toBe(0);
+    expect(open().get('box').options.stopRequestedAt).toBeTruthy();
+  }
+);

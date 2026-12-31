@@ -112,14 +112,12 @@ let executionStore = null;
 // This allows us to mark the execution as completed if the process is interrupted
 let currentExecutionRecord = null;
 
-/**
- * Get the execution store instance
- * @returns {ExecutionStore}
- */
+// Stop controls only publish observations. Skip even the clink version probe.
 function getExecutionStore() {
   if (!executionStore && !config.disableTracking) {
     executionStore = new ExecutionStore({
       appFolder: config.appFolder || undefined,
+      useLinks: !wrapperOptions.stop && !wrapperOptions.terminate,
       verbose: config.verbose,
     });
   }
