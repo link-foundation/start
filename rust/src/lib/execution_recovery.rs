@@ -564,6 +564,13 @@ pub fn recover_killed_execution_with_delay<R: CommandRunner + ?Sized>(
         }
     }
 
+    // Docker inspection and handoff can outlive a stop request (#321).
+    let Some(mut previous) = store.get(&record.uuid).filter(|r| r.same_attempt(&record)) else {
+        return give_up("execution changed during recovery".into());
+    };
+    if option_str(&previous, "stopRequestedAt").is_some() {
+        return RecoveryOutcome::not("stop-requested");
+    }
     let since = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
     let mut next_attempt = record.attempt.as_ref().map(|_| {
         crate::execution_attempt::create_attempt(&record, "automatic-recovery", &container_name)
@@ -668,7 +675,6 @@ pub fn recover_killed_execution_with_delay<R: CommandRunner + ?Sized>(
     record.container_started_at = None;
     record.container_state = None;
     record.container_removed_observed_at = None;
-    let previous = store.get(execution_id).unwrap_or_else(|| record.clone());
     crate::launch_owner::mark_launch(&mut record);
     if let Err(error) = store.reserve_launch(&record, &previous) {
         return give_up(format!("launch reservation failed: {}", error));
@@ -701,6 +707,17 @@ pub fn recover_killed_execution_with_delay<R: CommandRunner + ?Sized>(
                 failure_detail(&updated)
             ));
         }
+    }
+    // Recheck after the reservation's mirror work and any docker update.
+    let Some(reserved) = store.get(&record.uuid).filter(|r| r.same_attempt(&record)) else {
+        return give_up("recovery reservation changed".into());
+    };
+    if let Some(at) = reserved.options.get("stopRequestedAt") {
+        previous
+            .options
+            .insert("stopRequestedAt".into(), at.clone());
+        let _ = store.save(&previous);
+        return RecoveryOutcome::not("stop-requested");
     }
     let started = runner.run(
         &docker_command().to_string_lossy(),

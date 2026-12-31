@@ -18,6 +18,11 @@ pub(super) fn identity(r: &ExecutionRecord) -> Value {
         r.options.get("resumeCount")
     ])
 }
+impl ExecutionRecord {
+    pub(crate) fn same_attempt(&self, other: &Self) -> bool {
+        identity(self) == identity(other)
+    }
+}
 // An exit observed while the launcher waits must survive the final save.
 pub(super) fn merge_launch(current: &ExecutionRecord, record: &ExecutionRecord) -> ExecutionRecord {
     if record.options.get("launchPending") != Some(&Value::Bool(false))

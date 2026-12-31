@@ -124,3 +124,61 @@ fn cli_skips_clink_and_keeps_intent_after_sigterm() {
     assert!(output.status.success(), "{output:?}");
     assert!(store.get("box").unwrap().options["stopRequestedAt"].is_string());
 }
+
+#[test]
+fn lost_reply_during_inspection_cancels_recovery() {
+    struct Inspect<'a>(&'a Path);
+    impl CommandRunner for Inspect<'_> {
+        fn run(&self, _: &str, args: &[String]) -> CommandRunOutput {
+            assert_eq!(args[0], "inspect", "must not restart");
+            let result = control_execution_with_runner(
+                Some(&open(self.0, false)),
+                "box",
+                ControlAction::Stop,
+                &Runner(self.0, "unexpected EOF"),
+            );
+            assert!(!result.success);
+            CommandRunOutput::default()
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(dir.path(), false);
+    let record = fixture().0;
+    store.save(&record).unwrap();
+    let facts = RecoveryFacts {
+        exit_code: "137".into(),
+        ..Default::default()
+    };
+    let outcome = recover_killed_execution(
+        &store,
+        &record.uuid,
+        &facts,
+        &Inspect(dir.path()),
+        &|_, _, _| panic!("must not start a new watcher"),
+    );
+    assert_eq!(outcome.reason, "stop-requested");
+    let current = store.get(&record.uuid).unwrap();
+    assert_eq!(current.attempt.unwrap().number, 2);
+    assert!(current.options.contains_key("stopRequestedAt"));
+}
+
+#[test]
+fn a_stale_reservation_cannot_erase_a_stop() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(dir.path(), false);
+    let record = fixture().0;
+    store.save(&record).unwrap();
+    let result = control_execution_with_runner(
+        Some(&store),
+        "box",
+        ControlAction::Stop,
+        &Runner(dir.path(), "unexpected EOF"),
+    );
+    assert!(!result.success);
+    assert!(store.reserve_launch(&record, &record).is_err());
+    assert!(store
+        .get(&record.uuid)
+        .unwrap()
+        .options
+        .contains_key("stopRequestedAt"));
+}

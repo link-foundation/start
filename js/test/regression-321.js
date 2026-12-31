@@ -200,3 +200,69 @@ it.skipIf(process.platform === 'win32')(
     expect(open().get('box').options.stopRequestedAt).toBeTruthy();
   }
 );
+
+it('cancels recovery when the stop reply is lost during resource inspection', () => {
+  const { record } = fixture();
+  const verbs = [];
+  const outcome = recoverKilledExecution({
+    store: open(),
+    executionId: record.uuid,
+    exitCode: 137,
+    oomKilled: false,
+    runner: (_command, [verb]) => {
+      verbs.push(verb);
+      if (verb === 'inspect') {
+        controlExecution(open(), record.uuid, 'stop', () => ({
+          success: false,
+          status: 1,
+          stderr: 'unexpected EOF',
+        }));
+      }
+      return { success: true, stdout: '' };
+    },
+    startWatcher: () => {},
+  });
+  expect(verbs).toEqual(['inspect']);
+  expect(outcome.reason).toBe('stop-requested');
+  expect(open().get(record.uuid).options.stopRequestedAt).toBeTruthy();
+});
+
+it('checks again after reserving the recovery attempt', () => {
+  const { record } = fixture();
+  const store = open();
+  const reserve = store.reserveLaunch.bind(store);
+  store.reserveLaunch = (...args) => {
+    reserve(...args);
+    controlExecution(open(), record.uuid, 'stop', () => ({
+      success: false,
+      status: null,
+    }));
+  };
+  const outcome = recoverKilledExecution({
+    store,
+    executionId: record.uuid,
+    exitCode: 137,
+    oomKilled: false,
+    runner: (_command, [verb]) => {
+      expect(verb).toBe('inspect');
+      return { success: true, stdout: '' };
+    },
+    startWatcher: () => {},
+  });
+  expect(outcome.reason).toBe('stop-requested');
+  const current = open().get(record.uuid);
+  expect(current.options.stopRequestedAt).toBeTruthy();
+  expect(current.options.launchPending).not.toBe(true);
+});
+
+it('rejects a stale launch reservation that would erase a new stop', () => {
+  const { record } = fixture();
+  const store = open();
+  const stale = store.get(record.uuid);
+  controlExecution(store, record.uuid, 'stop', () => ({
+    success: false,
+    status: null,
+  }));
+  expect(() => store.reserveLaunch(stale, record)).toThrow('stop intent');
+  expect(store.get(record.uuid).options.stopRequestedAt).toBeTruthy();
+});

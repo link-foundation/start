@@ -75,6 +75,7 @@ import {
 } from './docker-command-handoff.js';
 import { buildExecutionEnv } from './execution-env.js';
 import { ExecutionStore } from './execution-store.js';
+import { sameAttempt } from './store-observations.js';
 
 /** File whose presence makes the selector run the recovery command. */
 const RECOVERY_MARKER_PATH = '/.start-command-recovery';
@@ -414,6 +415,18 @@ function recoverKilledExecution(params = {}) {
     }
   }
 
+  // Docker inspection and handoff can outlive a stop request (#321).
+  const previousData = globalThis.structuredClone(store.get(record.uuid));
+  if (!previousData || !sameAttempt(previousData, record)) {
+    return giveUp('execution changed during recovery');
+  }
+  if (previousData.options.stopRequestedAt) {
+    return { recovered: false, reason: 'stop-requested' };
+  }
+  const previous = record.constructor.fromObject
+    ? record.constructor.fromObject(previousData)
+    : previousData;
+
   const since = now().toISOString();
 
   const nextAttempt = record.attempt
@@ -490,10 +503,6 @@ function recoverKilledExecution(params = {}) {
   record.containerStartedAt = undefined;
   record.containerState = undefined;
   record.containerRemovedObservedAt = undefined;
-  const previousData = globalThis.structuredClone(store.get(executionId));
-  const previous = record.constructor.fromObject
-    ? record.constructor.fromObject(previousData)
-    : previousData;
   try {
     reserveLaunch(store, record, previous);
   } catch (error) {
@@ -513,6 +522,16 @@ function recoverKilledExecution(params = {}) {
       rollbackLaunch(store, previous);
       return giveUp(`docker update failed: ${failureDetail(updated)}`);
     }
+  }
+  // Reservation can wait for Links, and docker update can also take time.
+  const reserved = store.get(record.uuid);
+  if (!reserved || !sameAttempt(reserved, record)) {
+    return giveUp('recovery reservation changed');
+  }
+  if (reserved.options.stopRequestedAt) {
+    previous.options.stopRequestedAt = reserved.options.stopRequestedAt;
+    rollbackLaunch(store, previous);
+    return { recovered: false, reason: 'stop-requested' };
   }
   const started = runner(getDockerCommand(), ['start', containerName]);
   if (!started.success) {

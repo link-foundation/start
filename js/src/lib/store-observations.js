@@ -236,6 +236,18 @@ function retire(store, files) {
 function sameAttempt(a, b) {
   return JSON.stringify(identity(a)) === JSON.stringify(identity(b));
 }
+
+// A deliberate resume may clear a stop it already saw. A stale plan cannot
+// drop an intent published while the launcher waited for executions.lock.
+export function canReserveLaunch(current, previous) {
+  return (
+    current &&
+    !hasActiveLaunch(current) &&
+    sameAttempt(current, previous) &&
+    current.options.stopRequestedAt === previous.options.stopRequestedAt
+  );
+}
+
 // The watcher or a poll can finish this attempt while the launcher waits
 // for the lock. Keep its terminal facts, including the actual exit code.
 function mergeLaunch(current, record) {
