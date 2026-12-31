@@ -18,7 +18,13 @@ import {
   DEFAULT_SUMMARY_SPINE,
   DEFAULT_AGENT_SYSTEM_PROMPTS,
   DEFAULT_AGENT_CONTEXT_BUDGET,
+  DEFAULT_AGENT_MODELS,
+  KNOWN_TARGETS,
+  AGENT_COMMANDER_TOOLS,
   agentSystemPromptFor,
+  agentToolFor,
+  agentModelFor,
+  parseAgentModels,
   configFilePath,
   targetEnvFor,
 } from '../src/lib/natural-language-config.js';
@@ -441,6 +447,7 @@ describe('natural-language-config summary output', () => {
       'timelineStyle',
       'embedJson',
       'targetEnv',
+      'agentModels',
       'agentSystemPrompts',
       'summaryFormat',
       'summarySpine',
@@ -479,6 +486,7 @@ describe('natural-language-config agentSystemPrompts', () => {
     expect(cfg.agentSystemPrompts).toEqual({
       formalAi: { executing: 'exec-formal', summarizing: 'sum-formal' },
       qwen: { executing: 'exec-qwen', summarizing: 'sum-qwen' },
+      pi: { executing: '', summarizing: '' },
     });
     expect(agentSystemPromptFor('formal-ai', 'executing', cfg)).toBe(
       'exec-formal'
@@ -516,6 +524,31 @@ describe('natural-language-config agentSystemPrompts', () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
+  it('reads the pi prompts from the config file and env overrides', () => {
+    const { tmp, env } = isolatedEnv({
+      START_NL_PI_EXECUTING_SYSTEM_PROMPT: 'env-exec-pi',
+    });
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      configFilePath(env, 'json'),
+      JSON.stringify({
+        agentSystemPrompts: {
+          pi: { executing: 'file-exec-pi', summarizing: 'file-sum-pi' },
+        },
+      })
+    );
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.agentSystemPrompts.pi).toEqual({
+      executing: 'env-exec-pi',
+      summarizing: 'file-sum-pi',
+    });
+    expect(agentSystemPromptFor('pi', 'executing', cfg)).toBe('env-exec-pi');
+    expect(agentSystemPromptFor('pi', 'summarizing', cfg)).toBe('file-sum-pi');
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
   it('drops non-string prompt entries back to the empty default', () => {
     const { tmp, env } = isolatedEnv();
     fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
@@ -534,6 +567,7 @@ describe('natural-language-config agentSystemPrompts', () => {
     expect(cfg.agentSystemPrompts).toEqual({
       formalAi: { executing: '', summarizing: 'kept' },
       qwen: { executing: '', summarizing: '' },
+      pi: { executing: '', summarizing: '' },
     });
     fs.rmSync(tmp, { recursive: true, force: true });
   });
@@ -545,6 +579,89 @@ describe('natural-language-config agentSystemPrompts', () => {
     expect(agentSystemPromptFor('other', 'executing', cfg)).toBe('');
     expect(agentSystemPromptFor('formal-ai', 'executing', {})).toBe('');
     fs.rmSync(tmp, { recursive: true, force: true });
+  });
+});
+
+describe('natural-language-config agentModels and agent tools', () => {
+  it('maps every known target to its agent-commander tool', () => {
+    expect(KNOWN_TARGETS).toEqual(['formal-ai', 'qwen', 'pi']);
+    expect(AGENT_COMMANDER_TOOLS).toEqual({
+      'formal-ai': 'opencode',
+      qwen: 'opencode',
+      pi: 'pi',
+    });
+    expect(agentToolFor('formal-ai')).toBe('opencode');
+    expect(agentToolFor('qwen')).toBe('opencode');
+    expect(agentToolFor('pi')).toBe('pi');
+    // Unknown targets keep the historical opencode tool.
+    expect(agentToolFor('other')).toBe('opencode');
+  });
+
+  it('defaults agentModels to empty so targets dispatch by name', () => {
+    const { tmp, env } = isolatedEnv();
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.agentModels).toEqual(DEFAULT_AGENT_MODELS);
+    expect(agentModelFor('pi', cfg)).toBeNull();
+    expect(agentModelFor('formal-ai', cfg)).toBeNull();
+    expect(agentModelFor('qwen', cfg)).toBeNull();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('reads a single pattern and a provider map from the config file', () => {
+    const { tmp, env } = isolatedEnv();
+    fs.mkdirSync(path.dirname(configFilePath(env, 'json')), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      configFilePath(env, 'json'),
+      JSON.stringify({
+        agentModels: {
+          pi: {
+            'formal-ai': 'formal-ai:high',
+            qwen: 'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
+          },
+          'formal-ai': 'strata/qwen',
+        },
+      })
+    );
+    const cfg = loadNaturalLanguageConfig(env);
+    expect(cfg.agentModels).toEqual({
+      pi: {
+        'formal-ai': 'formal-ai:high',
+        qwen: 'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
+      },
+      'formal-ai': 'strata/qwen',
+    });
+    // A provider map dispatches its first declared pattern.
+    expect(agentModelFor('pi', cfg)).toBe('formal-ai:high');
+    expect(agentModelFor('formal-ai', cfg)).toBe('strata/qwen');
+    expect(agentModelFor('qwen', cfg)).toBeNull();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it('drops unknown targets and empty or invalid entries', () => {
+    expect(
+      parseAgentModels({
+        other: 'x',
+        'formal-ai': 42,
+        qwen: '   ',
+        pi: { '': 'x', qwen: 7, formalAi: 'ok' },
+      })
+    ).toEqual({
+      pi: { formalAi: 'ok' },
+    });
+    expect(parseAgentModels(undefined)).toEqual({});
+    expect(parseAgentModels(null)).toEqual({});
+    expect(parseAgentModels([])).toEqual({});
+    expect(parseAgentModels('nonsense')).toEqual({});
+  });
+
+  it('agentModelFor tolerates a missing or malformed declaration', () => {
+    expect(agentModelFor('pi', {})).toBeNull();
+    expect(agentModelFor('pi', { agentModels: null })).toBeNull();
+    expect(agentModelFor('pi', { agentModels: [] })).toBeNull();
+    expect(agentModelFor('pi', { agentModels: { pi: '' } })).toBeNull();
+    expect(agentModelFor('pi', { agentModels: { pi: [] } })).toBeNull();
   });
 });
 

@@ -112,7 +112,13 @@ receives the workspace grant shown above by default. Qwen has no default
 environment grant. Values go in the HTTP or wrapper payload, or in the
 native commander's environment. Set prompt overrides with
 `START_NL_FORMAL_AI_EXECUTING_SYSTEM_PROMPT` or the corresponding
-`QWEN` and `SUMMARIZING` variants.
+`QWEN` and `SUMMARIZING` variants, and the `PI` variants for the pi target.
+
+The pi target dispatches through the pi tool instead of the opencode tool:
+its `--model` pattern resolves against `~/.pi/agent/models.json` (see
+[the pi coding agent setup](pi-coding-agent.md)), the `:<thinking>` suffix
+enables thinking, and the file's `contextWindow` / `maxTokens` bound its
+request budget the same way OpenCode limits bound the opencode targets.
 
 The launcher looks for `agentCommander`, the optional
 `~/.config/start-command/start-agent-bun` wrapper, `start-agent` on PATH,
@@ -152,6 +158,7 @@ the uppercase name with underscores, for example `START_NL_AGENT_CLEANUP=0`.
 | `agentTimeBudgetMs`, `maxRounds` | 86400000 per agent. Set a positive round limit for shorter runs. No fixed round limit by default |
 | `agentMaxOutputBytes`, `agentHistoryBytes` | 33554432 each. Limit child output and retained agent history |
 | `agentContextBudget` | 240000 characters, subject to model limits from OpenCode. Override the config path with `START_NL_OPENCODE_CONFIG` |
+| `agentModels` | Empty. Per-target model patterns the agent tool resolves itself. The pi target declares thinking-enabled patterns per provider (`formal-ai:high`, `qwen/<model>:high`); the first declared pattern is dispatched |
 | `handoffTrace` | False. Pass a compact trace between sequential agent targets |
 | `timelineStyle`, `embedJson` | `single` and false. Choose `nested` or enable embedded JSON for more detail |
 | `summarize` | False. Enable a Formal AI and Qwen summary chain over a bounded transcript tail or run record. Keep the complete transcript on disk |

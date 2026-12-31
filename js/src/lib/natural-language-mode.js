@@ -32,6 +32,7 @@ import {
   DEFAULT_AGENT_CONTEXT_BUDGET,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
+  agentModelFor,
   agentSystemPromptFor,
   slugifyRequest,
   slugTruncated,
@@ -60,6 +61,7 @@ import {
   effectiveContextBudget,
   opencodeConfigPath,
   readOpenCodeModelLimits,
+  readPiModelLimits,
   resolveAgentCommander,
 } from './natural-language-agent-commander.js';
 import {
@@ -140,14 +142,24 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     contextBudget: rawBudget = DEFAULT_AGENT_CONTEXT_BUDGET,
     agentCommander: commanderOption,
     modelLimits: limitsOption,
+    agentModel: modelPattern = null,
+    piModelLimits: piLimitsOption = null,
   } = options;
   const commander =
     typeof commanderOption === 'string'
       ? resolveAgentCommander(commanderOption)
       : (commanderOption ?? resolveAgentCommander());
   const modelLimits = limitsOption ?? readOpenCodeModelLimits();
-  // Never exceed the connected model's window (qwen bounded, formal-ai not).
-  const contextBudget = effectiveContextBudget(target, rawBudget, modelLimits);
+  // Never exceed the connected model's window (qwen and pi bounded,
+  // formal-ai not): the pi target's ceiling comes from its dispatched model
+  // pattern against the pi model definitions.
+  const contextBudget = effectiveContextBudget(
+    target,
+    rawBudget,
+    modelLimits,
+    piLimitsOption,
+    modelPattern
+  );
   // Spine invariant (docs/output-guidelines.md).
   const note = spineGuardedNote(rawNote);
   const messages = [];
@@ -209,6 +221,8 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
         toolChoice: 'auto',
         env,
         cwd,
+        // The declared model pattern for this target (pi), null otherwise.
+        agentModel: modelPattern,
         agentCommanderProtocol: options.agentCommanderProtocol,
         agentCleanup: options.agentCleanup,
         agentMaxOutputBytes: options.agentMaxOutputBytes,
@@ -427,6 +441,8 @@ async function runNaturalLanguageMode(options) {
   const modelLimits = readOpenCodeModelLimits(
     config.opencodeConfigPath ?? opencodeConfigPath()
   );
+  // The pi model definitions bound the pi target's requests the same way.
+  const piModelLimits = readPiModelLimits();
   // Compact trace of the previous agent target, handed to the NEXT target.
   let previousAgentTrace = null;
   const rememberAgentTrace = (receipt) => {
@@ -488,7 +504,9 @@ async function runNaturalLanguageMode(options) {
           // The configured executing system prompt for this target (empty
           // when none is declared, keeping the plain request shape).
           systemPrompt: agentSystemPromptFor(target, 'executing', config),
-          // Agent-commander routing and opencode model limits.
+          // The declared model pattern for this target (pi), null otherwise.
+          agentModel: agentModelFor(target, config),
+          // Agent-commander routing and model limits (opencode and pi).
           contextBudget: agentContextBudgetFor(config),
           agentCommander,
           signal: options.signal,
@@ -497,6 +515,7 @@ async function runNaturalLanguageMode(options) {
           agentMaxOutputBytes: config.agentMaxOutputBytes,
           agentHistoryBytes: config.agentHistoryBytes,
           modelLimits,
+          piModelLimits,
         });
       } finally {
         // Rendering never changes the receipt.

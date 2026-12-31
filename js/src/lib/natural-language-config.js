@@ -2,11 +2,11 @@
  * Global natural-language-mode configuration for start-command (issue #284).
  *
  * Natural language mode is the multi-agent form of `$`: each task is passed to
- * the configured AI targets (formal-ai and/or qwen) with a saved log per target,
- * into a configurable folder that can be turned into a pull request. It is
- * configured globally — through a config file and/or environment — rather than
- * as a one-time per-call flag, so the user does not retype symbols on every
- * invocation.
+ * the configured AI targets (formal-ai, qwen and/or pi) with a saved log per
+ * target, into a configurable folder that can be turned into a pull request.
+ * It is configured globally — through a config file and/or environment —
+ * rather than as a one-time per-call flag, so the user does not retype symbols
+ * on every invocation.
  *
  * Precedence: environment variables win over the config file, which wins over
  * the built-in defaults.
@@ -17,7 +17,7 @@ import { Parser } from 'links-notation';
 import os from 'node:os';
 import path from 'node:path';
 
-const KNOWN_TARGETS = Object.freeze(['formal-ai', 'qwen']);
+const KNOWN_TARGETS = Object.freeze(['formal-ai', 'qwen', 'pi']);
 const DEFAULT_TARGETS = Object.freeze(['formal-ai', 'qwen']);
 // Which targets execute the task instead of only answering it. Agent targets
 // get the agentic tool set advertised: the target plans tool calls that
@@ -27,6 +27,17 @@ const DEFAULT_TARGETS = Object.freeze(['formal-ai', 'qwen']);
 // execution via the `agentTargets` config key or START_NL_AGENT_TARGETS.
 // Plain targets (e.g. Qwen) answer and double-check the result.
 const DEFAULT_AGENT_TARGETS = Object.freeze([]);
+
+// Which agent-commander tool drives each agent target. The formal-ai and qwen
+// targets run through the opencode tool (their names are opencode model keys);
+// the pi target runs through the pi tool, whose --model pattern resolves
+// against ~/.pi/agent/models.json (provider/id plus an optional :<thinking>
+// suffix). Unknown targets default to opencode, the historical tool.
+const AGENT_COMMANDER_TOOLS = Object.freeze({
+  'formal-ai': 'opencode',
+  qwen: 'opencode',
+  pi: 'pi',
+});
 // A generous request ceiling for both targets. The old 30s bound aborted qwen
 // (~19s baseline) and any complex agentic task before it could answer, so the
 // comparison stayed partial. Five minutes lets complex tasks finish; it stays
@@ -153,26 +164,45 @@ const DEFAULT_TARGET_GRANTS = Object.freeze({
   'formal-ai': Object.freeze({ FORMAL_AI_INSTALL_GRANT: 'workspace' }),
 });
 
-// Configurable system prompts for the agents. Each target (formal-ai and
-// qwen) may declare an `executing` system prompt (sent when the target runs
+// Configurable system prompts for the agents. Each target (formal-ai, qwen
+// and pi) may declare an `executing` system prompt (sent when the target runs
 // the task) and a `summarizing` system prompt (sent when the target
 // summarizes in the summarization chain), via the `agentSystemPrompts`
 // config structure:
 //   agentSystemPrompts: {
 //     formalAi: { executing: '...', summarizing: '...' },
 //     qwen: { executing: '...', summarizing: '...' },
+//     pi: { executing: '...', summarizing: '...' },
 //   }
 // Environment overrides (env wins over the config file):
 //   START_NL_FORMAL_AI_EXECUTING_SYSTEM_PROMPT
 //   START_NL_FORMAL_AI_SUMMARIZING_SYSTEM_PROMPT
 //   START_NL_QWEN_EXECUTING_SYSTEM_PROMPT
 //   START_NL_QWEN_SUMMARIZING_SYSTEM_PROMPT
+//   START_NL_PI_EXECUTING_SYSTEM_PROMPT
+//   START_NL_PI_SUMMARIZING_SYSTEM_PROMPT
 // Defaults are empty strings, so with nothing declared the request shape is
 // byte-identical to before (no system message is sent).
 const DEFAULT_AGENT_SYSTEM_PROMPTS = Object.freeze({
   formalAi: Object.freeze({ executing: '', summarizing: '' }),
   qwen: Object.freeze({ executing: '', summarizing: '' }),
+  pi: Object.freeze({ executing: '', summarizing: '' }),
 });
+
+// Per-target agent model patterns: a target may carry the model reference its
+// agent tool resolves itself, instead of the target name. The pi tool resolves
+// `provider/id` plus an optional `:<thinking>` suffix against
+// ~/.pi/agent/models.json, so a pi target declares thinking-enabled patterns
+// per provider:
+//   agentModels: {
+//     pi: { 'formal-ai': 'formal-ai:high', qwen: 'qwen/<model>:high' },
+//   }
+// An entry is either a single pattern string or a map of provider name to
+// pattern; with a map the first declared pattern is dispatched (declaration
+// order is the preference) and the rest document the alternatives. Config-file
+// only (like targetEnv); the default is empty, so targets without an entry
+// dispatch with their target name as the model, exactly as before.
+const DEFAULT_AGENT_MODELS = Object.freeze({});
 
 // Slug conventions shared by the config module (the truncation marker) and the
 // mode module's task-folder naming, kept together so the two stay pinned to
@@ -494,7 +524,7 @@ function commanderProtocol(value, fallback = 'auto') {
 /**
  * Load the effective natural-language-mode configuration.
  * @param {object} [env] - Environment (process.env)
- * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, maxRounds: number|null, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, summaryTransport: string, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentSystemPrompts: object}}
+ * @returns {{enabled: boolean, targets: string[], agentTargets: string[], logDir: string|null, prDir: string|null, formalAiBaseUrl: string|null, qwenBaseUrl: string|null, timeoutMs: number, agentTimeBudgetMs: number, maxRounds: number|null, executionMode: string, handoffTrace: boolean, summarize: boolean, summaryFormat: string, summarySpine: boolean, summaryTransport: string, timelineStyle: string, embedJson: boolean, agentContextBudget: number, targetEnv: object, agentModels: object, agentSystemPrompts: object}}
  */
 function loadNaturalLanguageConfig(env = process.env) {
   const fileConfig = readFileConfig(env);
@@ -602,6 +632,7 @@ function loadNaturalLanguageConfig(env = process.env) {
       parseEnabled(fileConfig.embedJson, DEFAULT_EMBED_JSON)
     ),
     targetEnv: parseTargetEnvMap(fileConfig.targetEnv),
+    agentModels: parseAgentModels(fileConfig.agentModels),
     agentSystemPrompts: resolveAgentSystemPrompts(
       env,
       fileConfig.agentSystemPrompts
@@ -701,6 +732,8 @@ function resolveAgentSystemPrompts(env, fileValue) {
     ['formalAi', 'summarizing', 'START_NL_FORMAL_AI_SUMMARIZING_SYSTEM_PROMPT'],
     ['qwen', 'executing', 'START_NL_QWEN_EXECUTING_SYSTEM_PROMPT'],
     ['qwen', 'summarizing', 'START_NL_QWEN_SUMMARIZING_SYSTEM_PROMPT'],
+    ['pi', 'executing', 'START_NL_PI_EXECUTING_SYSTEM_PROMPT'],
+    ['pi', 'summarizing', 'START_NL_PI_SUMMARIZING_SYSTEM_PROMPT'],
   ];
   for (const [key, role, variable] of overrides) {
     const value = env[variable];
@@ -712,16 +745,29 @@ function resolveAgentSystemPrompts(env, fileValue) {
 }
 
 /**
+ * The agent-commander tool one target dispatches through: the mapped tool for
+ * the target (formal-ai and qwen -> opencode, pi -> pi), opencode for unknown
+ * targets (the historical tool).
+ * @param {string} target - Target name
+ * @returns {string} The agent-commander tool name
+ */
+function agentToolFor(target) {
+  return AGENT_COMMANDER_TOOLS[target] ?? 'opencode';
+}
+
+/**
  * The system prompt one target declares for one role ('executing' or
  * 'summarizing'), or the empty string when the target declares none. The
- * target names map to the config keys: formal-ai -> formalAi, qwen -> qwen.
+ * target names map to the config keys: formal-ai -> formalAi, pi -> pi,
+ * qwen -> qwen.
  * @param {string} target - Target name
  * @param {string} role - 'executing' or 'summarizing'
  * @param {object} config - Natural-language configuration
  * @returns {string} The declared system prompt (possibly empty)
  */
 function agentSystemPromptFor(target, role, config) {
-  const key = target === 'formal-ai' ? 'formalAi' : 'qwen';
+  const key =
+    target === 'formal-ai' ? 'formalAi' : target === 'pi' ? 'pi' : 'qwen';
   const prompts = config?.agentSystemPrompts;
   const entry =
     prompts !== undefined && prompts !== null && typeof prompts === 'object'
@@ -729,6 +775,96 @@ function agentSystemPromptFor(target, role, config) {
       : null;
   const prompt = entry?.[role];
   return typeof prompt === 'string' ? prompt : '';
+}
+
+/**
+ * Normalize the config file's per-target model-pattern map: a known target
+ * name paired with either a single pattern string or a map of provider name to
+ * pattern string. Unknown targets and empty or non-string entries are dropped;
+ * a target whose declaration yields no pattern contributes nothing. Absent or
+ * invalid declarations fall back to the empty default.
+ * @param {unknown} value - Raw `agentModels` declaration (object or anything else)
+ * @returns {object} Map of target name to its pattern (string or provider map)
+ */
+function parseAgentModels(value) {
+  if (
+    value === undefined ||
+    value === null ||
+    typeof value !== 'object' ||
+    Array.isArray(value)
+  ) {
+    return {};
+  }
+  const models = {};
+  for (const [rawTarget, declared] of Object.entries(value)) {
+    const target = String(rawTarget ?? '')
+      .trim()
+      .toLowerCase();
+    if (!KNOWN_TARGETS.includes(target)) {
+      continue;
+    }
+    if (typeof declared === 'string') {
+      const pattern = declared.trim();
+      if (pattern !== '') {
+        models[target] = pattern;
+      }
+      continue;
+    }
+    if (
+      declared !== null &&
+      typeof declared === 'object' &&
+      !Array.isArray(declared)
+    ) {
+      const patterns = {};
+      for (const [rawProvider, rawPattern] of Object.entries(declared)) {
+        const provider = String(rawProvider ?? '').trim();
+        if (provider === '' || typeof rawPattern !== 'string') {
+          continue;
+        }
+        const pattern = rawPattern.trim();
+        if (pattern !== '') {
+          patterns[provider] = pattern;
+        }
+      }
+      if (Object.keys(patterns).length > 0) {
+        models[target] = patterns;
+      }
+    }
+  }
+  return models;
+}
+
+/**
+ * The model pattern one target dispatches with, or null when it declares none
+ * (the target name is used as the model, as before). A string entry is the
+ * pattern; a provider map contributes its first declared pattern (declaration
+ * order is the preference), so both providers' thinking-enabled patterns can
+ * be declared while one is dispatched.
+ * @param {string} target - Target name
+ * @param {object} config - Natural-language configuration
+ * @returns {string|null} The model pattern, or null
+ */
+function agentModelFor(target, config) {
+  const declared = config?.agentModels;
+  if (
+    declared === undefined ||
+    declared === null ||
+    typeof declared !== 'object'
+  ) {
+    return null;
+  }
+  const entry = declared[target];
+  if (typeof entry === 'string') {
+    return entry === '' ? null : entry;
+  }
+  if (entry !== null && typeof entry === 'object' && !Array.isArray(entry)) {
+    for (const pattern of Object.values(entry)) {
+      if (typeof pattern === 'string' && pattern !== '') {
+        return pattern;
+      }
+    }
+  }
+  return null;
 }
 
 /**
@@ -774,6 +910,7 @@ export {
   TRUNCATION_MARKER,
   DEFAULT_TARGETS,
   DEFAULT_AGENT_TARGETS,
+  AGENT_COMMANDER_TOOLS,
   DEFAULT_TIMEOUT_MS,
   DEFAULT_AGENT_TIME_BUDGET_MS,
   DEFAULT_MAX_ROUNDS,
@@ -791,6 +928,7 @@ export {
   DEFAULT_SUMMARY_TRANSPORT,
   DEFAULT_AGENT_CONTEXT_BUDGET,
   DEFAULT_AGENT_SYSTEM_PROMPTS,
+  DEFAULT_AGENT_MODELS,
   TIMELINE_STYLES,
   EXECUTION_MODES,
   DEFAULT_EXECUTION_MODE,
@@ -798,9 +936,12 @@ export {
   configFilePath,
   parseTargetEnv,
   parseTargetEnvMap,
+  parseAgentModels,
   parseAgentSystemPrompts,
   resolveAgentSystemPrompts,
   agentSystemPromptFor,
+  agentToolFor,
+  agentModelFor,
   loadNaturalLanguageConfig,
   slugifyRequest,
   slugTruncated,

@@ -12,7 +12,9 @@ import {
   effectiveContextBudget,
   modelTokenCeiling,
   opencodeConfigPath,
+  piModelCeiling,
   readOpenCodeModelLimits,
+  readPiModelLimits,
   resolveAgentCommander,
 } from '../src/lib/natural-language-agent-commander.js';
 import { runAgentTarget } from '../src/lib/natural-language-mode.js';
@@ -170,6 +172,82 @@ describe('natural-language-agent-commander opencode config limits', () => {
   });
 });
 
+// The pi model definitions shape: providers, each declaring its models with
+// contextWindow / maxTokens. formal-ai declares 131072 / 8192, qwen 172032 /
+// 49152 (the live ~/.pi/agent/models.json values).
+const piModels = {
+  providers: {
+    'formal-ai': {
+      models: [{ id: 'formal-ai', contextWindow: 131072, maxTokens: 8192 }],
+    },
+    qwen: {
+      models: [
+        {
+          id: 'qwen4-35b-a3b-gsq-rco-iq3_xxs',
+          contextWindow: 172032,
+          maxTokens: 49152,
+        },
+      ],
+    },
+  },
+};
+
+describe('natural-language-agent-commander pi model limits', () => {
+  it('reads pi limits from the pi model definitions', () => {
+    const tmp = tempDir();
+    const file = path.join(tmp, 'models.json');
+    fs.writeFileSync(file, JSON.stringify(piModels), 'utf8');
+    expect(readPiModelLimits(file)).toEqual({
+      'formal-ai': { context: 131072, input: 131072, output: 8192 },
+      qwen: { context: 172032, input: 172032, output: 49152 },
+      'qwen4-35b-a3b-gsq-rco-iq3_xxs': {
+        context: 172032,
+        input: 172032,
+        output: 49152,
+      },
+    });
+    cleanup(tmp);
+  });
+
+  it('contributes nothing for a missing or malformed pi models file', () => {
+    expect(readPiModelLimits(path.join(tempDir(), 'absent.json'))).toEqual({});
+    const tmp = tempDir();
+    const file = path.join(tmp, 'models.json');
+    fs.writeFileSync(file, 'not json', 'utf8');
+    expect(readPiModelLimits(file)).toEqual({});
+    cleanup(tmp);
+  });
+
+  it('caps the pi target at its pattern ceiling and falls back conservatively', () => {
+    const limits = {
+      'formal-ai': { context: 131072, input: 131072, output: 8192 },
+      qwen: { context: 172032, input: 172032, output: 49152 },
+    };
+    // The thinking suffix is stripped before the lookup.
+    expect(piModelCeiling('formal-ai:high', limits)).toBe(122880);
+    expect(
+      piModelCeiling('qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high', limits)
+    ).toBe(122880);
+    // Unknown provider: the conservative ceiling of every pi model.
+    expect(piModelCeiling('unknown:low', limits)).toBe(81920);
+    // No pattern or no limits: uncapped.
+    expect(piModelCeiling(null, limits)).toBeNull();
+    expect(piModelCeiling('formal-ai:high', {})).toBeNull();
+    // The pi budget is tightened to the pattern ceiling ...
+    expect(
+      effectiveContextBudget('pi', 240000, {}, limits, 'formal-ai:high')
+    ).toBe(122880);
+    // ... and never loosened: a tighter configured budget still wins.
+    expect(
+      effectiveContextBudget('pi', 5000, {}, limits, 'formal-ai:high')
+    ).toBe(5000);
+    // An opencode target ignores the pi limits entirely.
+    expect(
+      effectiveContextBudget('qwen', 240000, {}, limits, 'formal-ai:high')
+    ).toBe(240000);
+  });
+});
+
 describe('natural-language-agent-commander agent loop integration', () => {
   afterEach(() => {
     delete process.env.NL_CAPTURE;
@@ -292,6 +370,57 @@ describe('natural-language-agent-commander dispatch', () => {
     expect(receipt.error).toBeNull();
     const payload = JSON.parse(fs.readFileSync(capture, 'utf8').trim());
     expect(payload.model).toBe('qwen');
+    expect(payload.messages).toEqual([{ role: 'user', content: 'task' }]);
+    cleanup(tmp);
+  });
+
+  it('dispatches the pi target through the pi tool with its model pattern', async () => {
+    const tmp = tempDir();
+    const capture = path.join(tmp, 'args.json');
+    const bin = writeFakeAgent(
+      tmp,
+      'start-agent',
+      [
+        "import fs from 'node:fs';",
+        'fs.writeFileSync(process.env.NL_ARGS, JSON.stringify(process.argv.slice(2)));',
+        "console.log(JSON.stringify({success:true,status:'settled',choices:[{message:{content:'done'}}]}));",
+      ].join('\n')
+    );
+    const receipt = await dispatchViaAgentCommander(
+      { available: true, bin, source: 'cli' },
+      'pi',
+      [{ role: 'user', content: 'task' }],
+      {
+        timeoutMs: 10000,
+        agentCommanderProtocol: 'native',
+        agentModel: 'formal-ai:high',
+        env: { NL_ARGS: capture },
+      }
+    );
+    expect(receipt.ok).toBe(true);
+    const args = JSON.parse(fs.readFileSync(capture, 'utf8'));
+    expect(args.slice(0, 4)).toEqual([
+      '--tool',
+      'pi',
+      '--model',
+      'formal-ai:high',
+    ]);
+    cleanup(tmp);
+  });
+
+  it('dispatches the pi target with its model pattern on the stdin protocol', async () => {
+    const tmp = tempDir();
+    const { bin, capture } = fakeCommander(tmp);
+    process.env.NL_CAPTURE = capture;
+    const receipt = await dispatchViaAgentCommander(
+      { available: true, bin },
+      'pi',
+      [{ role: 'user', content: 'task' }],
+      { timeoutMs: 10000, agentModel: 'formal-ai:high' }
+    );
+    expect(receipt.ok).toBe(true);
+    const payload = JSON.parse(fs.readFileSync(capture, 'utf8').trim());
+    expect(payload.model).toBe('formal-ai:high');
     expect(payload.messages).toEqual([{ role: 'user', content: 'task' }]);
     cleanup(tmp);
   });

@@ -23,7 +23,9 @@
  * context window reserves for output) counted at one character per token,
  * the worst case for JSON and code — so the assembled request always fits the
  * window and the existing compaction phases bound it. Targets without declared
- * limits (formal-ai) are uncapped.
+ * limits (formal-ai) are uncapped. The pi target dispatches through the pi
+ * tool with a model pattern resolved against ~/.pi/agent/models.json, whose
+ * `contextWindow` / `maxTokens` bound its requests the same way.
  */
 
 import fs from 'node:fs';
@@ -32,7 +34,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { ProcessRunner } from 'command-stream/process-runner';
-import { DEFAULT_TIMEOUT_MS } from './natural-language-config.js';
+import { DEFAULT_TIMEOUT_MS, agentToolFor } from './natural-language-config.js';
 
 // The npm package and the CLI it installs.
 const AGENT_COMMANDER_PACKAGE = 'agent-commander';
@@ -160,23 +162,173 @@ function modelTokenCeiling(target, limits) {
   return Math.min(...ceilings);
 }
 
+// Where the pi model definitions live: ~/.pi/agent/models.json.
+const PI_MODELS_RELATIVE = ['.pi', 'agent', 'models.json'];
+
+// The thinking levels a pi `:<thinking>` model-pattern suffix may carry.
+const PI_THINKING_SUFFIX = /:(?:off|minimal|low|medium|high|xhigh|max)$/;
+
+/**
+ * Path of the pi model definitions: the START_NL_PI_MODELS override when set,
+ * otherwise ~/.pi/agent/models.json.
+ * @param {object} [env] - Environment (process.env)
+ * @returns {string} The models file path
+ */
+function piModelsPath(env = process.env) {
+  const override = env.START_NL_PI_MODELS;
+  if (typeof override === 'string' && override !== '') {
+    return override;
+  }
+  return path.join(os.homedir(), ...PI_MODELS_RELATIVE);
+}
+
+/**
+ * Read the model limits from the pi model definitions: every provider and
+ * every model id that declares `contextWindow` / `maxTokens`, so a pi target
+ * gets a bounded request budget even though opencode declares nothing for it.
+ * A provider entry is the conservative aggregate of its models (smallest
+ * context window, largest output reserve); each model id is keyed separately
+ * for bare-id patterns. pi declares no separate input limit: the input fits
+ * the context window. A missing or malformed file contributes nothing.
+ * @param {string} [file] - Models file path (piModelsPath default)
+ * @returns {object} Map of provider name / model id to {context, input, output}
+ */
+function readPiModelLimits(file = piModelsPath()) {
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    // A missing or malformed pi models file simply declares no limits.
+    return {};
+  }
+  const providers =
+    parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed.providers
+      : null;
+  if (providers === null || typeof providers !== 'object') {
+    return {};
+  }
+  const limits = {};
+  for (const [provider, entry] of Object.entries(providers)) {
+    const models =
+      entry !== null && typeof entry === 'object' ? entry.models : null;
+    if (!Array.isArray(models) || models.length === 0) {
+      continue;
+    }
+    let context = null;
+    let output = null;
+    for (const model of models) {
+      const window = Number(model?.contextWindow);
+      const maxTokens = Number(model?.maxTokens);
+      if (
+        Number.isFinite(window) &&
+        window > 0 &&
+        (context === null || window < context)
+      ) {
+        context = Math.floor(window);
+      }
+      if (
+        Number.isFinite(maxTokens) &&
+        maxTokens > 0 &&
+        (output === null || maxTokens > output)
+      ) {
+        output = Math.floor(maxTokens);
+      }
+    }
+    if (context === null || output === null) {
+      continue;
+    }
+    limits[provider] = { context, input: context, output };
+    for (const model of models) {
+      const id = typeof model?.id === 'string' ? model.id.trim() : '';
+      const modelWindow = Number(model?.contextWindow);
+      const modelOutput = Number(model?.maxTokens);
+      if (
+        id !== '' &&
+        Number.isFinite(modelWindow) &&
+        modelWindow > 0 &&
+        Number.isFinite(modelOutput) &&
+        modelOutput > 0
+      ) {
+        limits[id] = {
+          context: Math.floor(modelWindow),
+          input: Math.floor(modelWindow),
+          output: Math.floor(modelOutput),
+        };
+      }
+    }
+  }
+  return limits;
+}
+
+/**
+ * The token ceiling one pi model pattern's requests must stay under: the
+ * pattern's provider (or bare id) looked up in the pi limits, the context
+ * window less the output reserve when both are declared. An unknown provider
+ * falls back to the conservative ceiling of every pi model; with no pi limits
+ * at all the target is uncapped: null.
+ * @param {string|null} pattern - The pi `--model` pattern (may carry :<thinking>)
+ * @param {object} piLimits - Model limits from readPiModelLimits
+ * @returns {number|null} The token ceiling, or null when uncapped
+ */
+function piModelCeiling(pattern, piLimits) {
+  const base = String(pattern ?? '')
+    .trim()
+    .replace(PI_THINKING_SUFFIX, '');
+  if (base === '') {
+    return null;
+  }
+  const slash = base.indexOf('/');
+  const provider = slash === -1 ? base : base.slice(0, slash);
+  let limit = piLimits?.[provider];
+  if (!limit && slash !== -1) {
+    limit = piLimits?.[base.slice(slash + 1)];
+  }
+  if (!limit) {
+    const entries = Object.values(piLimits ?? {});
+    if (entries.length === 0) {
+      return null;
+    }
+    const context = Math.min(...entries.map((entry) => entry.context));
+    const output = Math.max(...entries.map((entry) => entry.output));
+    limit = { context, input: context, output };
+  }
+  const ceilings = [limit.input];
+  if (limit.context > limit.output) {
+    ceilings.push(limit.context - limit.output);
+  }
+  return Math.min(...ceilings);
+}
+
 /**
  * The safe request budget (characters) for one target: the configured budget,
- * tightened to the target's opencode token ceiling counted at one character
- * per token (the worst case for JSON and code), so a qwen request always fits
- * the connected model's context window. Uncapped targets keep the configured
- * budget.
+ * tightened to the target's token ceiling counted at one character per token
+ * (the worst case for JSON and code), so a request always fits the connected
+ * model's context window. The pi target's ceiling comes from the pi model
+ * definitions and its dispatched model pattern; opencode targets keep their
+ * declared opencode limits. Uncapped targets keep the configured budget.
  * @param {string} target - Target name
  * @param {number} configuredBudget - Configured agentContextBudget (characters)
  * @param {object} limits - Model limits from readOpenCodeModelLimits
+ * @param {object} [piLimits] - Model limits from readPiModelLimits (pi targets)
+ * @param {string|null} [pattern] - The dispatched pi model pattern (pi targets)
  * @returns {number} The effective character budget
  */
-function effectiveContextBudget(target, configuredBudget, limits) {
+function effectiveContextBudget(
+  target,
+  configuredBudget,
+  limits,
+  piLimits = null,
+  pattern = null
+) {
   const fallback =
     Number.isFinite(Number(configuredBudget)) && Number(configuredBudget) > 0
       ? Math.floor(Number(configuredBudget))
       : Number.MAX_SAFE_INTEGER;
-  const ceiling = modelTokenCeiling(target, limits);
+  const ceiling =
+    agentToolFor(target) === 'pi'
+      ? piModelCeiling(pattern, piLimits)
+      : modelTokenCeiling(target, limits);
   return ceiling === null ? fallback : Math.min(fallback, ceiling);
 }
 
@@ -587,8 +739,15 @@ async function dispatchViaAgentCommander(
     toolChoice,
     env,
     cwd = process.cwd(),
+    agentModel = null,
   } = options;
   const native = nativeProtocol(commander, options.agentCommanderProtocol);
+  // The tool one target dispatches through (formal-ai/qwen -> opencode,
+  // pi -> pi) and the model reference it carries: the declared model pattern
+  // when one is set, otherwise the target name (the historical shape).
+  const tool = agentToolFor(target);
+  const model =
+    typeof agentModel === 'string' && agentModel !== '' ? agentModel : target;
   const tracePath = verboseEnabled() ? verboseTracePath() : null;
   const stderrPath = tracePath
     ? `${tracePath}.${target.replace(/[^\w-]/g, '_')}.stderr`
@@ -608,9 +767,9 @@ async function dispatchViaAgentCommander(
       );
       args = [
         '--tool',
-        'opencode',
+        tool,
         '--model',
-        target,
+        model,
         '--working-directory',
         path.resolve(cwd),
         '--prompt-file',
@@ -623,7 +782,7 @@ async function dispatchViaAgentCommander(
         args.push('--close-timeout-ms', '1000');
       }
     } else {
-      const payload = { model: target, messages };
+      const payload = { model, messages };
       if (Array.isArray(tools) && tools.length) {
         payload.tools = tools;
         payload.tool_choice = toolChoice || 'auto';
@@ -632,7 +791,7 @@ async function dispatchViaAgentCommander(
         payload.env = { ...env };
       }
       input = JSON.stringify(payload);
-      args = ['--model', target, '--json'];
+      args = ['--model', model, '--json'];
     }
     verboseTrace(
       tracePath,
@@ -708,7 +867,8 @@ async function dispatchViaAgentCommander(
  * @param {string} baseUrl - Target base URL (fallback path)
  * @param {string} target - Target model name
  * @param {Array<object>} messages - The bounded request messages
- * @param {object} [options] - Request options (timeoutMs, tools, toolChoice, env)
+ * @param {object} [options] - Request options (timeoutMs, tools, toolChoice,
+ *   env, agentModel)
  * @returns {object} Receipt {ok, status, body, error}
  */
 async function dispatchAgentRound(
@@ -761,7 +921,10 @@ export {
   findOnPath,
   modelTokenCeiling,
   opencodeConfigPath,
+  piModelCeiling,
+  piModelsPath,
   readOpenCodeModelLimits,
+  readPiModelLimits,
   resolveAgentCommander,
   runAgentProcess,
   verboseEnabled,
