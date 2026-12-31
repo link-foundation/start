@@ -1,5 +1,11 @@
 # start-command
 
+## 1.2.5
+
+### Patch Changes
+
+- f309dad: Persist stop intent before signaling without waiting for the Links mirror. Keep recovery suppressed when the backend reply is lost.
+
 ## 1.2.4
 
 ### Patch Changes
