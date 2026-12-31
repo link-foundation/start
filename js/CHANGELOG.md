@@ -1,5 +1,11 @@
 # start-command
 
+## 1.2.4
+
+### Patch Changes
+
+- 8795397: Distinguish Docker access denial, connection failure, timeout, and unknown readiness errors. Report when execution did not start, omit private endpoints, and retry only transient read probes once.
+
 ## 1.2.3
 
 ### Patch Changes
