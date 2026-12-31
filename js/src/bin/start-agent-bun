@@ -9,12 +9,18 @@
 // start-agent-bun and chmod +x it.
 //
 // Dispatch protocol (dispatchViaAgentCommander): an OpenAI-shaped request
-// ({ model, messages, tools? }) is handed to us as JSON on stdin together
-// with ["--model", target, "--json"], which we intentionally ignore. We
-// extract the conversation as a prompt, run start-agent under bun, and print
-// the result as a chat-completion envelope
+// ({ model, messages, tools?, timeoutMs? }) is handed to us as JSON on stdin
+// together with ["--model", target, "--json"], which we intentionally ignore.
+// We extract the conversation as a prompt, run start-agent under bun, and
+// print the result as a chat-completion envelope
 // ({ choices: [{ message: { role: 'assistant', content } }], ... }) so the
 // agent loop and logs parse it exactly like the direct-HTTP path.
+//
+// Tool routing: a model pattern pi declares (provider/model[:thinking] in
+// ~/.pi/agent/models.json, START_NL_PI_MODELS override) routes to the pi
+// tool with --result-json, because opencode cannot resolve pi patterns
+// ("Model unavailable") and the pi tool prints nothing without a receipt.
+// Bare target names keep the historical opencode route.
 //
 // Reasoning is forwarded at both ends so the natural-language capture records
 // the model's thinking in the per-target log (natural-language-trace.js):
@@ -98,9 +104,16 @@ function reasoningOf(message) {
 
 let model = '';
 let prompt = '';
+let timeoutMs = null;
 try {
   const payload = JSON.parse(fs.readFileSync(0, 'utf8'));
   model = String(payload.model ?? '');
+  // The dispatcher hands its deadline along: the pi tool collects a receipt
+  // and waits for the result up to --close-timeout-ms (default 60000), so
+  // the pi route carries the request timeout instead of the 60s default.
+  if (Number.isFinite(payload.timeoutMs) && payload.timeoutMs > 0) {
+    timeoutMs = Math.floor(payload.timeoutMs);
+  }
   // Feed the whole conversation (system + history) so context is not lost.
   // The reasoning fields survive the flattening: the thinking text rides
   // along with the message it belongs to.
@@ -120,15 +133,55 @@ try {
 const promptFile = path.join(os.tmpdir(), `start-agent-bun-${process.pid}.txt`);
 fs.writeFileSync(promptFile, prompt);
 
+// A pi model pattern (provider/model[:thinking]) resolves against pi's own
+// model definitions; opencode cannot resolve it and rejects the pattern with
+// "Model unavailable". A pattern whose provider and model id pi declares
+// routes to the pi tool; everything else keeps the opencode route. The
+// START_NL_PI_MODELS override mirrors the dispatcher's pi models path.
+const PI_MODELS_PATH =
+  process.env.START_NL_PI_MODELS ??
+  path.join(os.homedir(), '.pi', 'agent', 'models.json');
+
+function piDeclared(modelRef) {
+  const match = /^([^/:\s]+)\/([^/:\s]+)(?::[^/:\s]+)?$/.exec(modelRef);
+  if (!match) {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(PI_MODELS_PATH, 'utf8'));
+    const provider = parsed?.providers?.[match[1]];
+    const models = Array.isArray(provider?.models) ? provider.models : [];
+    return models.some((entry) => entry && entry.id === match[2]);
+  } catch {
+    // A missing or malformed pi models file declares nothing: opencode route.
+    return false;
+  }
+}
+
+const pi = piDeclared(model);
 const args = [
   START_AGENT,
   '--tool',
-  'opencode',
+  pi ? 'pi' : 'opencode',
   '--working-directory',
   process.cwd(),
   '--prompt-file',
   promptFile,
 ];
+// The pi tool prints nothing without --result-json, so the pi route
+// collects a receipt and carries the request timeout. The opencode tool
+// streams its answer on stdout and keeps its historical shape.
+if (pi) {
+  args.push('--result-json');
+  if (timeoutMs !== null) {
+    args.push(
+      '--timeout-ms',
+      String(timeoutMs),
+      '--close-timeout-ms',
+      String(timeoutMs)
+    );
+  }
+}
 // Configured target names map to references opencode can resolve.
 // agent-commander already maps formal-ai to formalai/formal-ai, but a bare
 // qwen reference is left unmapped and rejected as invalid, so the wrapper
@@ -158,8 +211,9 @@ if (result.status !== 0) {
 }
 
 // Wrap the agent output in the chat-completion envelope the mode expects.
-// If the CLI ever emits a native completion JSON, pass it through unchanged
-// (its reasoning fields ride along). Otherwise rebuild the fallback receipt
+// A start-agent receipt is rebuilt into a clean envelope around its assistant
+// message. A native completion envelope passes through unchanged (its
+// reasoning fields ride along). Otherwise rebuild the fallback receipt
 // envelope, forwarding every reasoning field the CLI output carries so the
 // model's thinking reaches the capture code and is recorded in the
 // per-target log.
@@ -171,7 +225,27 @@ try {
   // Plain text output: the receipt carries the text itself.
 }
 let envelope;
-if (parsed !== null && Array.isArray(parsed.choices)) {
+const receiptMessage =
+  parsed !== null && Array.isArray(parsed.choices)
+    ? parsed.choices[0]?.message
+    : null;
+if (
+  parsed !== null &&
+  'tool_results' in parsed &&
+  receiptMessage !== null &&
+  typeof receiptMessage === 'object'
+) {
+  // A start-agent --result-json receipt: rebuild a clean chat-completion
+  // envelope around the assistant message, so the receipt bookkeeping
+  // (success, status, tool_results) never reaches the dispatcher while the
+  // message and its reasoning fields ride along.
+  envelope = {
+    id: `start-agent-bun-${Date.now()}`,
+    object: 'chat.completion',
+    model: model || 'agent-commander',
+    choices: [{ index: 0, message: receiptMessage, finish_reason: 'stop' }],
+  };
+} else if (parsed !== null && Array.isArray(parsed.choices)) {
   envelope = parsed;
 } else {
   const message = { role: 'assistant', content: text };

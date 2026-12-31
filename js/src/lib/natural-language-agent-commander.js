@@ -783,6 +783,12 @@ async function dispatchViaAgentCommander(
       }
     } else {
       const payload = { model, messages };
+      // The wrapper route needs the deadline: the pi tool collects a receipt
+      // and its default result wait is 60000ms, so the request timeout rides
+      // along and the wrapper carries it into the pi invocation.
+      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        payload.timeoutMs = timeoutMs;
+      }
       if (Array.isArray(tools) && tools.length) {
         payload.tools = tools;
         payload.tool_choice = toolChoice || 'auto';

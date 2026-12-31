@@ -50,6 +50,8 @@ function tempDir() {
 // The agent CLI the wrapper execs: it prints one fixed stdout (JSON result,
 // completion envelope or plain text) and, when NL_PROMPT_CAPTURE is set,
 // copies the prompt file it received so the request side can be asserted.
+// NL_ARGV_CAPTURE records the arguments it was invoked with, so the tool
+// routing can be asserted.
 function writeFakeAgent(dir, stdout) {
   const script = [
     "import fs from 'node:fs';",
@@ -60,6 +62,12 @@ function writeFakeAgent(dir, stdout) {
     '    fs.readFileSync(process.argv[promptIndex + 1], "utf8")',
     '  );',
     '}',
+    'if (process.env.NL_ARGV_CAPTURE) {',
+    '  fs.writeFileSync(',
+    '    process.env.NL_ARGV_CAPTURE,',
+    '    JSON.stringify(process.argv.slice(2))',
+    '  );',
+    '}',
     `console.log(${JSON.stringify(stdout)});`,
   ].join('\n');
   const agent = path.join(dir, 'fake-start-agent.mjs');
@@ -68,10 +76,12 @@ function writeFakeAgent(dir, stdout) {
 }
 
 // Run the wrapper under the current runtime with one OpenAI-shaped request on
-// stdin, exactly as dispatchViaAgentCommander hands it over.
-function runWrapper(dir, request, stdout) {
+// stdin, exactly as dispatchViaAgentCommander hands it over. extraEnv tunes
+// the wrapper environment (e.g. START_NL_PI_MODELS).
+function runWrapper(dir, request, stdout, extraEnv = {}) {
   const agent = writeFakeAgent(dir, stdout);
   const capture = path.join(dir, 'prompt.txt');
+  const argvCapture = path.join(dir, 'argv.json');
   const result = spawnSync(
     process.execPath,
     [WRAPPER, '--model', request.model ?? 'qwen', '--json'],
@@ -82,6 +92,8 @@ function runWrapper(dir, request, stdout) {
         ...process.env,
         START_NL_START_AGENT: agent,
         NL_PROMPT_CAPTURE: capture,
+        NL_ARGV_CAPTURE: argvCapture,
+        ...extraEnv,
       },
     }
   );
@@ -91,6 +103,9 @@ function runWrapper(dir, request, stdout) {
   return {
     envelope: JSON.parse(result.stdout),
     prompt: fs.existsSync(capture) ? fs.readFileSync(capture, 'utf8') : '',
+    argv: fs.existsSync(argvCapture)
+      ? JSON.parse(fs.readFileSync(argvCapture, 'utf8'))
+      : [],
   };
 }
 
@@ -199,6 +214,130 @@ describe('start-agent-bun wrapper reasoning forwarding', () => {
     expect(message.reasoning).toBeUndefined();
     expect(message.thinking).toBeUndefined();
     expect(message.thinking_steps).toBeUndefined();
+  });
+});
+
+describe('start-agent-bun pi routing', () => {
+  // A pi models file declaring the given providers, pointed at through the
+  // START_NL_PI_MODELS override.
+  function piModels(dir, providers) {
+    const file = path.join(dir, 'pi-models.json');
+    fs.writeFileSync(file, JSON.stringify({ providers }), 'utf8');
+    return file;
+  }
+
+  it('routes a declared pi pattern to the pi tool with a receipt', () => {
+    const dir = tempDir();
+    const { envelope, argv } = runWrapper(
+      dir,
+      {
+        model: 'formal-ai/formal-ai:high',
+        messages: [{ role: 'user', content: 'task' }],
+      },
+      'plain answer',
+      {
+        START_NL_PI_MODELS: piModels(dir, {
+          'formal-ai': { models: [{ id: 'formal-ai' }] },
+        }),
+      }
+    );
+    expect(argv[argv.indexOf('--tool') + 1]).toBe('pi');
+    expect(argv[argv.indexOf('--model') + 1]).toBe('formal-ai/formal-ai:high');
+    expect(argv).toContain('--result-json');
+    expect(envelope.choices[0].message.content).toBe('plain answer');
+  });
+
+  it('forwards the request timeout to the pi tool', () => {
+    const dir = tempDir();
+    const { argv } = runWrapper(
+      dir,
+      {
+        model: 'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
+        messages: [{ role: 'user', content: 'task' }],
+        timeoutMs: 123456,
+      },
+      'plain answer',
+      {
+        START_NL_PI_MODELS: piModels(dir, {
+          qwen: { models: [{ id: 'qwen4-35b-a3b-gsq-rco-iq3_xxs' }] },
+        }),
+      }
+    );
+    expect(argv[argv.indexOf('--tool') + 1]).toBe('pi');
+    expect(argv[argv.indexOf('--timeout-ms') + 1]).toBe('123456');
+    expect(argv[argv.indexOf('--close-timeout-ms') + 1]).toBe('123456');
+  });
+
+  it('keeps bare target names on the opencode tool', () => {
+    const dir = tempDir();
+    const { argv } = runWrapper(
+      dir,
+      { model: 'qwen', messages: [{ role: 'user', content: 'task' }] },
+      'plain answer',
+      {
+        START_NL_PI_MODELS: piModels(dir, {
+          qwen: { models: [{ id: 'qwen4-35b-a3b-gsq-rco-iq3_xxs' }] },
+        }),
+      }
+    );
+    expect(argv[argv.indexOf('--tool') + 1]).toBe('opencode');
+    expect(argv[argv.indexOf('--model') + 1]).toBe('strata/qwen');
+    expect(argv).not.toContain('--result-json');
+  });
+
+  it('falls back to opencode when pi does not declare the pattern', () => {
+    const dir = tempDir();
+    const { argv } = runWrapper(
+      dir,
+      {
+        model: 'formal-ai/formal-ai:high',
+        messages: [{ role: 'user', content: 'task' }],
+      },
+      'plain answer',
+      { START_NL_PI_MODELS: piModels(dir, {}) }
+    );
+    expect(argv[argv.indexOf('--tool') + 1]).toBe('opencode');
+    expect(argv[argv.indexOf('--model') + 1]).toBe('formal-ai/formal-ai:high');
+  });
+
+  it('rebuilds a clean envelope from a start-agent receipt', () => {
+    const dir = tempDir();
+    const { envelope } = runWrapper(
+      dir,
+      {
+        model: 'formal-ai/formal-ai:high',
+        messages: [{ role: 'user', content: 'task' }],
+      },
+      JSON.stringify({
+        success: false,
+        status: 'no_work',
+        choices: [
+          {
+            index: 0,
+            finish_reason: null,
+            message: {
+              role: 'assistant',
+              content: 'done',
+              reasoning_content: 'pi thought it through',
+              tool_calls: [],
+            },
+          },
+        ],
+        tool_results: [],
+      }),
+      {
+        START_NL_PI_MODELS: piModels(dir, {
+          'formal-ai': { models: [{ id: 'formal-ai' }] },
+        }),
+      }
+    );
+    const message = envelope.choices[0].message;
+    expect(message.content).toBe('done');
+    expect(message.reasoning_content).toBe('pi thought it through');
+    // The receipt bookkeeping never reaches the dispatcher.
+    expect(envelope.success).toBeUndefined();
+    expect(envelope.status).toBeUndefined();
+    expect(envelope.tool_results).toBeUndefined();
   });
 });
 
