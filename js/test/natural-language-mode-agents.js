@@ -392,6 +392,53 @@ describe('natural-language-mode agent target integration', () => {
     cleanup(logDir);
   });
 
+  it('accumulates every numbered pi pattern log into the dataset folder', async () => {
+    const tmp = tempDir();
+    const logDir = tempDir();
+    const datasetDir = tempDir();
+    const bin = writeFakeCommander(tmp);
+    process.env.START_NL_PI_MODELS = writePiModels(tmp, {
+      alpha: { contextWindow: 200000, maxTokens: 2000 },
+      beta: { contextWindow: 200000, maxTokens: 2000 },
+    });
+    const config = {
+      ...agentConfig(logDir, ['pi']),
+      agentCommander: { available: true, bin },
+      agentModels: { pi: ['alpha/model-a:high', 'beta/model-b:high'] },
+      prDir: datasetDir,
+    };
+    const summary = await runNaturalLanguageMode({
+      request: 'do the thing',
+      config,
+      cwd: tmp,
+    });
+    expect(summary.failures).toBe(0);
+    expect(summary.results).toHaveLength(2);
+    // The dataset task folder carries the pi folder with one numbered log per
+    // dispatched pattern — the multi-pattern target is no longer skipped by
+    // the accumulation, whose folder entry was the missing pi folder.
+    expect(summary.datasetTaskDir).not.toBeNull();
+    const piDatasetDir = path.join(summary.datasetTaskDir, 'pi');
+    expect(fs.lstatSync(piDatasetDir).isDirectory()).toBe(true);
+    const names = fs.readdirSync(piDatasetDir).sort();
+    expect(names).toHaveLength(2);
+    expect(names[0]).toMatch(/-1\.log$/);
+    expect(names[1]).toMatch(/-2\.log$/);
+    // Each dataset entry is byte-identical to its local recording: the full
+    // transcript and the raw response body appendix are preserved.
+    for (const [index, name] of names.entries()) {
+      const datasetLog = fs.readFileSync(path.join(piDatasetDir, name), 'utf8');
+      expect(datasetLog).toContain('Agentic execution transcript');
+      expect(datasetLog).toContain('Raw response bodies (appendix)');
+      expect(datasetLog).toBe(
+        fs.readFileSync(summary.results[index].logPath, 'utf8')
+      );
+    }
+    cleanup(tmp);
+    cleanup(logDir);
+    cleanup(datasetDir);
+  });
+
   it('resolves the context budget per dispatched pattern', async () => {
     const tmp = tempDir();
     const logDir = tempDir();

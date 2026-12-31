@@ -91,6 +91,53 @@ describe('natural-language-store accumulateTaskFolder', () => {
       cleanup(root);
     }
   });
+
+  it('copies every numbered log of a multi-pattern target into the dataset', () => {
+    const root = tempDir();
+    const logDir = path.join(root, 'logs');
+    const datasetDir = path.join(root, 'dataset');
+    const request = 'do the thing';
+    const { dir: taskDir } = claimTaskDir(logDir, request);
+    const stamp = '2024-01-01T00-00-00-000Z-uuid';
+    // A multi-pattern target (pi) writes one numbered log per dispatch; every
+    // log of this run's stamp is accumulated so the pi folder is created in
+    // the dataset instead of being silently skipped.
+    fs.mkdirSync(path.join(taskDir, 'pi'), { recursive: true });
+    fs.writeFileSync(path.join(taskDir, 'pi', `${stamp}-1.log`), 'first\n');
+    fs.writeFileSync(path.join(taskDir, 'pi', `${stamp}-2.log`), 'second\n');
+    // A prior run's stamp stays local.
+    fs.writeFileSync(
+      path.join(taskDir, 'pi', '2023-01-01T00-00-00-000Z.log'),
+      'old\n'
+    );
+    const datasetTaskDir = accumulateTaskFolder(
+      datasetDir,
+      taskDir,
+      request,
+      stamp
+    );
+
+    try {
+      expect(fs.readdirSync(path.join(datasetTaskDir, 'pi')).sort()).toEqual([
+        `${stamp}-1.log`,
+        `${stamp}-2.log`,
+      ]);
+      expect(
+        fs.readFileSync(
+          path.join(datasetTaskDir, 'pi', `${stamp}-1.log`),
+          'utf8'
+        )
+      ).toBe('first\n');
+      expect(
+        fs.readFileSync(
+          path.join(datasetTaskDir, 'pi', `${stamp}-2.log`),
+          'utf8'
+        )
+      ).toBe('second\n');
+    } finally {
+      cleanup(root);
+    }
+  });
 });
 
 it('reserves room for suffixes even on a full length slug and skips non-directories', () => {
