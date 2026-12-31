@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.3.6] - 2026-12-31
+
+Persist stop intent before signaling without waiting for the Links mirror. Keep recovery suppressed when the backend reply is lost.
+
 ## [1.3.5] - 2026-12-31
 
 Manual patch release.
