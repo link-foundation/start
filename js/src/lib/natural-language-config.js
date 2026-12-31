@@ -195,7 +195,7 @@ const DEFAULT_AGENT_SYSTEM_PROMPTS = Object.freeze({
 // ~/.pi/agent/models.json, so a pi target declares thinking-enabled patterns
 // per provider:
 //   agentModels: {
-//     pi: { 'formal-ai': 'formal-ai:high', qwen: 'qwen/<model>:high' },
+//     pi: { 'formal-ai': 'formal-ai/formal-ai:high', qwen: 'qwen/<model>:high' },
 //   }
 // An entry is either a single pattern string or a map of provider name to
 // pattern; with a map the first declared pattern is dispatched (declaration

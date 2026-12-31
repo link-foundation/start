@@ -617,7 +617,7 @@ describe('natural-language-config agentModels and agent tools', () => {
       JSON.stringify({
         agentModels: {
           pi: {
-            'formal-ai': 'formal-ai:high',
+            'formal-ai': 'formal-ai/formal-ai:high',
             qwen: 'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
           },
           'formal-ai': 'strata/qwen',
@@ -627,13 +627,13 @@ describe('natural-language-config agentModels and agent tools', () => {
     const cfg = loadNaturalLanguageConfig(env);
     expect(cfg.agentModels).toEqual({
       pi: {
-        'formal-ai': 'formal-ai:high',
+        'formal-ai': 'formal-ai/formal-ai:high',
         qwen: 'qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high',
       },
       'formal-ai': 'strata/qwen',
     });
     // A provider map dispatches its first declared pattern.
-    expect(agentModelFor('pi', cfg)).toBe('formal-ai:high');
+    expect(agentModelFor('pi', cfg)).toBe('formal-ai/formal-ai:high');
     expect(agentModelFor('formal-ai', cfg)).toBe('strata/qwen');
     expect(agentModelFor('qwen', cfg)).toBeNull();
     fs.rmSync(tmp, { recursive: true, force: true });

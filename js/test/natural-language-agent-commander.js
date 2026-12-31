@@ -224,7 +224,7 @@ describe('natural-language-agent-commander pi model limits', () => {
       qwen: { context: 172032, input: 172032, output: 49152 },
     };
     // The thinking suffix is stripped before the lookup.
-    expect(piModelCeiling('formal-ai:high', limits)).toBe(122880);
+    expect(piModelCeiling('formal-ai/formal-ai:high', limits)).toBe(122880);
     expect(
       piModelCeiling('qwen/qwen4-35b-a3b-gsq-rco-iq3_xxs:high', limits)
     ).toBe(122880);
@@ -232,18 +232,30 @@ describe('natural-language-agent-commander pi model limits', () => {
     expect(piModelCeiling('unknown:low', limits)).toBe(81920);
     // No pattern or no limits: uncapped.
     expect(piModelCeiling(null, limits)).toBeNull();
-    expect(piModelCeiling('formal-ai:high', {})).toBeNull();
+    expect(piModelCeiling('formal-ai/formal-ai:high', {})).toBeNull();
     // The pi budget is tightened to the pattern ceiling ...
     expect(
-      effectiveContextBudget('pi', 240000, {}, limits, 'formal-ai:high')
+      effectiveContextBudget(
+        'pi',
+        240000,
+        {},
+        limits,
+        'formal-ai/formal-ai:high'
+      )
     ).toBe(122880);
     // ... and never loosened: a tighter configured budget still wins.
     expect(
-      effectiveContextBudget('pi', 5000, {}, limits, 'formal-ai:high')
+      effectiveContextBudget('pi', 5000, {}, limits, 'formal-ai/formal-ai:high')
     ).toBe(5000);
     // An opencode target ignores the pi limits entirely.
     expect(
-      effectiveContextBudget('qwen', 240000, {}, limits, 'formal-ai:high')
+      effectiveContextBudget(
+        'qwen',
+        240000,
+        {},
+        limits,
+        'formal-ai/formal-ai:high'
+      )
     ).toBe(240000);
   });
 });
@@ -393,7 +405,7 @@ describe('natural-language-agent-commander dispatch', () => {
       {
         timeoutMs: 10000,
         agentCommanderProtocol: 'native',
-        agentModel: 'formal-ai:high',
+        agentModel: 'formal-ai/formal-ai:high',
         env: { NL_ARGS: capture },
       }
     );
@@ -403,7 +415,7 @@ describe('natural-language-agent-commander dispatch', () => {
       '--tool',
       'pi',
       '--model',
-      'formal-ai:high',
+      'formal-ai/formal-ai:high',
     ]);
     cleanup(tmp);
   });
@@ -416,11 +428,11 @@ describe('natural-language-agent-commander dispatch', () => {
       { available: true, bin },
       'pi',
       [{ role: 'user', content: 'task' }],
-      { timeoutMs: 10000, agentModel: 'formal-ai:high' }
+      { timeoutMs: 10000, agentModel: 'formal-ai/formal-ai:high' }
     );
     expect(receipt.ok).toBe(true);
     const payload = JSON.parse(fs.readFileSync(capture, 'utf8').trim());
-    expect(payload.model).toBe('formal-ai:high');
+    expect(payload.model).toBe('formal-ai/formal-ai:high');
     expect(payload.messages).toEqual([{ role: 'user', content: 'task' }]);
     cleanup(tmp);
   });
