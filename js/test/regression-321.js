@@ -1,0 +1,178 @@
+import { afterEach, expect, it } from 'bun:test';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { controlExecution } from '../src/lib/execution-control.js';
+import { recoverKilledExecution } from '../src/lib/execution-recovery.js';
+import { ExecutionRecord, ExecutionStore } from '../src/lib/execution-store.js';
+
+let appFolder;
+afterEach(() => fs.rmSync(appFolder, { recursive: true, force: true }));
+
+function open() {
+  return new ExecutionStore({ appFolder, useLinks: false });
+}
+
+function fixture(options = {}) {
+  appFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-321-'));
+  const store = open();
+  const record = new ExecutionRecord({
+    command: 'true',
+    options: {
+      isolated: 'docker',
+      isolationMode: 'detached',
+      sessionName: 'box',
+      onKillResume: 2,
+      ...options,
+    },
+  });
+  store.save(record);
+  const calls = [];
+  store.useLinks = true;
+  store.execClink = () => {
+    calls.push('clink');
+    return { success: false, output: 'unavailable' };
+  };
+  return { store, record, calls };
+}
+
+for (const [action, verb] of [
+  ['stop', 'stop'],
+  ['terminate', 'kill'],
+]) {
+  it(`persists --${action} before dispatch and defers even the pause refresh`, () => {
+    const { store, record, calls } = fixture({ paused: true });
+    const result = controlExecution(store, 'box', action, (command, args) => {
+      calls.push([command, ...args]);
+      expect(open().get(record.uuid).options.stopRequestedAt).toBeTruthy();
+      return { success: true, stdout: '' };
+    });
+    expect(result.success).toBe(true);
+    expect(calls[0]).toEqual(['docker', verb, 'box']);
+    expect(calls).not.toContain('clink');
+    const current = open().get(record.uuid);
+    expect(current.options).toMatchObject({
+      paused: false,
+      pauseEndedBy: action,
+    });
+
+    // An ordinary write folds the intent and retries the failed mirror later.
+    store.save(new ExecutionRecord({ command: 'other' }));
+    expect(calls).toContain('clink');
+    const mirrored = [];
+    store.writeLinksRecord = (latest) => {
+      mirrored.push(latest.toObject());
+      return true;
+    };
+    store.save(new ExecutionRecord({ command: 'another' }));
+    expect(mirrored).toContainEqual(current.toObject());
+  });
+}
+
+it('retains recovery suppression when the reply is lost', () => {
+  const { store, record, calls } = fixture();
+  const result = controlExecution(store, record.uuid, 'stop', () => ({
+    success: false,
+    status: 1,
+    stderr: 'Post /stop: unexpected EOF',
+  }));
+  expect(result.success).toBe(false);
+  expect(calls).toEqual([]);
+  expect(
+    recoverKilledExecution({
+      store: open(),
+      executionId: record.uuid,
+      exitCode: 137,
+      oomKilled: false,
+      runner: () => {
+        throw new Error('must not restart');
+      },
+    }).reason
+  ).toBe('stop-requested');
+});
+
+it('replays only for this attempt and survives a stale watcher save', () => {
+  const { record: data, batch } = JSON.parse(
+    fs.readFileSync(
+      path.resolve(import.meta.dirname, '../../parity/fixtures/contracts.json')
+    )
+  )['stop-intent'];
+  appFolder = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-321-'));
+  const store = open();
+  const record = new ExecutionRecord(data);
+  store.save(record);
+  const file = path.join(appFolder, 'observations', '1.json');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(batch));
+  const marker = () => open().get('box').options.stopRequestedAt;
+  expect(marker()).toBe(batch[0].stop.at);
+  store.save(new ExecutionRecord({ command: 'unrelated' }));
+  expect(fs.existsSync(file)).toBe(false);
+  record.complete(137);
+  store.save(record);
+  expect(marker()).toBe(batch[0].stop.at);
+  record.attempt.number++;
+  store.save(record);
+  fs.writeFileSync(file, JSON.stringify(batch));
+  expect(marker()).toBeUndefined();
+});
+
+it('restores only this marker after a watcher completes during a rejected stop', () => {
+  const previous = '2026-01-01T01:00:00Z';
+  const { store, record, calls } = fixture({ stopRequestedAt: previous });
+  const result = controlExecution(store, 'box', 'stop', () => {
+    const current = open().get(record.uuid);
+    expect(current.options.stopRequestedAt).not.toBe(previous);
+    current.complete(23);
+    open().save(current);
+    return { success: false, status: 1, stderr: 'permission denied' };
+  });
+  expect(result.success).toBe(false);
+  expect(calls).toEqual([]);
+  expect(open().get('box')).toMatchObject({
+    status: 'executed',
+    exitCode: 23,
+    options: { stopRequestedAt: previous },
+  });
+});
+
+it('does not undo a later successful stop on the same attempt', () => {
+  const { store } = fixture();
+  let latest;
+  controlExecution(store, 'box', 'stop', () => {
+    const result = controlExecution(store, 'box', 'terminate', () => ({
+      success: true,
+      stdout: '',
+    }));
+    expect(result.success).toBe(true);
+    latest = open().get('box').options.stopRequestedAt;
+    return { success: false, status: 1, stderr: 'permission denied' };
+  });
+  expect(latest).toBeTruthy();
+  expect(open().get('box').options.stopRequestedAt).toBe(latest);
+});
+
+it('does not change a resumed attempt on a late reply', () => {
+  const { store, record } = fixture({ paused: true });
+  controlExecution(store, record.uuid, 'stop', (_cmd, [verb]) => {
+    if (verb === 'stop') {
+      record.options.resumeCount = 1;
+      open().save(record);
+    }
+    return { success: true, stdout: '' };
+  });
+  const { options } = open().get('box');
+  expect(options.paused).toBe(true);
+  expect(options.stopRequestedAt).toBeUndefined();
+});
+
+it('does not signal when intent cannot be persisted', () => {
+  const { store, calls } = fixture();
+  fs.writeFileSync(path.join(appFolder, 'observations'), 'not a directory');
+  const result = controlExecution(store, 'box', 'stop', () => {
+    throw new Error('must not signal');
+  });
+  expect(result.success).toBe(false);
+  expect(result.error).toContain('Cannot persist stop intent');
+  expect(calls).toEqual([]);
+});

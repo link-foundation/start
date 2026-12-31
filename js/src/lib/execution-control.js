@@ -14,6 +14,7 @@ import { getDockerCommand, getDockerSpawnOptions } from './docker-cleanup.js';
 import { prefetchedInspect } from './docker-inspect-batch.js';
 import { resolveStopTimeout } from './docker-stop-timeout.js';
 import { clearPauseAfterControl } from './execution-pause.js';
+import { requestStop } from './store-observations.js';
 
 const ControlAction = {
   STOP: 'stop',
@@ -333,45 +334,24 @@ function tracksStopIntent(options) {
   );
 }
 
-/**
- * Save the stop timestamp before sending a signal.
- * @param {object} store - Execution store
- * @param {object} record - Execution record
- * @returns {string|undefined} The previous marker, to restore on failure
- */
-function markStopRequested(store, record) {
-  const options = record.options || {};
-  if (!tracksStopIntent(options)) {
-    return undefined;
+// A missing reply does not tell us whether Docker delivered the signal.
+// Keep suppressing recovery, but still report the control failure.
+function lostReply(result) {
+  const detail = `${result.errorCode || ''} ${result.stderr || ''} ${result.error || ''}`;
+  if (
+    /ENOENT|EACCES|no such file or directory|permission denied|not found/i.test(
+      detail
+    )
+  ) {
+    return false;
   }
-  const previous = options.stopRequestedAt;
-  record.options = { ...options, stopRequestedAt: new Date().toISOString() };
-  try {
-    store.save(record);
-  } catch {
-    // Best effort: without the marker the session may be recovered once more.
-  }
-  return previous;
-}
-
-function restoreStopRequested(store, record, previous) {
-  if (!tracksStopIntent(record.options || {})) {
-    return;
-  }
-  try {
-    // The watcher may already have saved terminal state while Docker stopped.
-    const current = store.get(record.uuid);
-    if (current?.options?.stopRequestedAt === record.options.stopRequestedAt) {
-      if (previous === undefined) {
-        delete current.options.stopRequestedAt;
-      } else {
-        current.options.stopRequestedAt = previous;
-      }
-      store.save(current);
-    }
-  } catch {
-    // Best effort, see markStopRequested.
-  }
+  return (
+    !Number.isInteger(result.status) ||
+    [124, 137, 143].includes(result.status) ||
+    /timed? ?out|deadline exceeded|ECONNRESET|connection (?:reset|closed)|broken pipe|\bEOF\b|socket hang up|lost reply|reply lost|context cancel/i.test(
+      detail
+    )
+  );
 }
 
 /**
@@ -427,7 +407,17 @@ function controlExecution(
   // A deliberate stop must not be mistaken for a kill that launch-time
   // recovery should undo (issue #176): `docker stop` escalates to SIGKILL,
   // which exits 137 just like the OOM killer.
-  const previousStopRequestedAt = markStopRequested(store, record);
+  let rollback;
+  if (tracksStopIntent(record.options)) {
+    try {
+      rollback = requestStop(store, record);
+    } catch (error) {
+      return {
+        success: false,
+        error: `Cannot persist stop intent: ${error.message}`,
+      };
+    }
+  }
   const result = runner(control.command, control.args);
   if (!result.success && isPendingRecoveryStop(record, result)) {
     // The container already exited and its watcher is waiting out
@@ -449,7 +439,13 @@ function controlExecution(
     };
   }
   if (!result.success) {
-    restoreStopRequested(store, record, previousStopRequestedAt);
+    if (rollback && !lostReply(result)) {
+      try {
+        rollback();
+      } catch (error) {
+        store.log?.(`Could not restore stop intent: ${error.message}`);
+      }
+    }
     const detail =
       result.stderr || result.error || `exit code ${result.status}`;
     return {

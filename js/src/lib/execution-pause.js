@@ -17,6 +17,7 @@
  * `paused: true` can never hide a task.
  */
 
+import { queuePauseEnd } from './store-observations.js';
 import { getDockerCommand } from './docker-cleanup.js';
 import {
   escapeForLinksNotation,
@@ -228,7 +229,11 @@ function reconcileStalePause(store, record, endedBy = 'reconcile') {
  */
 function clearPauseAfterControl(store, record, action) {
   if (record?.options?.paused === true) {
-    reconcileStalePause(store, record, action);
+    try {
+      queuePauseEnd(store, record, action);
+    } catch (error) {
+      store.log?.(`Could not record end of pause: ${error.message}`);
+    }
   }
 }
 

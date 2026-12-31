@@ -1189,6 +1189,7 @@
         ],
         "tests": [
           "js/test/execution-store.js",
+          "js/test/regression-321.js",
           "js/test/regression-225.js",
           "js/test/regression-193.js",
           "js/test/regression-263.js",
@@ -1212,6 +1213,7 @@
         ],
         "tests": [
           "rust/tests/execution_store.rs",
+          "rust/tests/regression_321.rs",
           "rust/tests/regression_225.rs",
           "rust/tests/regression_193.rs",
           "rust/tests/regression_263_status.rs",
@@ -1588,6 +1590,7 @@
         ],
         "tests": [
           "js/test/execution-control.js",
+          "js/test/regression-321.js",
           "js/test/execution-attach.js",
           "js/test/regression-263.js",
           "js/test/regression-265.js",
@@ -1605,6 +1608,7 @@
         ],
         "tests": [
           "rust/tests/execution_control.rs",
+          "rust/tests/regression_321.rs",
           "rust/tests/regression_263.rs",
           "rust/tests/regression_263_status.rs",
           "rust/tests/regression_265.rs"

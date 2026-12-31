@@ -1,5 +1,25 @@
 {
   "schemaVersion": 1,
+  "stop-intent": {
+    "record": {
+      "uuid": "stop-321",
+      "logPath": "",
+      "workingDirectory": "/work",
+      "shell": "sh",
+      "platform": "linux",
+      "command": "true",
+      "startTime": "2026-12-31T01:00:00Z",
+      "status": "executing",
+      "attempt": { "number": 2, "startedAt": "2026-12-31T02:00:00Z", "mode": "restart" },
+      "options": { "isolated": "docker", "isolationMode": "detached", "sessionName": "box", "onKillResume": 2, "resumeCount": 1 }
+    },
+    "batch": [
+      {
+        "key": ["stop-321", "2026-12-31T01:00:00Z", 2, "box", 1],
+        "stop": { "previous": null, "at": "2026-12-31T02:01:00Z" }
+      }
+    ]
+  },
   "natural-language-mode": {
     "argv": [
       "cat fixture.txt; cat fixture.txt > observed.txt"

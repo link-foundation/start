@@ -313,7 +313,7 @@ pub fn reconcile_stale_pause(
 /// ended (issue #263). No-op when it was not paused.
 pub fn clear_pause_after_control(store: &ExecutionStore, record: &ExecutionRecord, action: &str) {
     if is_paused_option(&record.options) {
-        reconcile_stale_pause(store, record, action);
+        store.queue_pause_end(record, action);
     }
 }
 
