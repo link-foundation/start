@@ -28,6 +28,9 @@ Or install the Rust version:
 cargo install start-command
 ```
 
+For a Node or Bun launcher, [embed the command timeline](js/README.md#embedding-in-node-and-bun)
+to stream progress on stderr while keeping stdout available for JSON.
+
 ## Usage
 
 The `$` command acts as a wrapper for any shell command:

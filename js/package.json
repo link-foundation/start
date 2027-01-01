@@ -6,6 +6,7 @@
   "main": "src/bin/cli.js",
   "exports": {
     ".": "./src/bin/cli.js",
+    "./timeline": "./src/lib/timeline.js",
     "./execution-store": "./src/lib/execution-store.js"
   },
   "bin": {

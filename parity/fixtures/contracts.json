@@ -162,6 +162,11 @@
       "│ user      start-screen-1"
     ]
   },
+  "embedded-timeline": {
+    "model": "models/Q 4; $(echo expanded) $HOME.gguf",
+    "start": "│ session   embed\n│ start     now\n│\n$ model run",
+    "finish": "✗\n│ finish    now\n│ exit      7\n│\n│ log       test.log\n│ session   embed"
+  },
   "command-stream": {
     "cases": [
       {

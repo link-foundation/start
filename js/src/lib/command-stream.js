@@ -13,36 +13,14 @@
 import { resolveChildExitCode } from './exit-reason.js';
 import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import {
+  canUseCommandStream,
+  getCommandStream,
+} from './command-stream-core.js';
 
 // Debug mode from environment
 const DEBUG =
   process.env.START_DEBUG === '1' || process.env.START_DEBUG === 'true';
-
-// Cached command-stream module
-let commandStream = null;
-
-/**
- * Get the command-stream module (lazy-loaded)
- * @returns {Promise<object>} The command-stream module
- */
-async function getCommandStream() {
-  if (!commandStream) {
-    // Execution needs no compatibility layers, terminal renderers or REPL.
-    commandStream = await import('command-stream/core');
-  }
-  return commandStream;
-}
-
-function canUseCommandStream(useCommandStream) {
-  const trace = process.env.COMMAND_STREAM_TRACE;
-  // The library traces constructor options before applying trace: false.
-  // Isolation arguments and environment can contain private values.
-  return (
-    useCommandStream &&
-    (trace === 'false' ||
-      (trace !== 'true' && process.env.COMMAND_STREAM_VERBOSE !== 'true'))
-  );
-}
 
 /** Launch an isolation client with its exact argument vector. */
 async function launchIsolationClient(
