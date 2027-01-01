@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this package adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 <!-- changelog-insert-here -->
+## [1.3.9] - 2027-01-01
+
+Manual patch release.
+
 ## [1.3.8] - 2027-01-01
 
 Verify the public timeline formatters and literal argument relay against the Node and Bun embedding contract.
