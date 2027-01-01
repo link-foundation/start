@@ -828,7 +828,7 @@ jobs:
         run: bun scripts/create-manual-changeset.mjs --bump-type "$BUMP_TYPE" --description "$DESCRIPTION" --working-dir js
 
       - name: Create Pull Request
-        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
+        uses: peter-evans/create-pull-request@9f65713476493cc4f5e5936bffc153e912e103d6 # v8.1.6
         with:
           token: ${{ secrets.RELEASE_PR_TOKEN }}
           commit-message: 'chore(js): add changeset for manual ${{ github.event.inputs.bump_type }} release'
