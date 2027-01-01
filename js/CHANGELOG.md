@@ -1,5 +1,11 @@
 # start-command
 
+## 1.3.0
+
+### Minor Changes
+
+- ce8991e: Expose the CLI timeline formatters and a cancellable, streaming command runner for Node and Bun at `start-command/timeline`.
+
 ## 1.2.5
 
 ### Patch Changes
