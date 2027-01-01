@@ -390,14 +390,15 @@ function formatDuration(durationMs) {
  * 4. exit code
  * 5. (repeated isolation metadata, if any)
  * 6. empty timeline line
- * 7. log path (always second-to-last)
+ * 7. log path (second-to-last when provided)
  * 8. session ID (always last)
  *
  * @param {object} options - Options for the block
  * @param {string} options.sessionId - Session UUID
  * @param {string} options.timestamp - Timestamp string
  * @param {number} options.exitCode - Exit code
- * @param {string} options.logPath - Path to log file
+ * @param {string} [options.logPath] - Path to log file, if one was written
+ * @param {string} [options.signal] - Terminating signal, if known
  * @param {number} [options.durationMs] - Duration in milliseconds
  * @param {string} [options.resultMessage] - Result message (ignored in new format)
  * @param {string[]} [options.extraLines] - Isolation info for repetition in footer
@@ -429,6 +430,10 @@ function createFinishBlock(options) {
 
   lines.push(createTimelineLine('exit', String(exitCode)));
 
+  if (options.signal) {
+    lines.push(createTimelineLine('signal', options.signal));
+  }
+
   // Repeat isolation metadata if present
   const metadata = parseIsolationMetadata(extraLines);
   if (metadata.isolation) {
@@ -439,8 +444,10 @@ function createFinishBlock(options) {
   // Empty timeline line before final two entries
   lines.push(createEmptyTimelineLine());
 
-  // Log and session are ALWAYS last (in that order)
-  lines.push(createTimelineLine('log', logPath));
+  // Embedded callers can stream without creating a log file.
+  if (logPath !== undefined && logPath !== null) {
+    lines.push(createTimelineLine('log', logPath));
+  }
   lines.push(createTimelineLine('session', sessionId));
 
   return lines.join('\n');

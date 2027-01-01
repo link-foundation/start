@@ -51,6 +51,54 @@ Snapshot resumes take `--snapshot-wait`, `--snapshot-disk-wait`,
 exit 75 when they should be retried later; `--cleanup <id>` removes one
 execution's containers and snapshot images without forcing.
 
+## Embedding in Node and Bun
+
+Install locally with `npm install start-command` or `bun add start-command`.
+Import the ESM subpath `start-command/timeline`. The package root runs the CLI.
+The subpath leaves the host's arguments, signal handlers and exit code alone.
+
+```js
+import { runCommand } from 'start-command/timeline';
+
+export async function launch(modelPath, signal) {
+  return runCommand({
+    file: 'node',
+    argv: ['launcher.mjs', '--model', modelPath],
+    env: { NO_COLOR: '1' },
+    signal,
+    stdout: process.stdout,
+    stderr: process.stderr,
+    logger: process.stderr,
+  });
+}
+```
+
+`runCommand` passes `file` and the string array `argv` directly to
+`command-stream`. Spaces, quotes and shell operators in a path stay literal.
+`env` overrides inherited variables for this child only. You can also set
+`cwd`. The runner closes child stdin and streams both outputs without
+collecting them or creating a log file.
+
+- `stdout` and `stderr` default to the host streams. Supply a writable stream,
+  a callback receiving byte chunks, or `null` to discard a stream.
+- `logger` receives the header before launch and the finish block after output.
+  It defaults to the selected stderr sink. Use a writable stream, a callback
+  receiving text, or `null` to suppress the timeline. Callbacks can return
+  promises. The header displays the arguments, so keep secrets out of argv.
+- Pass an `AbortSignal` to cancel. The promise resolves to `{ status, signal }`
+  even for a nonzero exit. A normal exit has a null signal. For example,
+  termination by SIGTERM on Unix returns `{ status: 143, signal: 'SIGTERM' }`.
+  A signal that was already aborted prevents launch.
+- If global command-stream tracing is enabled, set `COMMAND_STREAM_TRACE=false`
+  in the host. The runner rejects traced launches because the dependency can
+  print the entire child environment.
+
+To render around your own execution code, import `createStartBlock` and
+`createFinishBlock` from the same subpath. Both return strings without a
+trailing newline. Pass `{ sessionId, timestamp, command }` to the first and
+`{ sessionId, timestamp, exitCode }` to the second. The finish block also
+accepts `durationMs`, `signal` and `logPath`.
+
 ## Development
 
 ```bash

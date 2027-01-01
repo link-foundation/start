@@ -6,6 +6,7 @@
   "main": "src/bin/cli.js",
   "exports": {
     ".": "./src/bin/cli.js",
+    "./timeline": "./src/lib/timeline.js",
     "./execution-store": "./src/lib/execution-store.js"
   },
   "bin": {
@@ -75,7 +76,7 @@
   "dependencies": {
     "@link-foundation/sensitive-data-sanitizer": "^2.3.3",
     "@xterm/headless": "^6.0.0",
-    "command-stream": "^4.1.0",
+    "command-stream": "^4.1.1",
     "links-notation": "^0.36.0",
     "lino-objects-codec": "^1.3.6"
   },

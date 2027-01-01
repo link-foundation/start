@@ -138,12 +138,15 @@
         "implementation": [
           "js/src/bin/cli.js",
           "js/src/lib/command-stream.js",
+          "js/src/lib/command-stream-core.js",
+          "js/src/lib/timeline.js",
           "js/src/lib/spawn-helpers.js",
           "js/src/lib/version.js",
           "js/src/lib/version-gate.js",
           "js/src/lib/usage.js"
         ],
         "tests": [
+          "js/test/regression-323.js",
           "js/test/cli.js",
           "js/test/regression-321.js",
           "js/test/command-stream-log.js",
@@ -166,6 +169,7 @@
           "rust/src/lib/version_info.rs"
         ],
         "tests": [
+          "rust/tests/regression_323.rs",
           "rust/tests/integration.rs",
           "rust/tests/regression_321.rs",
           "rust/tests/regression_253.rs",
@@ -2655,6 +2659,7 @@
           "js/src/lib/output-blocks.js"
         ],
         "tests": [
+          "js/test/regression-323.js",
           "js/test/output-blocks.js"
         ]
       },
@@ -2663,6 +2668,7 @@
           "rust/src/lib/output_blocks.rs"
         ],
         "tests": [
+          "rust/tests/regression_323.rs",
           "rust/tests/output_blocks.rs"
         ]
       },
