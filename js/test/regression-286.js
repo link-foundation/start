@@ -185,6 +185,57 @@ it('keeps every receipt when launches overlap on the same task slug', async () =
   }
 });
 
+it('records the model thinking in the per-target log', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-thinking-'));
+  // A reasoning-model reply: the thinking rides in reasoning_content, and the
+  // Formal AI structured thinking in thinking_steps. The per-target log must
+  // record both, never lose them (mirrors the Rust regression_286 test).
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch() {
+      const reply = {
+        choices: [
+          {
+            message: {
+              role: 'assistant',
+              content: 'checked the note',
+              reasoning_content: 'qwen thought about the note',
+              thinking_steps: [
+                { step: 'dispatch_handler', detail: 'read_file' },
+              ],
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      };
+      return new globalThis.Response(JSON.stringify(reply), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    },
+  });
+  try {
+    const env = {
+      START_NL_MODE: '1',
+      START_NL_TARGETS: 'qwen',
+      START_NL_QWEN_BASE_URL: `http://127.0.0.1:${server.port}`,
+    };
+    const result = await run(root, env, ['--', 'double-check the note']);
+    expect(result.status, result.stderr).toBe(0);
+    const task = path.join(root, '.start-nl', 'double-check-the-note');
+    const [file] = fs.readdirSync(path.join(task, 'qwen'));
+    expect(file.endsWith('.log')).toBe(true);
+    const log = fs.readFileSync(path.join(task, 'qwen', file), 'utf8');
+    // The model's thinking is recorded in the per-target log, never lost.
+    expect(log).toContain('qwen thought about the note');
+    expect(log).toContain('thinking_steps');
+  } finally {
+    server.stop(true);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}, 15000);
+
 it('publishes and reuses full-length task names in both collections', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'start-nl-long-'));
   const slug = 'a'.repeat(255);

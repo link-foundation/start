@@ -154,6 +154,31 @@ outcome, including failures. The JavaScript CLI also supports agents that
 can run commands and edit files with your permissions. Enable those tools
 only with trusted targets. Review the logs before sharing them.
 
+The summarization chain dispatches through agent-commander by default: the
+same `agentCommander` setting that routes the agentic path also routes both
+summarizer steps, so the CLI owns the connection to the models either way.
+Direct HTTP stays available but is never the default — set
+`summaryTransport http` (or `START_NL_SUMMARY_TRANSPORT=http`) to post
+directly to the configured endpoints instead, and the HTTP endpoint also
+takes over automatically when agent-commander is unavailable or cannot
+launch. Configure both paths together:
+
+```lino
+natural-language:
+  enabled true
+  targets:
+    formal-ai
+    qwen
+  agentTargets:
+    qwen
+  formalAiBaseUrl "http://127.0.0.1:8080/api/openai/v1"
+  qwenBaseUrl "http://127.0.0.1:8081/v1"
+  agentCommander "/home/user/.config/start-command/start-agent-bun"
+  agentCommanderProtocol auto
+  summarize true
+  summaryTransport agent-commander
+```
+
 Use `START_NL_MODE=0` to disable the global setting. See the
 [natural language guide](docs/natural-language.md) for migration, target
 selection, collection directories, cleanup and exit codes. The

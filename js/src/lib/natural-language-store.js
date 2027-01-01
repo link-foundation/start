@@ -99,12 +99,19 @@ function accumulateTaskFolder(datasetDir, taskDir, request, stamp) {
     );
   };
   for (const target of KNOWN_TARGETS) {
-    if (
-      fs
-        .lstatSync(path.join(taskDir, target), { throwIfNoEntry: false })
-        ?.isDirectory()
-    ) {
-      copy(target, `${stamp}.log`);
+    const sourceDir = path.join(taskDir, target);
+    if (!fs.lstatSync(sourceDir, { throwIfNoEntry: false })?.isDirectory()) {
+      continue;
+    }
+    // A multi-pattern target numbers its logs (<stamp>-1.log, <stamp>-2.log,
+    // ...), so every log carrying this run's stamp is accumulated, not only
+    // the plain <stamp>.log — otherwise a multi-pattern target's folder is
+    // never created in the dataset. Other runs' stamps and unrelated files
+    // stay local.
+    for (const name of fs.readdirSync(sourceDir).sort()) {
+      if (name.startsWith(`${stamp}.`) || name.startsWith(`${stamp}-`)) {
+        copy(target, name);
+      }
     }
   }
   for (const suffix of [

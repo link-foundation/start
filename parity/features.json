@@ -9,6 +9,7 @@
           "js/src/lib/natural-language-config.js",
           "js/src/lib/natural-language-mode.js",
           "js/src/lib/natural-language-agent-commander.js",
+          "js/src/bin/start-agent-bun",
           "js/src/lib/natural-language-cli.js",
           "js/src/lib/natural-language-console.js",
           "js/src/lib/natural-language-trace.js",
@@ -23,6 +24,7 @@
           "js/test/natural-language-config.js",
           "js/test/natural-language-mode.js",
           "js/test/natural-language-agent-commander.js",
+          "js/test/natural-language-agent-wrapper.js",
           "js/test/natural-language-mode-agents.js",
           "js/test/natural-language-mode-bounding.js",
           "js/test/regression-286.js",
@@ -32,6 +34,7 @@
           "js/test/natural-language-trace.js",
           "js/test/natural-language-store.js",
           "js/test/natural-language-summary.js",
+          "js/test/natural-language-summary-transport.js",
           "js/test/natural-language-replay.js"
         ]
       },

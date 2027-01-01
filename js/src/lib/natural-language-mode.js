@@ -7,8 +7,12 @@
  * configured. The mode is the single source of console rendering: it streams
  * every session, the summary block and the final authority answer. With
  * `config.summarize` (experimental) streaming and the summary block are
- * silenced and a two-step summarization chain (formal-ai, then qwen; plain chat
- * completions, no tools) prints only its final summary plus the log locations.
+ * silenced and a two-step summarization chain (formal-ai, then qwen; no
+ * tools) prints only its final summary plus the log locations. Each
+ * summarization request is dispatched through agent-commander by default,
+ * like the agentic path; the direct chat-completions post stays available
+ * as the `summaryTransport: 'http'` opt-in and the fallback, never the
+ * default.
  *
  * Agent targets receive the task with the agentic tool set advertised; each
  * planned call is executed here (shell, file read, file write) and fed back
@@ -28,6 +32,7 @@ import {
   DEFAULT_AGENT_CONTEXT_BUDGET,
   SLUG_BYTE_LIMIT,
   TRUNCATION_MARKER,
+  agentModelsFor,
   agentSystemPromptFor,
   slugifyRequest,
   slugTruncated,
@@ -56,6 +61,7 @@ import {
   effectiveContextBudget,
   opencodeConfigPath,
   readOpenCodeModelLimits,
+  readPiModelLimits,
   resolveAgentCommander,
 } from './natural-language-agent-commander.js';
 import {
@@ -136,14 +142,24 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
     contextBudget: rawBudget = DEFAULT_AGENT_CONTEXT_BUDGET,
     agentCommander: commanderOption,
     modelLimits: limitsOption,
+    agentModel: modelPattern = null,
+    piModelLimits: piLimitsOption = null,
   } = options;
   const commander =
     typeof commanderOption === 'string'
       ? resolveAgentCommander(commanderOption)
       : (commanderOption ?? resolveAgentCommander());
   const modelLimits = limitsOption ?? readOpenCodeModelLimits();
-  // Never exceed the connected model's window (qwen bounded, formal-ai not).
-  const contextBudget = effectiveContextBudget(target, rawBudget, modelLimits);
+  // Never exceed the connected model's window (qwen and pi bounded,
+  // formal-ai not): the pi target's ceiling comes from its dispatched model
+  // pattern against the pi model definitions.
+  const contextBudget = effectiveContextBudget(
+    target,
+    rawBudget,
+    modelLimits,
+    piLimitsOption,
+    modelPattern
+  );
   // Spine invariant (docs/output-guidelines.md).
   const note = spineGuardedNote(rawNote);
   const messages = [];
@@ -205,6 +221,8 @@ async function runAgentTarget(baseUrl, target, request, options = {}) {
         toolChoice: 'auto',
         env,
         cwd,
+        // The declared model pattern for this target (pi), null otherwise.
+        agentModel: modelPattern,
         agentCommanderProtocol: options.agentCommanderProtocol,
         agentCleanup: options.agentCleanup,
         agentMaxOutputBytes: options.agentMaxOutputBytes,
@@ -423,6 +441,8 @@ async function runNaturalLanguageMode(options) {
   const modelLimits = readOpenCodeModelLimits(
     config.opencodeConfigPath ?? opencodeConfigPath()
   );
+  // The pi model definitions bound the pi target's requests the same way.
+  const piModelLimits = readPiModelLimits();
   // Compact trace of the previous agent target, handed to the NEXT target.
   let previousAgentTrace = null;
   const rememberAgentTrace = (receipt) => {
@@ -464,69 +484,92 @@ async function runNaturalLanguageMode(options) {
       // Header metadata then the failed footer; nothing ran.
       openSession(target, failure);
       closeSession(target, false, failure);
-      return { target, baseUrl, ok: false, error: failure };
+      return [{ target, baseUrl, ok: false, error: failure }];
+    }
+    if (agentTargets.includes(target)) {
+      // Multi-pattern dispatch: every declared model pattern gets its own
+      // run, its own session block, its own trace handoff and its own budget
+      // (piModelCeiling / effectiveContextBudget resolve per pattern inside
+      // runAgentTarget). A target with no declared patterns dispatches once
+      // with the target name as the model, exactly as before.
+      const patterns = agentModelsFor(target, config);
+      const dispatches = patterns.length > 0 ? patterns : [null];
+      const results = [];
+      for (const pattern of dispatches) {
+        separateSessions();
+        openSession(target, baseUrl || 'agent-commander');
+        // Agent targets execute with the agentic tool set; trace rides along.
+        let agent;
+        try {
+          agent = await runAgentTarget(baseUrl, target, request, {
+            timeoutMs: config.timeoutMs,
+            timeBudgetMs: config.agentTimeBudgetMs,
+            maxRounds: config.maxRounds,
+            cwd,
+            note: streamNote,
+            renderer,
+            traceMessage: previousAgentTrace,
+            env: targetEnvFor(target, config),
+            // The configured executing system prompt for this target (empty
+            // when none is declared, keeping the plain request shape).
+            systemPrompt: agentSystemPromptFor(target, 'executing', config),
+            // This dispatch's model pattern (pi), null when none is declared.
+            agentModel: pattern,
+            // Agent-commander routing and model limits (opencode and pi).
+            contextBudget: agentContextBudgetFor(config),
+            agentCommander,
+            signal: options.signal,
+            agentCleanup: config.agentCleanup,
+            agentCommanderProtocol: config.agentCommanderProtocol,
+            agentMaxOutputBytes: config.agentMaxOutputBytes,
+            agentHistoryBytes: config.agentHistoryBytes,
+            modelLimits,
+            piModelLimits,
+          });
+        } finally {
+          // Rendering never changes the receipt.
+          try {
+            const receipt = agent?.receipt;
+            if (receipt?.error) {
+              closeSession(target, false, `receipt error: ${receipt.error}`);
+            } else {
+              // The final speech is never dropped.
+              announce(renderer.spacedSpeech(responseText(receipt?.body)));
+              const detail =
+                agent?.settled === true
+                  ? `settled after ${agent.rounds?.length ?? 0} round(s)`
+                  : agent?.stopReason === 'round-cap'
+                    ? `round cap of ${agent.maxRounds} reached without settling`
+                    : agent?.stopReason === 'history-budget'
+                      ? 'history budget reached without settling'
+                      : 'time budget elapsed without settling';
+              // The verdict reflects actual work (agentVerdict).
+              const verdict = agentVerdict(
+                receipt?.ok === true && agent?.settled === true,
+                agent?.progress,
+                detail
+              );
+              closeSession(target, verdict.verdict, verdict.detail);
+            }
+          } catch {
+            // Rendering failures are swallowed; the receipt stands.
+          }
+        }
+        const result = {
+          target,
+          baseUrl,
+          model: pattern,
+          ...agent.receipt,
+          agent,
+        };
+        // Each dispatch hands its trace to the next dispatch or target.
+        rememberAgentTrace(result);
+        results.push(result);
+      }
+      return results;
     }
     separateSessions();
     openSession(target, baseUrl || 'agent-commander');
-    if (agentTargets.includes(target)) {
-      // Agent targets execute with the agentic tool set; trace rides along.
-      let agent;
-      try {
-        agent = await runAgentTarget(baseUrl, target, request, {
-          timeoutMs: config.timeoutMs,
-          timeBudgetMs: config.agentTimeBudgetMs,
-          maxRounds: config.maxRounds,
-          cwd,
-          note: streamNote,
-          renderer,
-          traceMessage: previousAgentTrace,
-          env: targetEnvFor(target, config),
-          // The configured executing system prompt for this target (empty
-          // when none is declared, keeping the plain request shape).
-          systemPrompt: agentSystemPromptFor(target, 'executing', config),
-          // Agent-commander routing and opencode model limits.
-          contextBudget: agentContextBudgetFor(config),
-          agentCommander,
-          signal: options.signal,
-          agentCleanup: config.agentCleanup,
-          agentCommanderProtocol: config.agentCommanderProtocol,
-          agentMaxOutputBytes: config.agentMaxOutputBytes,
-          agentHistoryBytes: config.agentHistoryBytes,
-          modelLimits,
-        });
-      } finally {
-        // Rendering never changes the receipt.
-        try {
-          const receipt = agent?.receipt;
-          if (receipt?.error) {
-            closeSession(target, false, `receipt error: ${receipt.error}`);
-          } else {
-            // The final speech is never dropped.
-            announce(renderer.spacedSpeech(responseText(receipt?.body)));
-            const detail =
-              agent?.settled === true
-                ? `settled after ${agent.rounds?.length ?? 0} round(s)`
-                : agent?.stopReason === 'round-cap'
-                  ? `round cap of ${agent.maxRounds} reached without settling`
-                  : agent?.stopReason === 'history-budget'
-                    ? 'history budget reached without settling'
-                    : 'time budget elapsed without settling';
-            // The verdict reflects actual work (agentVerdict).
-            const verdict = agentVerdict(
-              receipt?.ok === true && agent?.settled === true,
-              agent?.progress,
-              detail
-            );
-            closeSession(target, verdict.verdict, verdict.detail);
-          }
-        } catch {
-          // Rendering failures are swallowed; the receipt stands.
-        }
-      }
-      const result = { target, baseUrl, ...agent.receipt, agent };
-      rememberAgentTrace(result);
-      return result;
-    }
     const receipt = await postChatCompletion(baseUrl, target, request, {
       timeoutMs: config.timeoutMs,
       traceMessage: previousAgentTrace,
@@ -543,7 +586,7 @@ async function runNaturalLanguageMode(options) {
     } catch {
       // Rendering failures are swallowed; the receipt stands.
     }
-    return { target, baseUrl, ...receipt };
+    return [{ target, baseUrl, ...receipt }];
   };
 
   let settled = [];
@@ -597,47 +640,55 @@ async function runNaturalLanguageMode(options) {
         streamNote(renderer.noteLine('error', failure));
         continue;
       }
-      const receipt = result.value;
-      const { target, baseUrl } = receipt;
-      try {
-        const targetDir = path.join(taskDir, target);
-        fs.mkdirSync(targetDir, { recursive: true });
-        if (!fs.lstatSync(targetDir).isDirectory()) {
-          throw new Error('Invalid target log directory');
-        }
-        const logPath = path.join(targetDir, `${stamp}.log`);
-        const targetLog = createStreamLog(logPath);
+      // A target may dispatch several model patterns; every dispatch is
+      // logged and reported as its own result.
+      const receipts = result.value;
+      for (const [dispatch, receipt] of receipts.entries()) {
+        const { target, baseUrl } = receipt;
         try {
-          targetLog.writeLine(
-            agentLog({
-              receipt,
-              agent: receipt.agent ?? null,
-              startedAt,
-              taskName,
-              request,
-              baseUrl,
-            })
-          );
-        } finally {
-          targetLog.close();
+          const targetDir = path.join(taskDir, target);
+          fs.mkdirSync(targetDir, { recursive: true });
+          if (!fs.lstatSync(targetDir).isDirectory()) {
+            throw new Error('Invalid target log directory');
+          }
+          // One log per dispatch: a multi-pattern target numbers the logs so
+          // the recordings never collide.
+          const suffix = receipts.length > 1 ? `-${dispatch + 1}` : '';
+          const logPath = path.join(targetDir, `${stamp}${suffix}.log`);
+          const targetLog = createStreamLog(logPath);
+          try {
+            targetLog.writeLine(
+              agentLog({
+                receipt,
+                agent: receipt.agent ?? null,
+                startedAt,
+                taskName,
+                request,
+                baseUrl,
+              })
+            );
+          } finally {
+            targetLog.close();
+          }
+          results.push({
+            target,
+            model: receipt.model ?? null,
+            ok: receipt.ok,
+            logPath,
+            status: receipt.status ?? null,
+            error: receipt.error,
+            text: responseText(receipt.body),
+            ranAsAgent: Boolean(receipt.agent),
+            settled: receipt.agent?.settled ?? false,
+            stopReason: receipt.agent?.stopReason ?? null,
+            maxRounds: receipt.agent?.maxRounds ?? null,
+            executed: receipt.agent?.executed ?? [],
+            progress: receipt.agent?.progress ?? null,
+          });
+        } catch (error) {
+          failures += 1;
+          streamNote(renderer.noteLine('error', error.message));
         }
-        results.push({
-          target,
-          ok: receipt.ok,
-          logPath,
-          status: receipt.status ?? null,
-          error: receipt.error,
-          text: responseText(receipt.body),
-          ranAsAgent: Boolean(receipt.agent),
-          settled: receipt.agent?.settled ?? false,
-          stopReason: receipt.agent?.stopReason ?? null,
-          maxRounds: receipt.agent?.maxRounds ?? null,
-          executed: receipt.agent?.executed ?? [],
-          progress: receipt.agent?.progress ?? null,
-        });
-      } catch (error) {
-        failures += 1;
-        streamNote(renderer.noteLine('error', error.message));
       }
     }
 
@@ -678,6 +729,11 @@ async function runNaturalLanguageMode(options) {
         cliOutputPath: cliOutputLog.path,
         renderer,
         note,
+        // The same resolved commander the agentic path uses dispatches the
+        // summarization requests by default; direct HTTP stays available as
+        // the `summaryTransport: 'http'` opt-in and the fallback.
+        agentCommander,
+        signal: options.signal,
       });
     } else {
       // Console rendering: the summary block closes the timeline. Rendering only.

@@ -18,7 +18,10 @@ import path from 'node:path';
 
 import { runNaturalLanguageMode } from '../src/lib/natural-language-mode.js';
 
-import { buildTrace } from '../src/lib/natural-language-trace.js';
+import {
+  buildTrace,
+  reasoningTextOf,
+} from '../src/lib/natural-language-trace.js';
 
 it('distinguishes a history limit from a timeout during handoff', () => {
   const trace = buildTrace('qwen', { stopReason: 'history-budget' }, '', false);
@@ -340,6 +343,61 @@ describe('natural-language-mode per-target log capture', () => {
     expect(log).toContain('plain answer');
     expect(log).not.toContain('Round thinking:');
     expect(log).not.toContain('=== Thinking ===');
+    fs.rmSync(logDir, { recursive: true, force: true });
+  });
+});
+
+describe('natural-language-mode thinking_steps capture', () => {
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('renders thinking_steps entries as step: detail thinking text', () => {
+    expect(
+      reasoningTextOf({
+        thinking_steps: [
+          { step: 'dispatch_handler', detail: 'list_files' },
+          { step: 'dispatch_handler', detail: 'unknown' },
+        ],
+      })
+    ).toBe('dispatch_handler: list_files\ndispatch_handler: unknown');
+  });
+
+  it('records the Formal AI thinking_steps in the per-target log', async () => {
+    const logDir = tempDir();
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                role: 'assistant',
+                content: 'listed the files',
+                thinking_steps: [
+                  { step: 'dispatch_handler', detail: 'list_files' },
+                ],
+              },
+              finish_reason: 'stop',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    const summary = await runNaturalLanguageMode({
+      request: 'list the files',
+      config: {
+        enabled: true,
+        targets: ['formal-ai'],
+        agentTargets: ['formal-ai'],
+        logDir,
+        formalAiBaseUrl: 'http://formal-ai.test/v1',
+        timeoutMs: 5000,
+      },
+    });
+    const log = fs.readFileSync(summary.results[0].logPath, 'utf8');
+    // The structured Formal AI thinking is captured as thinking text.
+    expect(log).toContain('Round thinking: dispatch_handler: list_files');
     fs.rmSync(logDir, { recursive: true, force: true });
   });
 });

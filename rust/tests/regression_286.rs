@@ -327,3 +327,51 @@ fn long_slug_collisions_reserve_suffix_space_in_both_collections() {
         }
     }
 }
+
+#[test]
+fn natural_language_target_log_records_model_thinking() {
+    let sandbox = tempfile::tempdir().unwrap();
+    let root = sandbox.path();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    // A reasoning-model reply: the thinking rides in reasoning_content, and
+    // the Formal AI structured thinking in thinking_steps.
+    let body = json!({
+        "choices": [{
+            "message": {
+                "role": "assistant",
+                "content": "checked the note",
+                "reasoning_content": "qwen thought about the note",
+                "thinking_steps": [{ "step": "dispatch_handler", "detail": "read_file" }],
+            },
+            "finish_reason": "stop",
+        }]
+    });
+    let endpoints = json!({"qwen": {"status": 200, "body": body.to_string()}});
+    let (finished, done) = mpsc::channel();
+    let server = thread::spawn(move || reply_to_calls(listener, endpoints, done));
+    let output = command(root)
+        .env("START_NL_MODE", "1")
+        .env("START_NL_TARGETS", "qwen")
+        .env("START_NL_QWEN_BASE_URL", &base)
+        .args(["--", "double-check the note"])
+        .output()
+        .unwrap();
+    let _ = finished.send(());
+    server.join().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let task = root.join(".start-nl").join("double-check-the-note");
+    let files: Vec<_> = fs::read_dir(task.join("qwen"))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(files.len(), 1);
+    let log = fs::read_to_string(files[0].path()).unwrap();
+    // The model's thinking is recorded in the per-target log, never lost.
+    assert!(log.contains("qwen thought about the note"));
+    assert!(log.contains("thinking_steps"));
+}

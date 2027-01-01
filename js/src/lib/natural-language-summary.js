@@ -6,7 +6,12 @@
  * summarizer formal-ai summarizes the full CLI output of both task agents
  * (the complete run log, never a truncated excerpt), and the second
  * summarizer qwen produces the final summary from the two task agent outputs
- * plus the formal-ai summary. Plain chat completions, no tools. Each
+ * plus the formal-ai summary. Each summarization request is dispatched
+ * through agent-commander by default (the CLI owns the connection to the
+ * models, exactly like the agentic path), with no tools; the direct
+ * chat-completions post stays available as the explicit `summaryTransport`
+ * 'http' opt-in and the automatic fallback when agent-commander is
+ * unavailable or cannot launch, and is never the default. Each
  * summarizing agent receives its configured summarizing system prompt
  * (agentSystemPrompts formalAi/qwen summarizing) as the leading system
  * message, so they summarize as defined. The content passed to each
@@ -41,6 +46,10 @@ import {
   targetEnvFor,
 } from './natural-language-config.js';
 import { postChatMessages, responseText } from './natural-language-chat.js';
+import {
+  dispatchAgentRound,
+  resolveAgentCommander,
+} from './natural-language-agent-commander.js';
 import { publishNewFile, timestamp } from './natural-language-store.js';
 
 /**
@@ -191,6 +200,20 @@ function summaryInputBudgetFor(config) {
 function summaryPartsFor(config) {
   const value = config?.summaryParts;
   return Number.isInteger(value) && value > 0 ? value : DEFAULT_SUMMARY_PARTS;
+}
+
+/**
+ * The transport one summarization request uses: agent-commander by default
+ * (the CLI owns the connection to the models, like the agentic path), or
+ * 'http' only when explicitly configured (`config.summaryTransport`). The
+ * direct-HTTP implementation is never the default; it stays available as
+ * this opt-in and as the automatic fallback when agent-commander is
+ * unavailable or cannot launch.
+ * @param {object} [config] - Natural-language configuration
+ * @returns {string} 'agent-commander' or 'http'
+ */
+function summaryTransportFor(config) {
+  return config?.summaryTransport === 'http' ? 'http' : 'agent-commander';
 }
 
 /**
@@ -557,6 +580,9 @@ function renderSummaryLines(text, config) {
 // as defined. When `onExchange` is given, the request and response are
 // streamed to disk the moment each side arrives, so the exchange log holds
 // at least the partial content even on failure. Returns {ok, text, error}.
+// This is the direct-HTTP implementation: it stays available as the explicit
+// `summaryTransport: 'http'` opt-in and as the automatic fallback when
+// agent-commander is unavailable or cannot launch — never as the default.
 async function askForSummary(baseUrl, target, prompt, options) {
   const {
     systemPrompt: rawSystemPrompt = '',
@@ -568,43 +594,101 @@ async function askForSummary(baseUrl, target, prompt, options) {
     messages.push({ role: 'system', content: rawSystemPrompt });
   }
   messages.push({ role: 'user', content: prompt });
-  const recordRequest = (receipt) => {
-    if (exchange === null || receipt === undefined) {
-      return;
-    }
-    exchange.writeLine(`--- ${target} request ---`);
-    exchange.writeLine(`messages: ${JSON.stringify(messages)}`);
-    if (receipt.error) {
-      exchange.writeLine(`result: failed — ${receipt.error}`);
-    } else {
-      exchange.writeLine(`result: status ${receipt.status}`);
-      exchange.writeLine(`response: ${receipt.body ?? ''}`);
-    }
-  };
-  try {
-    const receipt = await postChatMessages(
-      baseUrl,
-      target,
-      messages,
-      requestOptions
-    );
-    recordRequest(receipt);
-    if (receipt.ok) {
-      return { ok: true, text: responseText(receipt.body), error: null };
-    }
-    const error = receipt.error || `status ${receipt.status}`;
-    return { ok: false, text: '', error };
-  } catch (error) {
-    recordRequest({ error: error.message, status: null, body: '' });
-    return { ok: false, text: '', error: error.message };
+  const receipt = await postChatMessages(
+    baseUrl,
+    target,
+    messages,
+    requestOptions
+  ).catch((error) => ({
+    ok: false,
+    status: null,
+    body: '',
+    error: error.message,
+  }));
+  recordSummaryExchange(exchange, target, messages, receipt);
+  if (receipt.ok) {
+    return { ok: true, text: responseText(receipt.body), error: null };
   }
+  return {
+    ok: false,
+    text: '',
+    error: receipt.error || `status ${receipt.status}`,
+  };
+}
+
+// Stream one summarization exchange to the summarizer's log file the moment
+// each side arrives, so the log holds at least the partial content even on
+// failure. Shared by the direct-HTTP path and the agent-commander path.
+function recordSummaryExchange(exchange, target, messages, receipt) {
+  if (exchange === null || receipt === undefined) {
+    return;
+  }
+  exchange.writeLine(`--- ${target} request ---`);
+  exchange.writeLine(`messages: ${JSON.stringify(messages)}`);
+  if (receipt.error) {
+    exchange.writeLine(`result: failed — ${receipt.error}`);
+  } else {
+    exchange.writeLine(`result: status ${receipt.status}`);
+    exchange.writeLine(`response: ${receipt.body ?? ''}`);
+  }
+}
+
+// One summarization request through the configured transport (the default
+// algorithm's `summarize` callback): agent-commander by default — the CLI
+// owns the connection to the model, exactly like the agentic path — and the
+// direct-HTTP chat completions post only as the explicit `summaryTransport`
+// 'http' opt-in or the automatic fallback when agent-commander is unavailable
+// or cannot launch (dispatchAgentRound). The configured summarizing system
+// prompt rides as the leading system message either way, and the exchange is
+// logged to the summarizer's log file. Returns {ok, text, error}.
+async function summarizeRequest(
+  commander,
+  transport,
+  baseUrl,
+  target,
+  prompt,
+  options = {}
+) {
+  const {
+    systemPrompt: rawSystemPrompt = '',
+    onExchange: exchange = null,
+    ...requestOptions
+  } = options;
+  if (transport === 'http' || !commander?.available) {
+    return askForSummary(baseUrl, target, prompt, options);
+  }
+  const messages = [];
+  if (typeof rawSystemPrompt === 'string' && rawSystemPrompt !== '') {
+    messages.push({ role: 'system', content: rawSystemPrompt });
+  }
+  messages.push({ role: 'user', content: prompt });
+  const receipt = await dispatchAgentRound(
+    commander,
+    (base, tgt, msgs, opts) => postChatMessages(base, tgt, msgs, opts),
+    baseUrl,
+    target,
+    messages,
+    requestOptions
+  );
+  recordSummaryExchange(exchange, target, messages, receipt);
+  if (receipt.ok) {
+    return { ok: true, text: responseText(receipt.body), error: null };
+  }
+  return {
+    ok: false,
+    text: '',
+    error: receipt.error || `status ${receipt.status}`,
+  };
 }
 
 // The layered summarization chain: formal-ai (first summarizer) summarizes
 // the full CLI output of both task agents (failure tolerated), then qwen
 // (second summarizer) gives the final summary from the two task agent outputs
 // plus the formal-ai summary, so each next agent can fix or improve the work
-// of the previous agents; no tools on either step. The content given to the
+// of the previous agents; no tools on either step, and each request is
+// dispatched through agent-commander by default (direct HTTP only as the
+// explicit 'http' opt-in or the unavailable/launch-failed fallback). The
+// content given to the
 // first summarizer ends with FIRST_SUMMARY_END_MARKER and the content given
 // to the second summarizer begins with SECOND_SUMMARY_BEGIN_MARKER. Each
 // summarizing agent receives its configured summarizing system prompt
@@ -627,6 +711,8 @@ async function runSummarizationChain({
   cliOutputPath,
   renderer,
   note,
+  agentCommander: commanderOption,
+  signal = null,
 }) {
   const norm = (text) =>
     String(text ?? '')
@@ -642,6 +728,25 @@ async function runSummarizationChain({
   const askOptions = (target) => ({
     timeoutMs: config.timeoutMs,
     env: targetEnvFor(target, config),
+  });
+  // Both summarizer steps dispatch through agent-commander by default (the
+  // CLI owns the connection, like the agentic path); the direct-HTTP post
+  // stays available as the explicit `summaryTransport: 'http'` opt-in and the
+  // automatic fallback when agent-commander is unavailable or cannot launch,
+  // and is never the default. The same resolved commander the agentic path
+  // uses is honored when the caller passes it.
+  const commander =
+    typeof commanderOption === 'string'
+      ? resolveAgentCommander(commanderOption)
+      : (commanderOption ??
+        resolveAgentCommander(config.agentCommander ?? process.env));
+  const transport = summaryTransportFor(config);
+  const dispatchOptions = (target) => ({
+    ...askOptions(target),
+    signal,
+    agentCommanderProtocol: config.agentCommanderProtocol,
+    agentCleanup: config.agentCleanup,
+    agentMaxOutputBytes: config.agentMaxOutputBytes,
   });
   // The full CLI output of the run (the complete run log, never a truncated
   // excerpt) is captured to a log file beside the logs; the run record
@@ -707,11 +812,18 @@ async function runSummarizationChain({
       ? await summarizeContent(formalSource, {
           config,
           summarize: (content) =>
-            askForSummary(formalBaseUrl, 'formal-ai', formalPrompt(content), {
-              ...askOptions('formal-ai'),
-              systemPrompt: formalSystemPrompt,
-              onExchange: formalExchangeLog,
-            }),
+            summarizeRequest(
+              commander,
+              transport,
+              formalBaseUrl,
+              'formal-ai',
+              formalPrompt(content),
+              {
+                ...dispatchOptions('formal-ai'),
+                systemPrompt: formalSystemPrompt,
+                onExchange: formalExchangeLog,
+              }
+            ),
         })
       : { ok: false, text: '', error: 'endpoint not configured' };
     // Step 2 (second summarizer): qwen produces the final summary from the two
@@ -738,11 +850,18 @@ async function runSummarizationChain({
       ? await summarizeContent(qwenContext, {
           config,
           summarize: (content) =>
-            askForSummary(qwenBaseUrl, 'qwen', qwenPrompt(content), {
-              ...askOptions('qwen'),
-              systemPrompt: qwenSystemPrompt,
-              onExchange: qwenExchangeLog,
-            }),
+            summarizeRequest(
+              commander,
+              transport,
+              qwenBaseUrl,
+              'qwen',
+              qwenPrompt(content),
+              {
+                ...dispatchOptions('qwen'),
+                systemPrompt: qwenSystemPrompt,
+                onExchange: qwenExchangeLog,
+              }
+            ),
         })
       : { ok: false, text: '', error: 'endpoint not configured' };
     // Convergence: when qwen changed nothing, formal-ai converged for this task.
@@ -856,5 +975,7 @@ export {
   stripMarkdown,
   summaryInputBudgetFor,
   summaryPartsFor,
+  summaryTransportFor,
   summarizeContent,
+  summarizeRequest,
 };

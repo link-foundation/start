@@ -1,0 +1,87 @@
+{
+  "provider": {
+    "llama-cpp": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "llama.cpp (local)",
+      "options": {
+        "baseURL": "http://127.0.0.1:9931/v1",
+        "apiKey": "<api-key>",
+        "headerTimeout": 172800000,
+        "chunkTimeout": 172800000,
+        "timeout": 172800000
+      },
+      "models": {
+        "qwen": {
+          "name": "Qwen4-35B-A3B",
+          "tool_call": true,
+          "interleaved": { "field": "reasoning_content" },
+          "options": {
+            "temperature": 0.7,
+            "top_p": 0.95,
+            "top_k": 20
+          },
+          "limit": {
+            "context": 172032,
+            "input": 147456,
+            "output": 49152
+          }
+        }
+      }
+    },
+    "formalai": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Formal AI (local)",
+      "options": {
+        "baseURL": "http://127.0.0.1:8080/api/openai/v1",
+        "apiKey": "<api-key>",
+        "headerTimeout": 172800000,
+        "chunkTimeout": 172800000,
+        "timeout": 172800000
+      },
+      "models": {
+        "formal-ai": {
+          "name": "Formal AI",
+          "tool_call": true,
+          "interleaved": { "field": "reasoning_content" },
+          "options": {
+            "temperature": 0.7,
+            "top_p": 0.95
+          },
+          "limit": {
+            "context": 131072,
+            "input": 131072,
+            "output": 32768
+          }
+        }
+      }
+    },
+    "strata": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Strata (local)",
+      "options": {
+        "baseURL": "http://127.0.0.1:9932/v1",
+        "apiKey": "<api-key>",
+        "headerTimeout": 172800000,
+        "chunkTimeout": 172800000,
+        "timeout": 172800000
+      },
+      "models": {
+        "qwen": {
+          "name": "Qwen4-35B-A3B",
+          "tool_call": true,
+          "interleaved": { "field": "reasoning_content" },
+          "options": {
+            "temperature": 0.7,
+            "top_p": 0.95,
+            "top_k": 20
+          },
+          "limit": {
+            "context": 172032,
+            "input": 147456,
+            "output": 49152
+          }
+        }
+      }
+    }
+  }
+}
